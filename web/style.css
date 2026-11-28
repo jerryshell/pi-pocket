@@ -7735,6 +7735,18 @@ button.branch-track.go {
     }
 }
 
+/* A taller target for a finger: the ↑↓ is small next to the branch. */
+@media (pointer: coarse) {
+    button.branch-track.go {
+        position: relative;
+    }
+    button.branch-track.go::before {
+        content: "";
+        position: absolute;
+        inset: -12px -5px;
+    }
+}
+
 /* A branch checked out in another worktree: listed, but switched to only there. */
 .pop-menu-row.elsewhere {
     color: var(--muted);

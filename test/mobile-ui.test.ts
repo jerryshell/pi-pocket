@@ -13,6 +13,7 @@ import {
     work,
 } from "./helpers.ts";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
@@ -2095,6 +2096,51 @@ test("History says which commits the remote has and this branch does not", real,
     );
     assert.match(result.meta, /not pushed/, "a commit the remote does not have is marked");
     assert.equal(result.files, 1, "the remote commit's diff shows");
+});
+
+test("on a phone, the ↓ in Changes opens History at the remote's commits", real, async () => {
+    // A repository whose remote someone else pushed to: the ↓ shows once the app has looked there.
+    const origin = mkdtempSync(join(root, "phone-origin-"));
+    const work = mkdtempSync(join(root, "phone-work-"));
+    const git = (cwd: string, ...args: string[]) =>
+        execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=T", ...args], {
+            cwd,
+            encoding: "utf8",
+        }).trim();
+
+    git(origin, "init", "-q", "-b", "main");
+    writeFileSync(join(origin, "a.txt"), "a\n");
+    git(origin, "add", "-A");
+    git(origin, "commit", "-qm", "first");
+    git(root, "clone", "-q", origin, work);
+    writeFileSync(join(origin, "b.txt"), "b\n");
+    git(origin, "add", "-A");
+    git(origin, "commit", "-qm", "remote work");
+
+    const id = await newSession(app, work);
+
+    await fresh();
+    await tap(row(id));
+    await reach({ path: `/s/${id}` }, "the session");
+    await openFiles();
+    await reach({ files: true }, "the Files tile");
+    await tap(".files-tabs button:nth-child(2)");
+
+    // The ↓ beside the branch is a button at the size of a thumb: a tap opens History, where the commits wait.
+    await tap(".dr-summary button.branch-track.go");
+    await until(
+        async () =>
+            (await inPage<string>(
+                `return JSON.stringify(document.querySelector(".cm-group")?.textContent.trim().replace(/\\s+/g, " ") ?? "")`,
+            )) === "Not here yet: 1 on origin/main",
+        "the remote's commits in History",
+    );
+
+    const subjects = await inPage<string[]>(
+        `return JSON.stringify([...document.querySelectorAll(".cm-row .cm-subject")].map((each) => each.textContent));`,
+    );
+
+    assert.deepEqual(subjects, ["remote work", "first"], "the remote's commit, then this branch's");
 });
 
 test("a sent HEIC photo shows the JPEG the model got", real, async () => {
