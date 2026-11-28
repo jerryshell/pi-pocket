@@ -25,6 +25,28 @@ const git = (cwd: string, ...args: string[]) =>
         encoding: "utf8",
     }).trim();
 
+/** A repository with a remote someone else pushes to, for the looks at it. */
+function remotePair(name: string): { origin: string; work: string } {
+    const origin = join(root, `${name}-origin`);
+    const work = join(root, `${name}-work`);
+
+    mkdirSync(origin, { recursive: true });
+    git(origin, "init", "-q", "-b", "main");
+    writeFileSync(join(origin, "a.txt"), "a\n");
+    git(origin, "add", "-A");
+    git(origin, "commit", "-qm", "first");
+    git(root, "clone", "-q", origin, work);
+
+    return { origin, work };
+}
+
+/** A commit in the remote's main, as someone else's push. */
+function pushTo(origin: string, file: string): void {
+    writeFileSync(join(origin, file), `${file}\n`);
+    git(origin, "add", "-A");
+    git(origin, "commit", "-qm", `add ${file}`);
+}
+
 before(async () => {
     // A repository with a remote: main, a branch the clone follows, and one it has only as a remote branch.
     mkdirSync(upstream, { recursive: true });
@@ -118,4 +140,85 @@ test("switching waits for git's say, a good name, and the right person", async (
     });
     await assert.rejects(app.workspace.branches(id, viewer), { status: 403 });
     assert.equal((await app.workspace.branches(id, invited)).head !== undefined, true);
+});
+
+test("the branch sheet fetches the remote, so a push since the last fetch shows", async () => {
+    const { origin, work } = remotePair("look");
+    const id = await newSession(app, work);
+    const me = owner(app);
+
+    pushTo(origin, "b.txt");
+    // Git's own status before any fetch still says nothing is behind: ahead and behind come from refs only a fetch moves.
+    assert.equal(git(work, "status", "-sb").split("\n")[0], "## main...origin/main");
+
+    const branches = await app.workspace.branches(id, me);
+    const current = branches.local.find((branch) => branch.current);
+
+    assert.deepEqual(current?.upstream, { name: "origin/main", ahead: 0, behind: 1, gone: false });
+    assert.equal(branches.check?.name, "origin");
+    assert.equal(branches.check?.error, undefined);
+});
+
+test("a branch that follows no remote branch is not fetched", async () => {
+    const { origin, work } = remotePair("solo");
+    const id = await newSession(app, work);
+
+    git(work, "switch", "-qc", "solo");
+    pushTo(origin, "c.txt");
+
+    const branches = await app.workspace.branches(id, owner(app));
+
+    assert.equal(branches.check !== undefined, true);
+    assert.equal(branches.check?.name, undefined);
+    assert.equal(branches.check?.error, undefined);
+});
+
+test("a remote that cannot be reached is said in the sheet, and the branches still list", async () => {
+    const { work } = remotePair("unreachable");
+    const id = await newSession(app, work);
+
+    git(work, "remote", "set-url", "origin", join(root, "no-such-remote"));
+
+    const branches = await app.workspace.branches(id, owner(app));
+
+    assert.equal(
+        branches.local.some((branch) => branch.current),
+        true,
+    );
+    assert.equal(branches.check?.name, "origin");
+    assert.match(branches.check?.error ?? "", /no-such-remote|does not appear/);
+});
+
+test("Changes started a look at the remote on its own, and the next look is fresh", async () => {
+    const { origin, work } = remotePair("soon");
+    const id = await newSession(app, work);
+    const me = owner(app);
+
+    pushTo(origin, "d.txt");
+
+    await app.workspace.changes(id, me);
+    await until(
+        () => git(work, "rev-parse", "origin/main") === git(origin, "rev-parse", "main"),
+        "the look at the remote to bring the push in",
+        8000,
+    );
+    const after = await app.workspace.changes(id, me);
+
+    assert.equal(after.repo?.upstream?.behind, 1);
+});
+
+test("Changes asked with check waits for a look, so a review that just opened is fresh", async () => {
+    const { origin, work } = remotePair("check");
+    const id = await newSession(app, work);
+
+    pushTo(origin, "e.txt");
+
+    const changes = await app.workspace.changes(id, owner(app), undefined, { check: true });
+
+    assert.deepEqual(changes.repo?.upstream, {
+        name: "origin/main",
+        ahead: 0,
+        behind: 1,
+        gone: false,
+    });
 });

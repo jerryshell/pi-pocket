@@ -9,6 +9,7 @@ import {
     root,
     say,
     scriptedModel,
+    until,
 } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -294,7 +295,8 @@ test("a folder that holds repositories reviews one of them at a time", async () 
     }
 
     git(one, "commit", "-q", "--allow-empty", "-m", "to push");
-    git(two, "update-ref", "-d", `refs/remotes/origin/${branch}`);
+    // Deleted where it lived: the look at the remote is what finds it gone (`remote-check.ts`).
+    git(join(root, "remotes", "two.git"), "update-ref", "-d", `refs/heads/${branch}`);
 
     // Neighbours that are not reviewed with them: a hidden folder, and a program's packages.
     mkdirSync(join(projects, ".cache", ".git"), { recursive: true });
@@ -307,12 +309,24 @@ test("a folder that holds repositories reviews one of them at a time", async () 
 
     assert.equal(all.repo, undefined, "the folder itself is in no repository");
     assert.deepEqual(
-        all.repos?.map((repo) => [repo.name, repo.files, repo.branch, repo.upstream]),
+        all.repos?.map((repo) => [repo.name, repo.files, repo.branch]),
         [
-            ["one", 1, branch, { name: `origin/${branch}`, ahead: 1, behind: 0, gone: false }],
-            ["two", 1, branch, { name: `origin/${branch}`, ahead: 0, behind: 0, gone: true }],
+            ["one", 1, branch],
+            ["two", 1, branch],
         ],
-        "each repository's branch, and how far it is from its remote",
+        "each repository's branch, and how many files changed",
+    );
+    assert.deepEqual(
+        all.repos?.[0]?.upstream,
+        { name: `origin/${branch}`, ahead: 1, behind: 0, gone: false },
+        "how far the first one is from its remote",
+    );
+
+    // Each look at a remote starts on its own; the branch deleted there shows as gone once one has pruned it.
+    await until(
+        () => git(two, "for-each-ref", "refs/remotes/origin") === "",
+        "the look at the remote to prune the deleted branch",
+        8000,
     );
     assert.deepEqual(all.files, []);
 

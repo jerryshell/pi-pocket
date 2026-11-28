@@ -554,10 +554,12 @@ export async function conversationRoutes(
     }
 
     if (third === "changes" && fourth === undefined && method === "GET") {
-        // `repo` names one of the repositories right under a folder that is in none (`workspace.changes`).
+        // `repo` names one of the repositories right under a folder that is in none (`workspace.changes`); `check` is a
+        // view that just opened, which waits for a look at the remote so its ahead and behind are not stale.
         const repo = url.searchParams.get("repo") || undefined;
+        const check = url.searchParams.get("check") === "1";
 
-        return json(response, 200, await app.workspace.changes(id, user, repo));
+        return json(response, 200, await app.workspace.changes(id, user, repo, { check }));
     }
 
     if (third === "changes" && fourth === "diff" && method === "GET") {

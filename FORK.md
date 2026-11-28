@@ -131,6 +131,26 @@ The code is in `src/server/changes.ts` (`reposUnder`, `repoState`, `commitsIn`, 
 `web/store.js`, `web/style.css`, and `web/sheets/branch.js`. Tests are in `test/changes.test.ts` and
 `test/history.test.ts`. Upstream has no counterpart.
 
+### A fresh look at the remote
+
+Ahead and behind come from git's remote-tracking refs, which only a fetch moves, so upstream's branch sheet and
+Changes showed whatever the last fetch on the machine left, however long ago that was. This fork fetches:
+
+- The branch sheet fetches the remote as it opens, and Changes asked by a review someone just opened waits for
+  one, so what they show is not days old.
+- Changes starts a look in the background as it reads a repository, at most every three minutes for each (ten
+  after a failure), so the next look is usually fresh already.
+- One fetch runs for a repository at a time, holds for 30 seconds for a sheet that waits, prunes a branch that is
+  gone on the remote, takes no tags or submodules, gives up after 15 seconds, and never asks a terminal for a
+  password (`GIT_TERMINAL_PROMPT=0`).
+- A remote that cannot be reached is a line in the branch sheet naming it and what git said; the branches show as
+  they were, and nothing else fails.
+
+The code is in `src/server/remote-check.ts`, `src/server/workspace.ts`, `src/server/branches.ts`, `git.ts` (the
+`env` option), `src/server/http/conversation-routes.ts` (`?check=1`), `web/store.js`, `web/diff.js`, and
+`web/sheets/branch.js`. Tests are in `test/branches.test.ts` and `test/changes.test.ts`. Upstream has no
+counterpart.
+
 ### Artifact deletion
 
 Upstream deletes an artifact with all its versions and leaves only the replies' deleted cards. This fork also
@@ -194,7 +214,7 @@ the fork's text and the new upstream facts around it. [docs/map.md](docs/map.md)
 | Command Code         | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`, the unlimited wait), `limits.ts` (the credit check)                                                                                       |
 | Loop                 | `reload.ts` (`ORDER`)                                                                                                                                                                              |
 | Removal              | `app.ts`, `commands.ts`, `session-cleanup.ts`, `docs.ts` (`PurgeDoc`, `keepHistory`), `spend.ts`, `http/api.ts`, `extensions/session-cleanup/index.js`, `web/sessions.js`, `web/sheets/session.js` |
-| Changes and History  | `changes.ts`, `workspace.ts`, `branches.ts`, `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js`                                   |
+| Changes and History  | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js`                 |
 | Browser              | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`, `http/browser-routes.ts`, `host.ts`                                                                                                      |
 | Artifacts            | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                              |
 | Cache miss notices   | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`                           |

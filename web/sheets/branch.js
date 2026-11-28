@@ -115,6 +115,11 @@ export function BranchPicker() {
         enabled: BOTTOM_SHEETS.matches,
     });
     const blocked = whyNot();
+    // A view that waited for a look at the remote says so when it could not be checked: ahead and behind are old then.
+    const unchecked =
+        branches?.check?.error === undefined
+            ? null
+            : `Could not check ${branches.check.name ?? "the remote"}: ${branches.check.error}`;
     const needle = query.trim().toLowerCase();
     const matches = (name) => needle === "" || name.toLowerCase().includes(needle);
     // The current branch first, then the rest newest first: Enter on an untouched list keeps the branch.
@@ -374,8 +379,9 @@ export function BranchPicker() {
             </div>
             ${
                 branches &&
-                (blocked || branches.changed > 0 || branches.more > 0) &&
+                (blocked || branches.changed > 0 || branches.more > 0 || unchecked) &&
                 html`<div class="pop-menu-foot small">
+                    ${unchecked && html`<p class="warn">${unchecked}</p>`}
                     ${blocked && html`<p class="warn">${blocked}</p>`}
                     ${
                         !blocked &&

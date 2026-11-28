@@ -7,6 +7,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseStatus, parseTrack, type Upstream } from "./changes.ts";
 import { git as runGit, GitError } from "./git.ts";
+import type { RemoteCheck } from "./remote-check.ts";
 
 /** What a folder has checked out: a branch (one with no commits yet included), or a commit with no branch. */
 export type Head = { branch: string } | { detached: string };
@@ -47,6 +48,11 @@ export type Branches = {
     more: number;
     /** Files with changes not yet committed, which go along to the branch switched to. */
     changed: number;
+    /**
+     * What a look at the remote found as the sheet opened (`remote-check.ts`): how far ahead or behind a branch is comes
+     * from refs only a fetch moves, so the sheet waits for one, and says when the remote could not be checked.
+     */
+    check?: RemoteCheck;
 };
 
 /** The most branches each list has, newest first: the picker searches what it has. */

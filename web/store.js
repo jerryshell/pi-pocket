@@ -2917,9 +2917,22 @@ export const actions = {
     /** A file or folder for the viewer. */
     view: (path) => api(`c/${current()}/view?path=${encodeURIComponent(path)}`),
     /** What changed in the session's folder: git's uncommitted changes, and Pi's edits; `repo` is one of the
-     * repositories right under a folder that is in none. */
-    changes: (id = current(), repo) =>
-        api(`c/${id}/changes${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
+     * repositories right under a folder that is in none, and `check` waits for a look at the remote first. */
+    changes: (id = current(), repo, check) => {
+        const query = new URLSearchParams();
+
+        if (repo) {
+            query.set("repo", repo);
+        }
+
+        if (check) {
+            query.set("check", "1");
+        }
+
+        const search = query.toString();
+
+        return api(`c/${id}/changes${search ? `?${search}` : ""}`);
+    },
     branches: () => api(`c/${current()}/branches`),
     /** The commits of the session's repository, or of one under a folder that is in none, newest first. */
     commits: (id = current(), repo, limit) => {

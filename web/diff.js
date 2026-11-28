@@ -799,8 +799,9 @@ const changesCache = new Map();
 /** What a conversation's changes are of: its folder's repository, or one of those right under a folder in none. */
 const changesKey = (id, repo) => `${id}\u0000${repo ?? ""}`;
 
-/** Ask again for what changed in a conversation's folder, at most once at a time. */
-export function reloadChanges(id = store.state.conversationId, repo) {
+/** Ask again for what changed in a conversation's folder, at most once at a time. `check` waits for a look at the
+ * remote, so a review someone just opened shows how far its branch is now, not as far as the last fetch went. */
+export function reloadChanges(id = store.state.conversationId, repo, check = false) {
     const key = changesKey(id, repo);
     const known = changesCache.get(key) ?? { data: null, error: null, pending: null };
 
@@ -813,7 +814,7 @@ export function reloadChanges(id = store.state.conversationId, repo) {
     // What shows now: an answer the same as it draws nothing again (each draw is the whole app's).
     const shown = JSON.stringify([known.data, known.error]);
 
-    known.pending = actions.changes(id, repo).then(
+    known.pending = actions.changes(id, repo, check).then(
         (data) => {
             // The same answer keeps its object, so what is built from it is not built again.
             const same = JSON.stringify(data) === JSON.stringify(known.data);
@@ -842,9 +843,10 @@ export function reloadChanges(id = store.state.conversationId, repo) {
  * What changed in this conversation's folder, `{ changes, error }`, fetched when first wanted and again a moment after
  * the conversation moves on (Pi's edits show up on their own) while `live`. A tab out of sight waits until it shows
  * again; with nothing new since the last answer and Pi quiet, the answer holds (Refresh asks again). `repo` asks about
- * one of the repositories right under a folder that is in none.
+ * one of the repositories right under a folder that is in none. `check` is a view that shows how far the branch is: the
+ * first look after it shows (or turns live) waits for a look at the remote.
  */
-export function useChanges(live = true, repo) {
+export function useChanges(live = true, repo, check = false) {
     const id = store.state.conversationId;
     const key = changesKey(id, repo);
     const known = changesCache.get(key);
@@ -853,9 +855,9 @@ export function useChanges(live = true, repo) {
 
     useEffect(() => {
         if (!changesCache.get(key)?.data) {
-            reloadChanges(id, repo);
+            reloadChanges(id, repo, check);
         }
-    }, [key, id, repo]);
+    }, [key, id, repo, check]);
     // The first look after it shows (or turns live) always asks: the folder can have changed outside the conversation
     // (an editor, a terminal, another session), and so can it while the tab was out of sight.
     const first = useRef(true);
@@ -874,7 +876,7 @@ export function useChanges(live = true, repo) {
                 return;
             }
 
-            reloadChanges(id, repo);
+            reloadChanges(id, repo, always && check);
         };
 
         const shown = () => !document.hidden && look(true);
@@ -892,7 +894,7 @@ export function useChanges(live = true, repo) {
             clearTimeout(timer);
             document.removeEventListener("visibilitychange", shown);
         };
-    }, [lastEntry, busy, live, key, id, repo]);
+    }, [lastEntry, busy, live, key, id, repo, check]);
 
     return { changes: known?.data ?? null, error: known?.error ?? null };
 }
@@ -1483,7 +1485,7 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
     const cwd = view.agent?.cwd ?? view.conversation?.cwd ?? "";
     // A folder that holds repositories is reviewed one of them at a time: `scope` names it, once one is picked.
     const [scope, setScope] = useState(null);
-    const { changes, error } = useChanges(active, scope ?? undefined);
+    const { changes, error } = useChanges(active, scope ?? undefined, true);
     const load = () => reloadChanges(id, scope ?? undefined);
 
     const refresh = () => {

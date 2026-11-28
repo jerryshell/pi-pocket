@@ -21,6 +21,9 @@ through every sync. The vendored Command Code provider has its own sync rules in
   parent history it reads until someone removes the last fork.
 - **Changes across a folder of repositories.** One review has a chip per checkout. History lists a
   repository's commits and each one's diff.
+- **A fresh look at the remote.** The branch sheet, and a review that just opened, fetch the remote first, so
+  ahead and behind are not what the last fetch left. Changes starts looks in the background, and a remote it
+  could not reach is said, not shown as fresh.
 - **Artifacts.** You can delete one version and keep the others. The chat names who removed it, and All
   artifacts has a delete button.
 - **Cache miss notices.** An answer that paid a large prompt-cache miss says what was billed again. It also

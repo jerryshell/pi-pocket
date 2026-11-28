@@ -38,6 +38,7 @@ import { describe, HttpError } from "./errors.ts";
 import { FileLists, type FileListing, type FileView, viewFile } from "./files.ts";
 import { displayPath, expandHome } from "./paths.ts";
 import type { ClientEntry } from "./projection.ts";
+import { checkRemote, checkRemoteSoon } from "./remote-check.ts";
 
 /** How many sessions' Pi edits are kept between looks at Changes (`#edits`). */
 const EDITS_KEPT = 64;
@@ -139,9 +140,15 @@ export class Workspace {
             throw new HttpError(404, "This session's folder is not in a git repository.");
         }
 
-        return branchesIn(cwd).catch((error: unknown) => {
-            throw new HttpError(409, describe(error));
-        });
+        // How far a branch is from the remote branch it follows is only as good as the last fetch, so the sheet waits
+        // for one now: a push to the remote since the last look shows here.
+        const remote = await checkRemote(cwd, { wait: true });
+
+        return branchesIn(cwd)
+            .then((branches) => (remote === undefined ? branches : { ...branches, check: remote }))
+            .catch((error: unknown) => {
+                throw new HttpError(409, describe(error));
+            });
     }
 
     /**
@@ -529,7 +536,12 @@ export class Workspace {
     }
 
     /** What changed in a session's folder: Pi's edits, and the uncommitted changes of its git repository. */
-    async changes(id: ConversationId, user: User, scope?: string): Promise<Changes> {
+    async changes(
+        id: ConversationId,
+        user: User,
+        scope?: string,
+        options: { check?: boolean } = {},
+    ): Promise<Changes> {
         this.#app.requireSee(user, id);
         this.requireLocal(id);
         this.#app.requireSteer(user);
@@ -545,6 +557,14 @@ export class Workspace {
             throw new HttpError(404, "This session's folder holds no repository by that name.");
         }
 
+        const folder = chosen === undefined ? cwd : join(cwd, chosen);
+
+        // A view someone just opened waits for a look at the remote, so the numbers it shows are not days old; other
+        // asks only start one, and show what it found next time (`remote-check.ts`).
+        if (options.check === true) {
+            await checkRemote(folder, { wait: true });
+        }
+
         // Someone invited to this session only sees the files in its folder, here as in `conversationFile`.
         const onlyHere = user.sessions !== undefined;
         const key = `${id}:${onlyHere}:${chosen ?? ""}`;
@@ -554,8 +574,9 @@ export class Workspace {
             return underWay;
         }
 
-        const folder = chosen === undefined ? cwd : join(cwd, chosen);
         const pending = (async () => {
+            checkRemoteSoon(folder);
+
             const changes = await changesIn(folder, await this.#editEntries(id), onlyHere);
 
             return {
@@ -595,11 +616,16 @@ export class Workspace {
         const pending = (async () => {
             const names = await reposUnder(cwd);
             const repos = await Promise.all(
-                names.map(async (name): Promise<RepoChange> => ({
-                    name,
-                    // A look that fails says nothing changed: the branch and the counts are a hint, not a report.
-                    ...(await repoState(join(cwd, name)).catch(() => ({ files: 0 }))),
-                })),
+                names.map(async (name): Promise<RepoChange> => {
+                    // Each repository's branch is only as fresh as its last fetch, here as in `branches`.
+                    checkRemoteSoon(join(cwd, name));
+
+                    return {
+                        name,
+                        // A look that fails says nothing changed: the branch and the counts are a hint, not a report.
+                        ...(await repoState(join(cwd, name)).catch(() => ({ files: 0 }))),
+                    };
+                }),
             );
 
             return repos;

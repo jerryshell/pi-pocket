@@ -1870,7 +1870,8 @@ test(
         let diffs = 0;
 
         window.fetch = async (url, ...args) => {
-            if (String(url).endsWith("/changes")) {
+            // A review that just opened asks with a check: it waits for a look at the remote first.
+            if (String(url).split("?")[0].endsWith("/changes")) {
                 return new Response(JSON.stringify({ repo: { root: "/tmp", head: "abc" }, more: 0, piOnly: [],
                     files: [{ path: "a.txt", kind: "modified", version: "5:1", added: 1, removed: 1 }] }));
             }
@@ -1935,7 +1936,7 @@ test("a commit's files fold on their own, and all at once", real, async () => {
         window.fetch = async (url, ...args) => {
             const address = String(url);
 
-            if (address.endsWith("/changes")) {
+            if (address.split("?")[0].endsWith("/changes")) {
                 return new Response(JSON.stringify({ repo: { root: "/tmp", head: "abc", branch: "main" },
                     more: 0, piOnly: [], files: [] }));
             }
