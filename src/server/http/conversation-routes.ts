@@ -587,6 +587,13 @@ export async function conversationRoutes(
         return json(response, 200, { commits });
     }
 
+    if (third === "commits" && fourth === "remote" && method === "GET") {
+        // What the remote branch has and the checked-out one does not, and the other way, for the ↑↓ beside it.
+        const repo = url.searchParams.get("repo") || undefined;
+
+        return json(response, 200, await app.workspace.remoteCommits(id, user, repo));
+    }
+
     if (third === "commits" && fourth === "diff" && method === "GET") {
         const repo = url.searchParams.get("repo") || undefined;
 

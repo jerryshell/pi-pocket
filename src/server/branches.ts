@@ -194,37 +194,22 @@ export async function branchesIn(cwd: string): Promise<Branches> {
 /** The local name for a remote branch: `origin/fix/login` is `fix/login`. */
 export const localName = (remote: string) => remote.slice(remote.indexOf("/") + 1);
 
-/**
- * The commits of the branch a repository has checked out, newest first, up to `limit` (at most `MAX_COMMITS`). A
- * repository with no commit yet has none: `git log` fails on one, which is no problem to report.
- */
-export async function commitsIn(folder: string, limit = COMMITS_SHOWN): Promise<Commit[]> {
-    const count = Math.max(1, Math.min(MAX_COMMITS, Math.floor(limit) || COMMITS_SHOWN));
-    const hasHead = await git(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).then(
-        () => true,
-        () => false,
-    );
+/** The fields a commit is read as, each followed by NUL, so a name with a newline in it is just text. */
+const COMMIT_FIELDS = ["%H", "%h", "%an", "%at", "%s"];
 
-    if (!hasHead) {
-        return [];
-    }
-
-    const fields = ["%H", "%h", "%an", "%at", "%s"];
-    const output = await git(folder, [
-        "log",
-        `--max-count=${count}`,
-        // Every field ends in NUL, so a name with a newline in it is just text.
-        `--format=${fields.join("%x00")}%x00`,
-        "HEAD",
-        "--",
-    ]);
+/** `git log`'s output in those fields, as commits, newest first. */
+function parseLog(output: string): Commit[] {
     const values = output.split("\0");
     const commits: Commit[] = [];
 
-    for (let index = 0; index + fields.length <= values.length; index += fields.length) {
+    for (
+        let index = 0;
+        index + COMMIT_FIELDS.length <= values.length;
+        index += COMMIT_FIELDS.length
+    ) {
         const [first = "", short = "", author = "", at = "", subject = ""] = values.slice(
             index,
-            index + fields.length,
+            index + COMMIT_FIELDS.length,
         );
         // Git ends each record's line with a newline, which starts the next one's first field.
         const hash = first.replace(/^\n/, "");
@@ -237,6 +222,99 @@ export async function commitsIn(folder: string, limit = COMMITS_SHOWN): Promise<
     }
 
     return commits;
+}
+
+/** The commits `git log` lists for a revision or a range, newest first: `HEAD`, or `HEAD..origin/main`. */
+async function logIn(folder: string, range: string, count: number): Promise<Commit[]> {
+    const output = await git(folder, [
+        "log",
+        `--max-count=${count}`,
+        `--format=${COMMIT_FIELDS.join("%x00")}%x00`,
+        range,
+        "--",
+    ]);
+
+    return parseLog(output);
+}
+
+/** Whether there is a commit to list: `git log` fails on a repository with no history yet. */
+const hasHead = (folder: string): Promise<boolean> =>
+    git(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).then(
+        () => true,
+        () => false,
+    );
+
+/** How many commits a look lists at most: a view shows a screenful, and the count beyond is all it says. */
+function countFor(limit: number): number {
+    return Math.max(1, Math.min(MAX_COMMITS, Math.floor(limit) || COMMITS_SHOWN));
+}
+
+/**
+ * The commits of the branch a repository has checked out, newest first, up to `limit` (at most `MAX_COMMITS`). A
+ * repository with no commit yet has none: `git log` fails on one, which is no problem to report.
+ */
+export async function commitsIn(folder: string, limit = COMMITS_SHOWN): Promise<Commit[]> {
+    if (!(await hasHead(folder))) {
+        return [];
+    }
+
+    return logIn(folder, "HEAD", countFor(limit));
+}
+
+/** What waits on the remote and what waits here, for the ↑ and ↓ beside a branch. */
+export type UpstreamCommits = {
+    /** The remote branch the checked-out branch follows, such as `origin/main`; absent when it follows none. */
+    upstream?: string;
+    /** Newest first: commits the remote branch has that this one does not. */
+    incoming: Commit[];
+    /** Newest first: commits this branch has that the remote branch does not. */
+    outgoing: Commit[];
+};
+
+/** The remote branch the checked-out branch follows, as git shortens it (`origin/main`); none for a detached HEAD or no upstream. */
+async function upstreamOf(folder: string): Promise<string | undefined> {
+    const branch = (
+        await git(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")
+    ).trim();
+
+    if (branch === "") {
+        return undefined;
+    }
+
+    const short = (
+        await git(folder, ["for-each-ref", "--format=%(upstream:short)", `refs/heads/${branch}`])
+    ).trim();
+
+    return short === "" ? undefined : short;
+}
+
+/**
+ * The commits between the branch a repository has checked out and the remote branch it follows: those the remote has
+ * and this one does not, and the other way. Empty for a branch that follows no remote branch, or before the first
+ * commit; a remote branch that is gone has nothing to list.
+ */
+export async function upstreamCommitsIn(
+    folder: string,
+    limit = COMMITS_SHOWN,
+): Promise<UpstreamCommits> {
+    const upstream = await upstreamOf(folder);
+    const count = countFor(limit);
+
+    if (upstream === undefined) {
+        return { incoming: [], outgoing: [] };
+    }
+
+    if (!(await hasHead(folder))) {
+        return { upstream, incoming: [], outgoing: [] };
+    }
+
+    const empty: Commit[] = [];
+    const [incoming, outgoing] = await Promise.all([
+        logIn(folder, `HEAD..${upstream}`, count).catch(() => empty),
+        logIn(folder, `${upstream}..HEAD`, count).catch(() => empty),
+    ]);
+
+    return { upstream, incoming, outgoing };
 }
 
 /** Whether git takes a name for a branch: no spaces, no `..`, not starting with `-`, and the rest of git's rules. */

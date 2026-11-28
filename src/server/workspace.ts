@@ -20,6 +20,8 @@ import {
     isRemoteBranch,
     localName,
     switchBranch,
+    type UpstreamCommits,
+    upstreamCommitsIn,
     validBranchName,
 } from "./branches.ts";
 import {
@@ -166,6 +168,20 @@ export class Workspace {
         this.#app.requireSteer(user);
 
         return commitsIn(await this.#changesFolder(id, scope), limit).catch((error: unknown) => {
+            throw new HttpError(409, describe(error));
+        });
+    }
+
+    /**
+     * The commits the remote branch has that the checked-out branch does not, and the other way, for the ↑ and ↓ the
+     * review and the branch sheet show beside it: `scope` names one of the repositories under a folder in none.
+     */
+    async remoteCommits(id: ConversationId, user: User, scope?: string): Promise<UpstreamCommits> {
+        this.#app.requireSee(user, id);
+        this.requireLocal(id);
+        this.#app.requireSteer(user);
+
+        return upstreamCommitsIn(await this.#changesFolder(id, scope)).catch((error: unknown) => {
             throw new HttpError(409, describe(error));
         });
     }

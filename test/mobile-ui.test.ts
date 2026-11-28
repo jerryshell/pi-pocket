@@ -1945,6 +1945,10 @@ test("a commit's files fold on their own, and all at once", real, async () => {
                 return new Response(patch + "\\n");
             }
 
+            if (address.includes("/commits/remote")) {
+                return new Response(JSON.stringify({ upstream: "origin/main", incoming: [], outgoing: [] }));
+            }
+
             if (address.includes("/commits")) {
                 return new Response(JSON.stringify({ commits: [{ hash: "a".repeat(40), short: "aaaaaaaa",
                     subject: "two files", author: "T", at: Date.now() / 1000 }] }));
@@ -2005,6 +2009,92 @@ test("a commit's files fold on their own, and all at once", real, async () => {
 
     assert.deepEqual(result.again.folded, [false, false], "Expand all opens every file");
     assert.equal(result.again.all, "Fold all");
+});
+
+test("History says which commits the remote has and this branch does not", real, async () => {
+    await fresh();
+
+    const result = await inPage<{
+        group: string;
+        subjects: string[];
+        meta: string;
+        files: number;
+    }>(`
+        const { store } = await import("/store.js");
+        const { DiffReview } = await import("/diff.js");
+        const { h, render } = await import("preact");
+        const box = document.createElement("div");
+        const fetched = window.fetch;
+        const patch = [
+            "diff --git a/a.txt b/a.txt",
+            "--- a/a.txt",
+            "+++ b/a.txt",
+            "@@ -1 +1 @@",
+            "-old",
+            "+new",
+        ].join("\\n");
+        const at = Date.now() / 1000;
+
+        window.fetch = async (url, ...args) => {
+            const address = String(url);
+
+            if (address.split("?")[0].endsWith("/changes")) {
+                return new Response(JSON.stringify({ repo: { root: "/tmp", head: "abc", branch: "main" },
+                    more: 0, piOnly: [], files: [] }));
+            }
+
+            if (address.includes("/commits/remote")) {
+                return new Response(JSON.stringify({ upstream: "origin/main", incoming: [
+                    { hash: "b".repeat(40), short: "bbbbbbbb", subject: "remote work", author: "R", at }],
+                    outgoing: [{ hash: "a".repeat(40), short: "aaaaaaaa", subject: "mine", author: "T", at }] }));
+            }
+
+            if (address.includes("/commits/diff?")) {
+                return new Response(patch + "\\n");
+            }
+
+            if (address.includes("/commits")) {
+                return new Response(JSON.stringify({ commits: [{ hash: "a".repeat(40), short: "aaaaaaaa",
+                    subject: "mine", author: "T", at }] }));
+            }
+
+            return fetched(url, ...args);
+        };
+        document.body.append(box);
+        store.set({ conversationId: ${Number(first)} });
+        const draw = () => render(h(DiffReview, { active: false }), box);
+        draw();
+        const stop = store.subscribe(draw);
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        await wait(600);
+        box.querySelector(".dr-history").click();
+        await wait(500);
+
+        const group = box.querySelector(".cm-group")?.textContent.replace(/\\s+/g, " ").trim() ?? "";
+        const subjects = [...box.querySelectorAll(".cm-row .cm-subject")].map((each) => each.textContent);
+        const meta = [...box.querySelectorAll(".cm-meta")].map((each) => each.textContent).join(" | ");
+        // The remote's commit opens its own diff, as one of this branch's does.
+        box.querySelector(".cm-row").click();
+        await wait(500);
+
+        const files = box.querySelectorAll(".cm-files .dv").length;
+
+        window.fetch = fetched;
+        stop();
+        box.remove();
+
+        return JSON.stringify({ group, subjects, meta, files });
+    `);
+
+    assert.equal(result.group, "Not here yet: 1 on origin/main");
+    assert.deepEqual(
+        result.subjects,
+        ["remote work", "mine"],
+        "the remote's commit, then this branch's",
+    );
+    assert.match(result.meta, /not pushed/, "a commit the remote does not have is marked");
+    assert.equal(result.files, 1, "the remote commit's diff shows");
 });
 
 test("a sent HEIC photo shows the JPEG the model got", real, async () => {

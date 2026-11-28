@@ -2934,6 +2934,9 @@ export const actions = {
         return api(`c/${id}/changes${search ? `?${search}` : ""}`);
     },
     branches: () => api(`c/${current()}/branches`),
+    /** The commits the remote branch has that the checked-out one does not, and the other way, for the ↑ and ↓. */
+    remoteCommits: (id = current(), repo) =>
+        api(`c/${id}/commits/remote${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
     /** The commits of the session's repository, or of one under a folder that is in none, newest first. */
     commits: (id = current(), repo, limit) => {
         const query = new URLSearchParams();

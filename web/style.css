@@ -7719,6 +7719,22 @@ div.group-head {
     color: var(--warn);
 }
 
+/* The ↑↓ that opens what waits there: Changes' History, with the commits the remote has and this branch does not. */
+button.branch-track.go {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: 0.7rem var(--mono);
+    color: var(--muted);
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    button.branch-track.go:hover {
+        color: var(--text);
+    }
+}
+
 /* A branch checked out in another worktree: listed, but switched to only there. */
 .pop-menu-row.elsewhere {
     color: var(--muted);
@@ -15184,13 +15200,29 @@ textarea.notes {
     color: var(--bg);
 }
 
-/* The repository's commits, in Changes: a hash, its subject, and who made it when. */
-.cm-list {
+/* The repository's commits, in Changes: a hash, its subject, and who made it when, and above them what the remote has. */
+.cm-view {
     display: flex;
     flex-direction: column;
     min-height: 0;
     padding: 0 12px 14px;
     overflow-y: auto;
+}
+
+.cm-list {
+    display: flex;
+    flex-direction: column;
+}
+
+/* The commits that are not here yet, and the branch's own under them. */
+.cm-group {
+    margin: 10px 0 2px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.cm-view > .cm-group:first-child {
+    margin-top: 4px;
 }
 
 .cm-row {

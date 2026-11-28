@@ -69,22 +69,40 @@ export function upstreamWords({ name, ahead, behind, gone }) {
     return behind > 0 ? `${behind} behind ${name}` : `even with ${name}`;
 }
 
-/** How far a branch is from the remote branch it follows, as ↑2 ↓1, or that the remote branch is gone. */
-export function Track({ upstream }) {
+/**
+ * How far a branch is from the remote branch it follows, as ↑2 ↓1, or that the remote branch is gone. With `onOpen` it
+ * is a button that shows what waits there (the commits in Changes' History); `hint` says where, in its tooltip.
+ */
+export function Track({ upstream, onOpen, hint }) {
     if (!upstream) {
         return null;
     }
 
-    if (upstream.gone) {
-        return html`<span class="branch-track warn" title=${upstreamWords(upstream)}>gone</span>`;
+    const words = upstreamWords(upstream);
+    const title = hint === undefined ? words : `${words}: ${hint}`;
+    const label = upstream.gone
+        ? "gone"
+        : upstream.ahead > 0 || upstream.behind > 0
+          ? html`${upstream.ahead > 0 ? `↑${upstream.ahead}` : ""}${upstream.ahead > 0 && upstream.behind > 0 ? " " : ""}${upstream.behind > 0 ? `↓${upstream.behind}` : ""}`
+          : null;
+
+    if (label === null) {
+        return null;
     }
 
-    return (
-        (upstream.ahead > 0 || upstream.behind > 0) &&
-        html`<span class="branch-track" title=${upstreamWords(upstream)}>
-            ${upstream.ahead > 0 ? `↑${upstream.ahead}` : ""}${upstream.ahead > 0 && upstream.behind > 0 ? " " : ""}${upstream.behind > 0 ? `↓${upstream.behind}` : ""}
-        </span>`
-    );
+    const className = `branch-track${upstream.gone ? " warn" : ""}`;
+
+    return onOpen === undefined
+        ? html`<span class=${className} title=${title}>${label}</span>`
+        : html`<button
+              type="button"
+              class=${`${className} go`}
+              title=${title}
+              aria-label=${words}
+              onClick=${onOpen}
+          >
+              ${label}
+          </button>`;
 }
 
 /**
@@ -257,7 +275,13 @@ export function BranchPicker() {
                 <span class="pop-menu-row-name mono">${branch.name}</span>
                 <span class="pop-menu-row-sub">${sub}</span>
             </span>
-            ${each.kind === "local" && html`<${Track} upstream=${branch.upstream} />`}
+            ${
+                each.kind === "local" &&
+                html`<${Track}
+                upstream=${branch.upstream}
+                hint="see the commits in Changes → History"
+            />`
+            }
             ${each.kind === "local" && branch.current && html`<${Icon} name="check" size=${14} />`}`;
     };
 

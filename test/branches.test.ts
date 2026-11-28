@@ -171,6 +171,10 @@ test("a branch that follows no remote branch is not fetched", async () => {
     assert.equal(branches.check !== undefined, true);
     assert.equal(branches.check?.name, undefined);
     assert.equal(branches.check?.error, undefined);
+    assert.deepEqual(await app.workspace.remoteCommits(id, owner(app)), {
+        incoming: [],
+        outgoing: [],
+    });
 });
 
 test("a remote that cannot be reached is said in the sheet, and the branches still list", async () => {
@@ -187,6 +191,30 @@ test("a remote that cannot be reached is said in the sheet, and the branches sti
     );
     assert.equal(branches.check?.name, "origin");
     assert.match(branches.check?.error ?? "", /no-such-remote|does not appear/);
+});
+
+test("the commits on the remote and on the branch are listed, for the ↑ and the ↓", async () => {
+    const { origin, work } = remotePair("between");
+    const id = await newSession(app, work);
+    const me = owner(app);
+
+    pushTo(origin, "f.txt");
+    git(work, "commit", "-q", "--allow-empty", "-m", "mine");
+    // The picker looks at the remote first: the incoming commit is only known after a fetch.
+    await app.workspace.branches(id, me);
+
+    const remote = await app.workspace.remoteCommits(id, me);
+
+    assert.equal(remote.upstream, "origin/main");
+    assert.deepEqual(
+        remote.incoming.map((commit) => commit.subject),
+        ["add f.txt"],
+    );
+    assert.deepEqual(
+        remote.outgoing.map((commit) => commit.subject),
+        ["mine"],
+    );
+    assert.match(remote.incoming[0]?.short ?? "", /^[0-9a-f]{7,}$/);
 });
 
 test("Changes started a look at the remote on its own, and the next look is fresh", async () => {

@@ -145,11 +145,13 @@ Changes showed whatever the last fetch on the machine left, however long ago tha
   password (`GIT_TERMINAL_PROMPT=0`).
 - A remote that cannot be reached is a line in the branch sheet naming it and what git said; the branches show as
   they were, and nothing else fails.
+- The ↑↓ beside a branch opens Changes' History, which lists the commits the remote has and this branch does not
+  above the branch's own (`git log HEAD..@{u}`), and marks the branch's own that are not pushed (`@{u}..HEAD`).
 
-The code is in `src/server/remote-check.ts`, `src/server/workspace.ts`, `src/server/branches.ts`, `git.ts` (the
-`env` option), `src/server/http/conversation-routes.ts` (`?check=1`), `web/store.js`, `web/diff.js`, and
-`web/sheets/branch.js`. Tests are in `test/branches.test.ts` and `test/changes.test.ts`. Upstream has no
-counterpart.
+The code is in `src/server/remote-check.ts`, `src/server/workspace.ts`, `src/server/branches.ts` (what waits on
+the remote), `git.ts` (the `env` option), `src/server/http/conversation-routes.ts` (`?check=1`, `/commits/remote`),
+`web/store.js`, `web/diff.js`, `web/style.css`, and `web/sheets/branch.js`. Tests are in `test/branches.test.ts`,
+`test/changes.test.ts`, and `test/mobile-ui.test.ts`. Upstream has no counterpart.
 
 ### Artifact deletion
 

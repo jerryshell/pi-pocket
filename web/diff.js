@@ -1332,15 +1332,19 @@ function repoTitle(repo) {
 }
 
 /**
- * The commits of the repository Changes shows, newest first: the branch it has checked out, as `git log` lists it.
- * `asked` changes with Look again, which reads them once more.
- */
-/**
- * The commits of the repository Changes shows, newest first: the branch it has checked out, as `git log` lists it.
- * `asked` changes with Look again, which reads them once more. A commit opens its own diff under it.
+ * The commits of the repository Changes shows, newest first: the branch it has checked out, as `git log` lists it, and
+ * above them what the remote branch it follows has that this one does not (the ↓ beside the branch). `asked` changes with
+ * Look again, which reads them once more. A commit opens its own diff under it.
  */
 function CommitList({ id, repo, asked }) {
-    const [state, setState] = useState({ loading: true, commits: [], error: null });
+    const [state, setState] = useState({
+        loading: true,
+        commits: [],
+        incoming: [],
+        outgoing: [],
+        upstream: undefined,
+        error: null,
+    });
     // The commit whose diff shows, if one does: one at a time, as a phone shows one page at a time.
     const [opened, setOpened] = useState(null);
 
@@ -1348,9 +1352,31 @@ function CommitList({ id, repo, asked }) {
         let live = true;
 
         setState((before) => ({ ...before, loading: true, error: null }));
-        actions.commits(id, repo).then(
-            ({ commits }) => live && setState({ loading: false, commits, error: null }),
-            (error) => live && setState({ loading: false, commits: [], error: error.message }),
+        Promise.all([
+            actions.commits(id, repo),
+            // A look at the remote that fails leaves the list as it was: the branch's own commits still show.
+            actions.remoteCommits(id, repo).catch(() => ({ incoming: [], outgoing: [] })),
+        ]).then(
+            ([{ commits }, remote]) =>
+                live &&
+                setState({
+                    loading: false,
+                    commits,
+                    incoming: remote.incoming ?? [],
+                    outgoing: remote.outgoing ?? [],
+                    upstream: remote.upstream,
+                    error: null,
+                }),
+            (error) =>
+                live &&
+                setState({
+                    loading: false,
+                    commits: [],
+                    incoming: [],
+                    outgoing: [],
+                    upstream: undefined,
+                    error: error.message,
+                }),
         );
 
         return () => {
@@ -1366,35 +1392,48 @@ function CommitList({ id, repo, asked }) {
         return html`<${Loader} label="Reading the log" />`;
     }
 
-    if (state.commits.length === 0) {
+    if (state.commits.length === 0 && state.incoming.length === 0) {
         return html`<p class="cm-empty muted">No commits yet: this repository has no history to show.</p>`;
     }
 
-    return html`<div class="cm-list" role="list">
-        ${state.commits.map(
-            (commit) => html`<div class="cm-item" role="listitem" key=${commit.hash}>
-                <button
-                    type="button"
-                    class=${`cm-row ${opened === commit.hash ? "open" : ""}`}
-                    aria-expanded=${opened === commit.hash ? "true" : "false"}
-                    title="Show what this commit changed"
-                    onClick=${() => setOpened(opened === commit.hash ? null : commit.hash)}
-                >
-                    <span class="cm-hash mono">${commit.short}</span>
-                    <span class="cm-subject">${commit.subject}</span>
-                    <span class="cm-meta">${commit.author} · ${timeAgo(commit.at)}</span>
-                    <${Icon}
-                        name="chevron"
-                        size=${14}
-                        class=${`chev ${opened === commit.hash ? "open" : ""}`}
-                    />
-                </button>
-                ${
-                    opened === commit.hash &&
-                    html`<${CommitDiff} id=${id} repo=${repo} commit=${commit.hash} />`
-                }
-            </div>`,
-        )}
+    // Commits this branch has that its remote branch does not: the ↑ in the same place.
+    const unpushed = new Set(state.outgoing.map((commit) => commit.hash));
+    const item = (commit) => html`<div class="cm-item" role="listitem" key=${commit.hash}>
+        <button
+            type="button"
+            class=${`cm-row ${opened === commit.hash ? "open" : ""}`}
+            aria-expanded=${opened === commit.hash ? "true" : "false"}
+            title="Show what this commit changed"
+            onClick=${() => setOpened(opened === commit.hash ? null : commit.hash)}
+        >
+            <span class="cm-hash mono">${commit.short}</span>
+            <span class="cm-subject">${commit.subject}</span>
+            <span class="cm-meta"
+                >${commit.author} · ${timeAgo(commit.at)}${
+                    unpushed.has(commit.hash) ? " · not pushed" : ""
+                }</span
+            >
+            <${Icon} name="chevron" size=${14} class=${`chev ${opened === commit.hash ? "open" : ""}`} />
+        </button>
+        ${opened === commit.hash && html`<${CommitDiff} id=${id} repo=${repo} commit=${commit.hash} />`}
+    </div>`;
+
+    return html`<div class="cm-view">
+        ${
+            state.incoming.length > 0 &&
+            html`<p class="cm-group">
+                Not here yet: ${state.incoming.length} on ${state.upstream}
+            </p>
+            <div class="cm-list" role="list">
+                ${state.incoming.map(item)}
+            </div>`
+        }
+        ${
+            state.commits.length > 0 &&
+            state.incoming.length > 0 &&
+            html`<p class="cm-group">On this branch</p>`
+        }
+        <div class="cm-list" role="list">${state.commits.map(item)}</div>
     </div>`;
 }
 
@@ -1755,7 +1794,11 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                                         <${Icon} name="fork" size=${12} />
                                         ${changes.repo.branch}
                                     </span>`)
-                          }<${Track} upstream=${changes.repo.upstream} />
+                          }<${Track}
+                              upstream=${changes.repo.upstream}
+                              onOpen=${() => setHistory(true)}
+                              hint="see the commits in History"
+                          />
                       </span>`
                     : repos.length > 0
                       ? html`<span class="muted small">Pick a repository under this folder.</span>`
