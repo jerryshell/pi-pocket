@@ -44,9 +44,10 @@ export interface BrowsersOptions {
 }
 
 /**
- * The browser and every conversation's page. The browser starts with the first page and stops a while after the last
+ * The browser and every conversation's page. The browser starts with the first page and stops a minute after the last
  * one closes; pages close after a while unused.
- */ export class Browsers {
+ */
+export class Browsers {
     readonly #options: BrowsersOptions;
     #executable: string | null | undefined;
     #chromium: Promise<Chromium> | undefined;

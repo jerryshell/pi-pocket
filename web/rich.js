@@ -389,11 +389,15 @@ export function InlineArtifact({ conversationId, id, title, version }) {
     const artifact = { id, title, version };
 
     if (deleted) {
+        const artifactStays = (view.artifacts ?? []).some((each) => each.id === id);
+
         return html`<div class="code rich html inline-artifact">
             <div class="code-head">
                 <span class="code-lang">${title} · v${version}</span>
             </div>
-            <p class="muted small rich-note">This artifact was deleted.</p>
+            <p class="muted small rich-note">
+                ${artifactStays ? "This version was deleted." : "This artifact was deleted."}
+            </p>
         </div>`;
     }
 
