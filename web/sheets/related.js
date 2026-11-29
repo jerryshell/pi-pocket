@@ -3,15 +3,16 @@
  * stay on the working folder, and a worktree covers it only.
  */
 import { useEffect, useState } from "preact/hooks";
+import { rememberRelated, relatedNameOf } from "../related-folders.js";
 import { actions, attempt, closeSheet, openSheet, store } from "../store.js";
 import { html, Icon, Sheet, shortPath } from "../ui.js";
 
-/** A folder's own name, the last part of its path. */
-const nameOf = (path) => path.replace(/\/+$/, "").split("/").pop() || path;
-
 export function RelatedSheet({ id }) {
-    const { server } = store.state;
+    const { server, view } = store.state;
     const session = store.state.sessions.find((each) => each.id === id);
+    // The sheet can open for a session this tab has open, or one row's menu names: both know its folder.
+    const working = session?.cwd ?? (store.state.conversationId === id ? view.agent?.cwd : null);
+    const workingPath = working ? shortPath(working, server?.home) : "";
     const [folders, setFolders] = useState(null);
     const [problem, setProblem] = useState(null);
 
@@ -19,7 +20,13 @@ export function RelatedSheet({ id }) {
         let current = true;
 
         actions.contextFolders(id).then(
-            (result) => current && setFolders(result.folders),
+            (result) => {
+                rememberRelated(id, result.folders);
+
+                if (current) {
+                    setFolders(result.folders);
+                }
+            },
             (error) => current && setProblem(error.message),
         );
 
@@ -33,6 +40,7 @@ export function RelatedSheet({ id }) {
             const next = (folders ?? []).filter((each) => each !== path);
 
             await actions.configureFor(id, { contextFolders: next });
+            rememberRelated(id, next);
             setFolders(next);
             dispatchEvent(new Event("pocket:related"));
         });
@@ -40,15 +48,22 @@ export function RelatedSheet({ id }) {
     const add = () => openSheet({ type: "cwd", mode: "related", id });
 
     return html`<${Sheet} title="Related folders" onClose=${closeSheet}>
-        <p class="muted small">
-            Working folder: <span class="mono">${shortPath(session?.cwd, server?.home)}</span>
-        </p>
-        <p class="muted small">
-            Pi can read and change these folders. Files and Changes show the working folder, and a worktree covers it
-            only.
-        </p>
+        <div class="related-working">
+            <${Icon} name="folder" size=${14} />
+            <span class="related-label">Working folder</span>
+            ${
+                working &&
+                html`<span class="related-name">${relatedNameOf(working)}</span>
+                    <span class="related-path" title=${working}>${workingPath}</span>`
+            }
+        </div>
         ${problem && html`<div class="error-box small">${problem}</div>`}
         ${folders === null && !problem && html`<p class="muted">Reading the related folders…</p>`}
+        ${
+            folders !== null &&
+            folders.length > 0 &&
+            html`<p class="related-heading">Also works with</p>`
+        }
         ${
             folders?.length === 0 &&
             html`<p class="muted">
@@ -63,7 +78,7 @@ export function RelatedSheet({ id }) {
                     (path) => html`<div class="related-row" key=${path}>
                         <${Icon} name="folder" size=${15} />
                         <span class="related-text">
-                            <span class="related-name">${nameOf(path)}</span>
+                            <span class="related-name">${relatedNameOf(path)}</span>
                             <span class="related-path" title=${path}>
                                 ${shortPath(path, server?.home)}
                             </span>
@@ -81,6 +96,10 @@ export function RelatedSheet({ id }) {
                 )}
             </div>`
         }
+        <p class="related-note muted small">
+            Pi can read and change these folders. Files and Changes show the working folder, and a worktree covers it
+            only.
+        </p>
         <div class="sheet-actions">
             <button type="button" class="button" disabled=${folders === null} onClick=${add}>
                 Add folder

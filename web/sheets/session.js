@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { sessionActions } from "../extension-ui.js";
+import { relatedHint } from "../related-folders.js";
 import { finishedUnseen } from "../seen.js";
 import {
     deleteSessions,
@@ -88,7 +89,7 @@ function sessionItems(session) {
             },
             steer && {
                 label: "Related folders",
-                hint: "Pi's other folders",
+                hint: relatedHint(id),
                 opens: true,
                 run: () => openSheet({ type: "related", id }),
             },

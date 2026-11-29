@@ -1607,6 +1607,7 @@ kbd {
 .title-sub > .title-related {
     display: inline-flex;
     align-items: center;
+    gap: 5px;
     flex: none;
     height: 20px;
     padding: 0 7px;
@@ -9436,6 +9437,42 @@ button.branch-track.go {
 }
 
 /* Related folders sheet: the session's other local folders, which Pi reads and changes. */
+.related-working {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    margin: 0 0 10px;
+    font-size: 12px;
+}
+
+.related-working > .icon {
+    flex: none;
+    color: var(--muted);
+}
+
+.related-working .related-label {
+    color: var(--faint);
+}
+
+.related-working .related-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.related-heading {
+    margin: 2px 0 8px;
+    color: var(--faint);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.related-note {
+    margin: 12px 0 0;
+}
+
 .related-list {
     display: flex;
     flex-direction: column;

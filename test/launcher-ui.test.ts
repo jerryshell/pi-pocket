@@ -575,6 +575,14 @@ test("a new session can add related folders after it opens", real, async () => {
         `return JSON.stringify(document.querySelector('.related-row')?.textContent.includes('project-related') ?? false)`,
         "the related folder in the sheet",
     );
+    await see(
+        `return JSON.stringify(document.querySelector('.related-heading')?.textContent.trim() === 'Also works with' ?? false)`,
+        "the related folders heading",
+    );
+    await see(
+        `return JSON.stringify(document.querySelector('.related-working')?.textContent.includes('project-0') ?? false)`,
+        "the working folder in the sheet",
+    );
 
     const id = await inPage<number>(
         `return JSON.stringify((await import('/store.js')).store.state.conversationId)`,
@@ -584,6 +592,10 @@ test("a new session can add related folders after it opens", real, async () => {
     await see(
         `return JSON.stringify(document.querySelector('.title-related')?.textContent.includes('1 related') ?? false)`,
         "the related folders chip",
+    );
+    await see(
+        `return JSON.stringify(Boolean(document.querySelector('.title-related .icon')))`,
+        "the related folders folder mark",
     );
 
     await page.evaluate(`
@@ -599,6 +611,24 @@ test("a new session can add related folders after it opens", real, async () => {
 
         return JSON.stringify(!store.state.sheet);`,
         "the related folders sheet closed",
+    );
+
+    // The in-session menu names the folders, from what the top bar read.
+    await page.evaluate(
+        `(await import('/store.js')).openSheet({ type: 'menu', section: 'manage' }); return "ok";`,
+    );
+    await see(
+        `return JSON.stringify([...document.querySelectorAll('.list-item')].some((row) =>
+            row.textContent.includes('Related folders') && row.textContent.includes('project-related'),
+        ))`,
+        "the menu's related folders hint",
+    );
+    await page.evaluate(`(await import('/store.js')).closeSheet(); return "ok";`);
+    await see(
+        `const { store } = await import('/store.js');
+
+        return JSON.stringify(!store.state.sheet);`,
+        "the menu closed",
     );
 
     // The session menu opens the same sheet; removing the folder saves the change.
