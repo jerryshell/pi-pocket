@@ -49,7 +49,8 @@ Code: `src/server/commandcode/`, `src/server/extensions/commandcode.ts`,
 - `/loop-off` ends it after the current answer. Stop ends the run. The watch then ends the loop after two
   idle looks.
 - The loop is a `pocket.loop` document plus a durable watch task, so a restart continues it.
-- The status line shows **∞ loop**. Its sheet shows the aim and **Stop the loop**.
+- The status line shows **∞ loop**. Its sheet shows the aim first, then **Stop the loop**, with how the
+  loop works and ends below.
 
 Code: `src/server/extensions/loop.ts` and `src/server/extensions/loop/`, with `loop.ts` in `reload.ts`
 (`ORDER`). Tests: `test/loop.test.ts` and `test/loop-ui.test.ts`.
@@ -141,8 +142,8 @@ who removed it.
 - `DELETE /api/c/:id/artifacts/:artifact/:version` removes that version's body, its design comments, and the
   share links pinned to it. The other versions, their assets, the saved state, and links that follow the
   newest version stay. The last version takes the artifact.
-- These have a bin: a version's card, the viewer's shown version, **delete all** in the viewer, and the
-  trash button in All artifacts.
+- These have a bin: a version's card, the viewer's shown version, **delete all versions** in the viewer, and
+  the trash button in All artifacts, which removes all of them.
 - The activity line names the version, or the artifact when its last version goes. Replies that name a
   deleted version say so, and `ended` keeps its number from being reused.
 

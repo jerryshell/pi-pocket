@@ -116,6 +116,14 @@ test("a loop shows in the status line, and its sheet stops it", real, async () =
             )) === "make it better",
         "the loop's sheet",
     );
+    // The aim is the first thing the sheet shows; the explanation follows the action.
+    assert.equal(
+        await inPage<string>(
+            `return JSON.stringify(document.querySelector(".sheet .loop-sheet")?.firstElementChild?.className ?? "")`,
+        ),
+        "loop-sheet-goal",
+    );
+
     // The sheet is open; its buttons take a click at once, as a tap does.
     await new Promise((resolve) => setTimeout(resolve, 450));
 

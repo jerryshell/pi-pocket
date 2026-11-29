@@ -129,13 +129,9 @@ export default function setup(pocket) {
         }
 
         return html`<div class="loop-sheet">
-            <p>
-                <strong>Pi keeps going.</strong> After each of its answers it takes the next step
-                toward the aim, checks its own work, and goes on, until someone stops it.
-            </p>
             <p class="loop-sheet-goal">${loop.goal}</p>
-            <p class="muted small">
-                It began at ${began(loop.at)}, and every round is a message and model calls.
+            <p class="loop-sheet-meta muted small">
+                Running since ${began(loop.at)}. Every round is a message and model calls.
             </p>
             ${problem === "" ? null : html`<p class="loop-sheet-problem">${problem}</p>`}
             ${
@@ -145,6 +141,10 @@ export default function setup(pocket) {
                           ${stopping ? "Stopping…" : "Stop the loop"}
                       </button>`
             }
+            <p class="loop-sheet-what">
+                <strong>Pi keeps going.</strong> After each of its answers it takes the next step
+                toward the aim, checks its own work, and goes on until you stop it.
+            </p>
             <p class="muted small">
                 Stop, by the message box, ends Pi's run now. <code>/loop-off</code> ends the loop
                 after its next answer.

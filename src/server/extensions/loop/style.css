@@ -19,6 +19,10 @@
     overflow-wrap: anywhere;
 }
 
+.loop-sheet-meta {
+    margin-top: -6px;
+}
+
 .loop-sheet-problem {
     color: var(--err);
 }

@@ -129,6 +129,12 @@ test(
             await text(".reply .cache-miss"),
             "Cache miss after 7m idle: 100k tokens re-billed (~$3.00)",
         );
+        assert.match(
+            await inPage<string>(
+                `return JSON.stringify(document.querySelector(".reply .cache-miss")?.title ?? "")`,
+            ),
+            /billed again/,
+        );
 
         // This browser's own choice, as Appearance writes it: the line goes, and the answer stays.
         await inPage(

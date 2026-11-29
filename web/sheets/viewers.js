@@ -197,7 +197,13 @@ export function ArtifactViewer({ id, version }) {
                         mayDelete(me) &&
                         artifact &&
                         artifact.versions.length > 1 &&
-                        html` · <button class="link" onClick=${removeAll}>delete all</button>`
+                        html` · <button
+                            class="link"
+                            title="Delete every version of this artifact"
+                            onClick=${removeAll}
+                        >
+                            delete all versions
+                        </button>`
                     }
                 </span>
             </div>

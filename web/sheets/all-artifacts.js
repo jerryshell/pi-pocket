@@ -40,6 +40,10 @@ function Group({ group, open, remove, canDelete, deleting }) {
         ${group.entries.map((entry) => {
             const about = `${entry.kind ?? entry.type} · ${formatBytes(entry.size)} · ${timeAgo(entry.updatedAt)}`;
             const removing = deleting === `${entry.session}/${entry.id}`;
+            const deleteLabel =
+                entry.versions === 1
+                    ? `Delete ${entry.title}`
+                    : `Delete all ${entry.versions} versions of ${entry.title}`;
 
             return html`<div class="overview-row" key=${entry.id}>
                 <button class="overview-open" onClick=${() => open(entry)}>
@@ -60,8 +64,8 @@ function Group({ group, open, remove, canDelete, deleting }) {
                     canDelete &&
                     html`<button
                         class="icon-button small overview-delete"
-                        title=${`Delete ${entry.title}`}
-                        aria-label=${`Delete ${entry.title}`}
+                        title=${deleteLabel}
+                        aria-label=${deleteLabel}
                         disabled=${removing}
                         onClick=${() => remove(entry)}
                     >
