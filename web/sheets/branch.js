@@ -27,10 +27,14 @@ export const branchAvailable = () => canSteer() && Boolean(store.state.view.bran
  */
 const branchAnchor = (repo) =>
     popAnchor(
+        repo === undefined ? ".topbar button.title-branch" : ".dr-summary button.dr-branch",
+    ) ??
+    popAnchor(
         repo === undefined
-            ? ".topbar button.title-branch"
+            ? ".composer"
             : `.dr-repo[data-repo="${CSS.escape(repo)}"] .dr-repo-branch`,
-    ) ?? popAnchor(".composer");
+    ) ??
+    popAnchor(".composer");
 
 /** What a folder has checked out, in a few characters: its branch, or the commit it is at. */
 export const headLabel = (head) => head?.branch ?? head?.detached ?? "";

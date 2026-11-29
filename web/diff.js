@@ -8,7 +8,7 @@ import { jumpToEntry } from "./chat.js";
 import { fingerprint, firstLine, hunkRows, markRanges, parseDiff } from "./diff-parse.js";
 import { highlight, highlightLines, langOf } from "./highlight.js";
 import { personStorage } from "./person-storage.js";
-import { branchAvailable, Track, upstreamWords } from "./sheets/branch.js";
+import { Track, upstreamWords } from "./sheets/branch.js";
 import { actions, attempt, canSteer, notify, openSheet, store } from "./store.js";
 import { html, Icon, Loader, openFile, shortPath, timeAgo } from "./ui.js";
 
@@ -1809,12 +1809,18 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                               html`<span class="dr-path">${shortPath(changes.repo.root, server?.home)}</span>`
                           }${
                               changes.repo.branch &&
-                              (branchAvailable()
+                              (canSteer()
                                   ? html`<button
                                         class="dr-branch"
                                         type="button"
                                         title="Switch or make a branch"
-                                        onClick=${() => openSheet({ type: "branch" })}
+                                        onClick=${() =>
+                                            openSheet({
+                                                type: "branch",
+                                                ...(changes.scope === undefined
+                                                    ? {}
+                                                    : { repo: changes.scope }),
+                                            })}
                                     >
                                         <${Icon} name="fork" size=${12} />
                                         ${changes.repo.branch}

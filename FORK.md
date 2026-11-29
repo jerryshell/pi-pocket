@@ -97,8 +97,9 @@ A session's folder can hold several checkouts; Changes reviews one at a time.
 - Changes shows a row of chips, one per repository right under a folder that is itself in none. Each chip
   has its branch, its distance from the branch it follows, and how many files changed. The browser remembers
   the pick for the session.
-- A chip's branch is a button: it opens that repository's branch picker, and a switch changes only that
-  repository. Changes reads its branch and files again after the switch.
+- A chip's branch, and the selected repository's branch in the Changes head, are buttons: they open that
+  repository's branch picker, and a switch changes only that repository. Changes reads its branch and files
+  again after the switch.
 - The rest is the single-repository review: tree, filter, **π only**, viewed marks, split or unified diffs,
   and the undo button to put a file back.
 - The lookup is one folder deep, skips hidden folders and `node_modules`, covers at most 20 repositories, and
