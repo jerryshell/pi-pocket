@@ -26,6 +26,8 @@ const HIDDEN_KEY = "pocket.folderHidden";
 const ALWAYS_DEFAULT_KEY = "pocket.folderAlwaysDefault";
 /** Touch screens go into a folder on a tap; a mouse selects on a click and goes in on a double click. */
 const touch = matchMedia("(pointer: coarse)").matches;
+/** The most related folders a session may have. The server enforces the same number. */
+const MAX_RELATED = 12;
 
 /** A folder's path with a name added: `/a` and `b` make `/a/b`, `/` and `b` make `/b`. */
 const joined = (folder, name) => `${folder.replace(/\/+$/, "")}/${name.replace(/^\/+/, "")}`;
@@ -123,6 +125,9 @@ function LineInput({ value, placeholder, label, onSubmit, onCancel, class: class
 export function CwdSheet({ mode, fromList = false }) {
     const { view, server, folderFavorites: favorites } = store.state;
     const changing = mode === "change";
+    // Related folders belong to a session; a subagent's conversation has no list of its own to edit here.
+    const sessionId = store.state.conversationId;
+    const sessionHere = store.state.sessions.some((each) => each.id === sessionId);
     const [alwaysDefault, setAlwaysDefault] = useState(
         () => localStorage.getItem(ALWAYS_DEFAULT_KEY) === "1",
     );
@@ -137,6 +142,13 @@ export function CwdSheet({ mode, fromList = false }) {
     const [selected, setSelected] = useState(null);
     const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN_KEY) === "1");
     const [worktree, setWorktree] = useState(false);
+    // Related folders: `null` while a session's list is read. `relatedAt` is what was saved, to know a change.
+    const [related, setRelated] = useState(() => (changing && sessionHere ? null : []));
+    const [relatedAt, setRelatedAt] = useState(() => (changing && sessionHere ? null : []));
+    const [relatedError, setRelatedError] = useState(null);
+    const [relatedReload, setRelatedReload] = useState(0);
+    const [adding, setAdding] = useState(false);
+    const [returnTo, setReturnTo] = useState(null);
     // Typing a new folder's name, or a path to go to; and a path typed that is not there yet.
     const [naming, setNaming] = useState(false);
     const [editing, setEditing] = useState(null);
@@ -158,6 +170,15 @@ export function CwdSheet({ mode, fromList = false }) {
     const dirs = listing?.dirs ?? [];
     const target = selected ?? folder;
     const here = changing && target !== null && target === view.agent?.cwd;
+    const relatedLoaded = !changing || !sessionHere || relatedAt !== null;
+    const relatedChanged =
+        changing &&
+        relatedLoaded &&
+        (related?.length !== relatedAt?.length ||
+            related?.some((each, index) => each !== relatedAt?.[index]));
+    const mayAdd = related !== null && related.length < MAX_RELATED;
+    const canAdd = mayAdd && target !== null && target !== returnTo && !related?.includes(target);
+    const canSave = target !== null && !busy && (changing ? !here || relatedChanged : true);
 
     /** Show a folder; `select`, a folder in it to select (the one stepped up from, with a mouse). */
     const load = (path, { showHidden = hidden, select = null } = {}) => {
@@ -198,6 +219,42 @@ export function CwdSheet({ mode, fromList = false }) {
     useEffect(() => {
         load(initial);
     }, []);
+
+    // A session being moved shows the related folders it has; a new session starts with none.
+    useEffect(() => {
+        if (!changing || !sessionHere) {
+            return undefined;
+        }
+
+        let current = true;
+
+        setRelated(null);
+        setRelatedAt(null);
+        setRelatedError(null);
+        actions.contextFolders(sessionId).then(
+            (result) => {
+                if (!current) {
+                    return;
+                }
+
+                setRelated(result.folders);
+                setRelatedAt(result.folders);
+            },
+            (error) => {
+                if (!current) {
+                    return;
+                }
+
+                // A move still works; it just leaves the folders as the session has them.
+                setRelated([]);
+                setRelatedError(error.message);
+            },
+        );
+
+        return () => {
+            current = false;
+        };
+    }, [changing, sessionHere, sessionId, relatedReload]);
 
     // A new folder shows from its top, or with the selected one in view; its path shows to its end. Keys go to the
     // list, with a mouse and keyboard.
@@ -242,9 +299,54 @@ export function CwdSheet({ mode, fromList = false }) {
         }
     };
 
+    /** Choose a folder for the related list; the footer adds it and returns to the working folder. */
+    const startAdd = () => {
+        if (folder === null) {
+            return;
+        }
+
+        setReturnTo(target ?? folder);
+        setAdding(true);
+    };
+
+    const cancelAdd = () => {
+        const back = returnTo;
+
+        setAdding(false);
+        setReturnTo(null);
+
+        if (back !== null) {
+            void load(back);
+        }
+    };
+
+    const addRelated = (path) => {
+        if (path === null || related === null || related.length >= MAX_RELATED) {
+            cancelAdd();
+
+            return;
+        }
+
+        if (path !== returnTo && !related.includes(path)) {
+            setRelated([...related, path]);
+        }
+
+        cancelAdd();
+    };
+
     /** Start the session in the folder Open names (or a favorite's), or move this one there. */
     const use = async (path = target) => {
-        if (path === null || starting.current || (changing && path === view.agent?.cwd)) {
+        if (adding) {
+            addRelated(path);
+
+            return;
+        }
+
+        if (
+            path === null ||
+            starting.current ||
+            (changing && path === view.agent?.cwd && !relatedChanged)
+        ) {
             return;
         }
 
@@ -252,11 +354,23 @@ export function CwdSheet({ mode, fromList = false }) {
         setBusy(true);
 
         try {
+            const folders =
+                !changing || !sessionHere || relatedLoaded ? (related ?? []) : undefined;
+            const sendFolders = changing && !sessionHere ? undefined : folders;
+
             if (changing) {
-                await actions.configure({ cwd: path });
+                await actions.configure({
+                    cwd: path,
+                    ...(sendFolders === undefined ? {} : { contextFolders: sendFolders }),
+                });
                 closeSheet();
             } else {
-                const created = await actions.createSession(path, { worktree });
+                const created = await actions.createSession(path, {
+                    worktree,
+                    ...(folders === undefined || folders.length === 0
+                        ? {}
+                        : { contextFolders: folders }),
+                });
 
                 navigate(created.id);
 
@@ -299,7 +413,7 @@ export function CwdSheet({ mode, fromList = false }) {
     // Ctrl/⌘+1…9 starts a session in a favorite, while this is the New session picker on top. Caught before the
     // app's own keys; Alt+1…9 (sessions) has Alt, so it never gets here.
     useEffect(() => {
-        if (changing) {
+        if (changing || adding) {
             return;
         }
 
@@ -333,7 +447,7 @@ export function CwdSheet({ mode, fromList = false }) {
         addEventListener("keydown", shortcut, true);
 
         return () => removeEventListener("keydown", shortcut, true);
-    }, [changing, favorites, worktree]);
+    }, [changing, favorites, worktree, adding, related, relatedLoaded]);
 
     const toggleHidden = () => {
         const next = !hidden;
@@ -689,6 +803,70 @@ export function CwdSheet({ mode, fromList = false }) {
                     </button>`
                 }
             </div>
+            ${
+                (!changing || sessionHere) &&
+                html`<div class="fp-related">
+                <div class="fp-related-head">
+                    <span>Related folders</span>
+                    <span class="muted small">
+                        ${related === null ? "" : `${related.length}/${MAX_RELATED}`}
+                    </span>
+                    <button
+                        type="button"
+                        class="button small"
+                        disabled=${!mayAdd || adding}
+                        onClick=${startAdd}
+                    >
+                        Add folder
+                    </button>
+                </div>
+                <p class="fp-note">
+                    Pi can read and change these. Files and Changes show the working folder only.
+                </p>
+                ${related === null && html`<p class="fp-note">Reading…</p>`}
+                ${
+                    relatedError &&
+                    html`<div class="fp-related-error">
+                        <p class="fp-note">${relatedError}</p>
+                        <button
+                            type="button"
+                            class="button small"
+                            onClick=${() => setRelatedReload((count) => count + 1)}
+                        >
+                            Try again
+                        </button>
+                    </div>`
+                }
+                ${
+                    related !== null &&
+                    related.length > 0 &&
+                    html`<div class="fp-related-list">
+                        ${related.map(
+                            (path) => html`<span class="fp-chip" key=${path} title=${path}>
+                                <span class="mono">${shortPath(path, home)}</span>
+                                <button
+                                    type="button"
+                                    class="fp-chip-x"
+                                    aria-label=${`Remove ${shortPath(path, home)}`}
+                                    title="Remove"
+                                    onClick=${() =>
+                                        setRelated(related.filter((each) => each !== path))}
+                                >
+                                    ×
+                                </button>
+                            </span>`,
+                        )}
+                    </div>`
+                }
+                ${
+                    related !== null &&
+                    related.length === 0 &&
+                    !relatedError &&
+                    html`<p class="fp-note">None.</p>`
+                }
+                ${adding && html`<p class="fp-note">Choose a folder, then Add this folder.</p>`}
+            </div>`
+            }
             <div class="fp-options">
                 ${
                     !changing &&
@@ -708,16 +886,37 @@ export function CwdSheet({ mode, fromList = false }) {
                     <input type="checkbox" checked=${hidden} onChange=${toggleHidden} /> Show hidden
                 </label>
             </div>
+            ${
+                !changing &&
+                worktree &&
+                related !== null &&
+                related.length > 0 &&
+                html`<p class="fp-note">
+                    Related folders stay shared; the worktree is only for the working folder.
+                </p>`
+            }
             <div class="fp-buttons">
-                <button type="button" class="button" onClick=${closeSheet}>Cancel</button>
+                <button type="button" class="button" onClick=${adding ? cancelAdd : closeSheet}>
+                    ${adding ? "Back" : "Cancel"}
+                </button>
                 <button
                     type="button"
                     class="button primary"
                     title=${touch ? undefined : "Ctrl+Enter"}
-                    disabled=${target === null || busy || here}
+                    disabled=${adding ? !canAdd : !canSave}
                     onClick=${() => use()}
                 >
-                    ${here ? "Already here" : changing ? "Move here" : "Open"}
+                    ${
+                        adding
+                            ? "Add this folder"
+                            : here
+                              ? relatedChanged
+                                  ? "Save"
+                                  : "Already here"
+                              : changing
+                                ? "Move here"
+                                : "Open"
+                    }
                 </button>
             </div>
         </div>

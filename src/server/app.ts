@@ -77,6 +77,7 @@ import {
     BrowserDoc,
     ChatDoc,
     type ChatMessage,
+    ContextFoldersDoc,
     DecisionsDoc,
     DeletedDoc,
     FolderFavoritesDoc,
@@ -3580,6 +3581,13 @@ export class PocketApp {
     /** The catalogue entry of a session; undefined for subagents and other conversations. */
     sessionMeta(id: ConversationId): SessionMeta | undefined {
         return this.#sessions[String(id)];
+    }
+
+    /** The folders a session works with besides its working folder: none for a subagent with no copy. */
+    async contextFolders(id: ConversationId): Promise<readonly string[]> {
+        const doc = await this.harness.snapshot(ContextFoldersDoc, this.rootOf(id), context);
+
+        return doc?.folders ?? [];
     }
 
     /** Every session's catalogue entry, PiP's included, by id. */

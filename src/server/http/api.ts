@@ -606,9 +606,12 @@ export function createApi(options: HttpOptions, auth: Auth) {
         }
 
         if (first === "sessions" && second === undefined && method === "POST") {
-            const body = await readJson<{ cwd?: string; title?: string; worktree?: unknown }>(
-                request,
-            );
+            const body = await readJson<{
+                cwd?: string;
+                title?: string;
+                worktree?: unknown;
+                contextFolders?: unknown;
+            }>(request);
 
             return json(response, 200, await app.commands.createSession(user, body));
         }

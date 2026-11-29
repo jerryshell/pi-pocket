@@ -150,6 +150,21 @@ export const IssuedUploadsDoc = defineDoc<{
     initial: () => ({ files: {} }),
 });
 
+/**
+ * Folders a session works with besides its working folder, for Pi's prompt. The working folder is the conversation's
+ * `cwd`; these are absolute, local, and stable, and a subagent's conversation gets a copy. Files and Changes do not
+ * list them.
+ */
+export const ContextFoldersDoc = defineDoc<{ folders: string[] }>({
+    kind: "pocket.context-folders",
+    version: 1,
+    ...rebased,
+    scope: "conversation",
+    history: "latest",
+    fork: "initial",
+    initial: () => ({ folders: [] }),
+});
+
 /** Interrupt handoffs not yet admitted as messages: retries find the same durable task, even after a restart. */
 export const InterruptsDoc = defineDoc<{ pending: Record<string, number> }>({
     kind: "pocket.interrupts",

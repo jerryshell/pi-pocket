@@ -237,6 +237,10 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    if (third === "context-folders" && method === "GET") {
+        return json(response, 200, { folders: await app.contextFolders(id) });
+    }
+
     if (third === "reset" && method === "POST") {
         const body = await readJson<{ note?: unknown }>(request);
 

@@ -498,3 +498,96 @@ test("New session here starts in the open session's folder", real, async () => {
         "a session in the same folder, without the folder picker",
     );
 });
+
+// Last: it starts one more session.
+test("a new session keeps folders related to its working folder for Pi", real, async () => {
+    const working = join(work, "project-0");
+    const related = join(work, "project-related");
+
+    mkdirSync(related);
+
+    await page.navigate(`${base}/s/${sessions[0]}`);
+    await see(
+        `const { store } = await import('/store.js');
+
+        return JSON.stringify(store.state.view.agent?.cwd === ${JSON.stringify(working)} && !store.state.sheet);`,
+        "the session in project-0",
+    );
+    await settle();
+
+    await page.press("Alt+n");
+    await see(
+        `return JSON.stringify(document.querySelector('.fp-related') !== null)`,
+        "the related folders section",
+    );
+    await page.evaluate(`
+        [...document.querySelectorAll('.fp-related-head .button')]
+            .find((button) => button.textContent.trim() === 'Add folder')
+            .click();
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify(document.querySelector('.fp-buttons .primary')?.textContent.includes('Add this folder'))`,
+        "the picker adding a related folder",
+    );
+
+    // Go to the related folder by typing its path, then add it; the picker returns to the working folder.
+    await page.click({ selector: ".fp-crumb.here" });
+    await page.type({ selector: ".fp-path-input input" }, related);
+    await page.press("Enter");
+    await see(
+        `const { store } = await import('/store.js');
+        const { shortPath } = await import('/ui.js');
+
+        return JSON.stringify(document.querySelector('.fp-target .mono')?.textContent ===
+            shortPath(${JSON.stringify(related)}, store.state.server?.home));`,
+        "the related folder in the picker",
+    );
+    await page.click({ selector: ".fp-buttons .primary" });
+    await see(
+        `return JSON.stringify(document.querySelector('.fp-chip')?.textContent.includes('project-related') ?? false)`,
+        "the related folder's chip",
+    );
+
+    await page.click({ selector: ".fp-buttons .primary" });
+    await see(
+        `const { store } = await import('/store.js');
+
+        return JSON.stringify(store.state.conversationId !== ${Number(sessions[0])} && !store.state.sheet);`,
+        "the new session",
+    );
+
+    const id = await inPage<number>(
+        `return JSON.stringify((await import('/store.js')).store.state.conversationId)`,
+    );
+
+    await settle();
+    assert.deepEqual(await app.contextFolders(id as ConversationId), [related]);
+
+    // Working directory shows the list, and removing the folder saves the change.
+    await page.evaluate(`
+        (await import('/store.js')).openSheet({ type: 'cwd', mode: 'change' });
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify(document.querySelector('.fp-chip')?.textContent.includes('project-related') ?? false)`,
+        "the session's related folder",
+    );
+    await page.evaluate(`document.querySelector('.fp-chip-x').click(); return 'null';`);
+    await page.evaluate(`
+        const sheet = [...document.querySelectorAll('.sheet.folder-sheet')].find((each) =>
+            each.textContent.includes('Move this session'),
+        );
+
+        sheet.querySelector('.fp-buttons .primary').click();
+        return 'null';
+    `);
+    await see(
+        `const { store } = await import('/store.js');
+
+        return JSON.stringify(!store.state.sheet);`,
+        "the picker closed",
+    );
+
+    assert.deepEqual(await app.contextFolders(id as ConversationId), []);
+});

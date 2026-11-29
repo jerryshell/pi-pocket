@@ -9401,6 +9401,93 @@ button.branch-track.go {
     margin-bottom: 0;
 }
 
+/* Related folders: the session's other local folders, which Pi reads and changes; Files and Changes stay on the
+   working folder. */
+.fp-related {
+    flex: 1 0 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--hair);
+}
+
+.fp-related-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.82rem;
+}
+
+.fp-related-head > :first-child {
+    flex: 1;
+}
+
+.fp-related .fp-note {
+    padding: 0;
+}
+
+.fp-related-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.fp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    max-width: 100%;
+    padding: 0.1rem 0.15rem 0.1rem 0.55rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+    background: var(--card-2);
+    border: 1px solid var(--hair);
+    border-radius: var(--r-seg);
+}
+
+.fp-chip .mono {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+}
+
+.fp-chip-x {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--muted);
+}
+
+@media (hover: hover) {
+    .fp-chip-x:hover {
+        color: var(--text);
+        background: var(--hover);
+    }
+}
+
+.fp-related-error {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.fp-related-error .fp-note {
+    flex: 1;
+}
+
+@media (pointer: coarse) {
+    .fp-chip-x {
+        width: 32px;
+        height: 32px;
+    }
+}
+
 .fp-buttons {
     display: flex;
     gap: 0.5rem;

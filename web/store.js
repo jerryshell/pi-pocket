@@ -3095,6 +3095,8 @@ export const actions = {
     dropHeld: (key) => api(`c/${current()}/held`, { action: "drop", key }),
     editHeld: (key, id = current()) => api(`c/${id}/held`, { action: "edit", key }),
     configure: (change) => api(`c/${current()}/configure`, change),
+    /** The folders the session works with besides its working folder. */
+    contextFolders: (id = current()) => api(`c/${id}/context-folders`),
     /** The owner's model and thinking level for new sessions, `{ provider, modelId, thinkingLevel }`; null clears it. */
     setDefaultModel: (choice) => api("settings", { defaultModel: choice }),
     compact: (instructions) => api(`c/${current()}/compact`, { instructions }),
@@ -3149,8 +3151,12 @@ export const actions = {
             ...(values ? { values } : {}),
         }),
     /** `worktree`: the session works in a git worktree of its own, made from the folder. */
-    createSession: (cwd, { worktree = false } = {}) =>
-        api("sessions", { cwd, ...(worktree ? { worktree } : {}) }),
+    createSession: (cwd, { worktree = false, contextFolders = [] } = {}) =>
+        api("sessions", {
+            cwd,
+            ...(worktree ? { worktree } : {}),
+            ...(contextFolders.length > 0 ? { contextFolders } : {}),
+        }),
     updateSession: (id, patch) => api(`sessions/${id}`, patch),
     /** Delete an archived session for good; the owner alone may do this. */
     deleteSession: (id) => api(`sessions/${id}/delete`, {}),
