@@ -72,8 +72,8 @@ them.
 
 A session can work with other local folders besides its working folder.
 
-- New session and Working directory in the session menu take up to 12 related folders. The list is per session and
-  stored in `pocket.context-folders`.
+- A session's menu opens **Related folders**. New session has **Related folders after opening**, which opens the
+  same sheet right after it creates the session. Up to 12 per session, stored in `pocket.context-folders`.
 - Pi's prompt lists the paths and one rule: read each project's `AGENTS.md` or README before changing it, use absolute
   paths, and treat its branch, tests, and dependencies as independent. The working folder's project settings, skills,
   and worktree apply to it only.
@@ -84,9 +84,10 @@ A session can work with other local folders besides its working folder.
   tools. A worktree applies to the working folder only; related folders stay shared.
 
 Code: `docs.ts` (`ContextFoldersDoc`), `commands.ts` (`createSession`, `configure`, `#fork`, `#contextFolders`),
-`extensions/prompt.ts` (the `related_folders` section), `extensions/subagents.ts` (the copy), and
-`http/conversation-routes.ts` (the list route). Tests: `test/context-folders.test.ts` and
-`test/launcher-ui.test.ts`.
+`extensions/prompt.ts` (the `related_folders` section), `extensions/subagents.ts` (the copy),
+`http/conversation-routes.ts` (the list route), `web/sheets/related.js` (the sheet), `web/sheets/folder.js` (the
+folder picker's related mode), `web/sheets/menu.js` (the menu item), and `web/store.js`. Tests:
+`test/context-folders.test.ts` and `test/launcher-ui.test.ts`.
 
 ### Changes across a folder of repositories, and History
 
@@ -174,18 +175,18 @@ upstream behavior around it. For `package.json`, resolve dependencies and run `n
 `package-lock.json`.
 Merge docs by hand, keeping both sides' facts. [docs/map.md](docs/map.md) owns file descriptions.
 
-| Area                     | Shared files                                                                                                                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command Code             | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`, the unlimited wait), `limits.ts` (the credit check)                                                                              |
-| Loop                     | `reload.ts` (`ORDER`)                                                                                                                                                                     |
-| Delete from the list     | `session-cleanup.ts` (`linkedFrom`), `http/api.ts`, `web/sessions.js`, `web/sheets/session.js`, `docs.ts` (`PurgeDoc`, `keepHistory`)                                                     |
-| Related folders          | `docs.ts` (`ContextFoldersDoc`), `commands.ts`, `extensions/prompt.ts`, `extensions/subagents.ts`, `http/conversation-routes.ts`, `web/store.js`, `web/sheets/folder.js`, `web/style.css` |
-| Changes, History, remote | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js`        |
-| Artifacts                | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                     |
-| Cache miss notices       | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`                  |
-| Browser                  | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                  |
-| Formatting and build     | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                  |
-| Workflow and docs        | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                 |
+| Area                     | Shared files                                                                                                                                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command Code             | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`, the unlimited wait), `limits.ts` (the credit check)                                                                                                    |
+| Loop                     | `reload.ts` (`ORDER`)                                                                                                                                                                                           |
+| Delete from the list     | `session-cleanup.ts` (`linkedFrom`), `http/api.ts`, `web/sessions.js`, `web/sheets/session.js`, `docs.ts` (`PurgeDoc`, `keepHistory`)                                                                           |
+| Related folders          | `docs.ts` (`ContextFoldersDoc`), `commands.ts`, `extensions/prompt.ts`, `extensions/subagents.ts`, `http/conversation-routes.ts`, `web/store.js`, `web/sheets/folder.js`, `web/sheets/menu.js`, `web/style.css` |
+| Changes, History, remote | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js`                              |
+| Artifacts                | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                           |
+| Cache miss notices       | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`                                        |
+| Browser                  | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                                        |
+| Formatting and build     | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                                        |
+| Workflow and docs        | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                       |
 
 A merge deletes `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and `eslint.config.js` if upstream
 brings them back.

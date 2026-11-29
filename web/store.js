@@ -3095,6 +3095,8 @@ export const actions = {
     dropHeld: (key) => api(`c/${current()}/held`, { action: "drop", key }),
     editHeld: (key, id = current()) => api(`c/${id}/held`, { action: "edit", key }),
     configure: (change) => api(`c/${current()}/configure`, change),
+    /** Configure the session `id`, which need not be the one open in this tab. */
+    configureFor: (id, change) => api(`c/${id}/configure`, change),
     /** The folders the session works with besides its working folder. */
     contextFolders: (id = current()) => api(`c/${id}/context-folders`),
     /** The owner's model and thinking level for new sessions, `{ provider, modelId, thinkingLevel }`; null clears it. */

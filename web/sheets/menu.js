@@ -517,6 +517,15 @@ function workspaceGroups() {
                       () => openSheet({ type: "cwd", mode: "change" }),
                       shortPath(view.agent?.cwd, server?.home),
                   ),
+            session &&
+                steer &&
+                driving &&
+                !scoped() &&
+                item(
+                    "Related folders",
+                    () => openSheet({ type: "related", id: conversation.id }),
+                    "Pi's other folders",
+                ),
             conversation &&
                 trustAvailable() &&
                 item("Project trust", () => openSheet({ type: "trust" }), trustHint()),
