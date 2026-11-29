@@ -1312,39 +1312,20 @@ function ReviewFile({
 function RepoSwitch({ repos, scope, onPick }) {
     return html`<div class="dr-repos" role="tablist" aria-label="Repositories under this folder">
         ${repos.map(
-            (repo) => html`<div
+            (repo) => html`<button
                 key=${repo.name}
+                type="button"
+                role="tab"
+                aria-selected=${repo.name === scope ? "true" : "false"}
                 class=${`chip dr-repo ${repo.name === scope ? "on" : ""}`}
-                data-repo=${repo.name}
+                title=${repoTitle(repo)}
+                onClick=${() => onPick(repo.name)}
             >
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected=${repo.name === scope ? "true" : "false"}
-                    class="dr-repo-pick"
-                    title=${repoTitle(repo)}
-                    onClick=${() => onPick(repo.name)}
-                >
-                    <span class="dr-repo-name">${repo.name}</span>
-                    <${Track} upstream=${repo.upstream} />
-                    ${repo.files > 0 && html`<span class="dr-repo-count">${repo.files}</span>`}
-                </button>
-                ${
-                    repo.branch !== undefined &&
-                    html`<button
-                        type="button"
-                        class="dr-repo-branch"
-                        title=${`Switch the branch of ${repo.name}`}
-                        aria-label=${`Branch ${repo.branch} in ${repo.name}: switch it`}
-                        onClick=${() => {
-                            onPick(repo.name);
-                            openSheet({ type: "branch", repo: repo.name });
-                        }}
-                    >
-                        ${repo.branch}
-                    </button>`
-                }
-            </div>`,
+                <span class="dr-repo-name">${repo.name}</span>
+                ${repo.branch !== undefined && html`<span class="dr-repo-branch">${repo.branch}</span>`}
+                <${Track} upstream=${repo.upstream} />
+                ${repo.files > 0 && html`<span class="dr-repo-count">${repo.files}</span>`}
+            </button>`,
         )}
     </div>`;
 }
@@ -1813,7 +1794,16 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                                   ? html`<button
                                         class="dr-branch"
                                         type="button"
-                                        title="Switch or make a branch"
+                                        title=${
+                                            changes.scope === undefined
+                                                ? "Switch or make a branch"
+                                                : `Switch the branch of ${changes.scope}`
+                                        }
+                                        aria-label=${
+                                            changes.scope === undefined
+                                                ? `Branch ${changes.repo.branch}: switch or make one`
+                                                : `Branch ${changes.repo.branch} in ${changes.scope}: switch it`
+                                        }
                                         onClick=${() =>
                                             openSheet({
                                                 type: "branch",
@@ -1825,7 +1815,10 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                                         <${Icon} name="fork" size=${12} />
                                         ${changes.repo.branch}
                                     </button>`
-                                  : html`<span class="dr-branch" title="Branch">
+                                  : html`<span
+                                        class="dr-branch"
+                                        title="Viewers can see the branch, not switch it."
+                                    >
                                         <${Icon} name="fork" size=${12} />
                                         ${changes.repo.branch}
                                     </span>`)

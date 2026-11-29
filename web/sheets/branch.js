@@ -22,19 +22,13 @@ const coarsePointer = matchMedia("(pointer: coarse)").matches;
 export const branchAvailable = () => canSteer() && Boolean(store.state.view.branch);
 
 /**
- * Where the picker opens: under the branch in the top bar, or under the branch of a repository's chip in Changes
+ * Where the picker opens: under the branch in the top bar, or under the selected repository's branch in Changes
  * (`popAnchor`), and above the message box without either.
  */
 const branchAnchor = (repo) =>
     popAnchor(
         repo === undefined ? ".topbar button.title-branch" : ".dr-summary button.dr-branch",
-    ) ??
-    popAnchor(
-        repo === undefined
-            ? ".composer"
-            : `.dr-repo[data-repo="${CSS.escape(repo)}"] .dr-repo-branch`,
-    ) ??
-    popAnchor(".composer");
+    ) ?? popAnchor(".composer");
 
 /** What a folder has checked out, in a few characters: its branch, or the commit it is at. */
 export const headLabel = (head) => head?.branch ?? head?.detached ?? "";
