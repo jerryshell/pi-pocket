@@ -79,6 +79,7 @@ A session can work with other local folders besides its working folder.
   and worktree apply to it only.
 - The section holds paths and fixed text only, in a stable order. It does not include file contents, branches, or
   status, so it stays a cacheable prefix. Editing the list changes the prompt once.
+- The top bar shows how many related folders the session has, with their paths on hover; the sheet names each one.
 - A fork and a subagent get the same list.
 - Files and Changes show the working folder. Related folders are for Pi, which reads and writes them with its own
   tools. A worktree applies to the working folder only; related folders stay shared.

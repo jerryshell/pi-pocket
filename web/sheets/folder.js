@@ -269,6 +269,7 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
                     await actions.configureFor(id, {
                         contextFolders: [...current.folders, path],
                     });
+                    dispatchEvent(new Event("pocket:related"));
                 }
 
                 if (back) {

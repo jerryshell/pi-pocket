@@ -581,6 +581,10 @@ test("a new session can add related folders after it opens", real, async () => {
     );
 
     assert.deepEqual(await app.contextFolders(id as ConversationId), [related]);
+    await see(
+        `return JSON.stringify(document.querySelector('.title-related')?.textContent.includes('1 related') ?? false)`,
+        "the related folders chip",
+    );
 
     await page.evaluate(`
         const sheet = [...document.querySelectorAll('.sheet')].find((each) =>
@@ -616,4 +620,8 @@ test("a new session can add related folders after it opens", real, async () => {
     );
 
     assert.deepEqual(await app.contextFolders(id as ConversationId), []);
+    await see(
+        `return JSON.stringify(document.querySelector('.title-related') === null)`,
+        "the related folders chip gone",
+    );
 });

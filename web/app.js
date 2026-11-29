@@ -271,6 +271,35 @@ function Topbar() {
         [sessions, conversationId],
     );
     const title = conversation?.title ?? listed ?? (store.state.missing ? "Not found" : "Loading…");
+    // Folders related to a session's working folder: the chip says how many, and the sheet names them.
+    const session = conversation?.kind === "session" ? conversation : undefined;
+    const [related, setRelated] = useState([]);
+
+    useEffect(() => {
+        if (session === undefined) {
+            setRelated([]);
+
+            return undefined;
+        }
+
+        let current = true;
+        const read = () =>
+            actions.contextFolders(session.id).then(
+                (result) => current && setRelated(result.folders),
+                () => {},
+            );
+
+        read();
+        const hear = () => read();
+
+        addEventListener("pocket:related", hear);
+
+        return () => {
+            current = false;
+            removeEventListener("pocket:related", hear);
+        };
+    }, [session?.id]);
+
     // How far down it reaches: PiP's window on a short wide screen stops below its buttons.
     const edge = useEdge("--topbar-h", (rect) => rect.bottom);
 
@@ -287,7 +316,7 @@ function Topbar() {
         <div class="title">
             <button
                 class="title-open"
-                aria-label=${`${title}${folder ? `, in ${folder}` : ""}: session menu`}
+                aria-label=${`${title}${folder ? `, in ${folder}` : ""}${related.length > 0 ? `, ${related.length} related folders` : ""}: session menu`}
                 title=${cwd ? `${shortPath(cwd, server?.home)}\nSession menu` : "Session menu"}
                 disabled=${!conversation || store.state.me == null}
                 onClick=${() => toggleNavigation({ type: "menu" })}
@@ -352,6 +381,20 @@ function Topbar() {
                                   onClick=${() => openSheet({ type: "worktree" })}
                               >
                                   worktree
+                              </button>`
+                          }
+                          ${
+                              related.length > 0 &&
+                              html`<button
+                                  type="button"
+                                  class="title-related"
+                                  title=${related
+                                      .map((path) => shortPath(path, server?.home))
+                                      .join("\n")}
+                                  aria-label=${`${related.length} related folders: open them`}
+                                  onClick=${() => openSheet({ type: "related", id: session.id })}
+                              >
+                                  ${related.length} related
                               </button>`
                           }`
                 }

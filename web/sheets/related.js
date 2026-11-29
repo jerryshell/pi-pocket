@@ -6,6 +6,9 @@ import { useEffect, useState } from "preact/hooks";
 import { actions, attempt, closeSheet, openSheet, store } from "../store.js";
 import { html, Icon, Sheet, shortPath } from "../ui.js";
 
+/** A folder's own name, the last part of its path. */
+const nameOf = (path) => path.replace(/\/+$/, "").split("/").pop() || path;
+
 export function RelatedSheet({ id }) {
     const { server } = store.state;
     const session = store.state.sessions.find((each) => each.id === id);
@@ -31,6 +34,7 @@ export function RelatedSheet({ id }) {
 
             await actions.configureFor(id, { contextFolders: next });
             setFolders(next);
+            dispatchEvent(new Event("pocket:related"));
         });
 
     const add = () => openSheet({ type: "cwd", mode: "related", id });
@@ -57,7 +61,13 @@ export function RelatedSheet({ id }) {
             html`<div class="related-list">
                 ${folders.map(
                     (path) => html`<div class="related-row" key=${path}>
-                        <span class="mono" title=${path}>${shortPath(path, server?.home)}</span>
+                        <${Icon} name="folder" size=${15} />
+                        <span class="related-text">
+                            <span class="related-name">${nameOf(path)}</span>
+                            <span class="related-path" title=${path}>
+                                ${shortPath(path, server?.home)}
+                            </span>
+                        </span>
                         <button
                             type="button"
                             class="icon-button"
