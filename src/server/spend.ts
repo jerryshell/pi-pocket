@@ -228,12 +228,6 @@ export class Spend {
         this.#stopOverLimit();
     }
 
-    /** A conversation is deleted: forget its spend. Its person's total stays, and its usage document goes with it. */
-    forget(id: ConversationId): void {
-        this.#costs.delete(id);
-        this.#owed.delete(id);
-    }
-
     /** What one conversation spent, its subagents not counted: a subagent's own cost. */
     conversationSpent(id: ConversationId): number {
         return this.#costs.get(id) ?? 0;

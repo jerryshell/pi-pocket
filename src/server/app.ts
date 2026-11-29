@@ -147,7 +147,6 @@ import {
 import type { Surface } from "./surfaces/types.ts";
 import { PIP_COMPACT_CHOICES, PipCompaction } from "./pip-compact.ts";
 import { RepoWatches } from "./repo-watches.ts";
-import { purgeConversations } from "./purge.ts";
 import { snippet } from "./projection.ts";
 import { loadPromptTemplates, type PromptTemplate, type SkillCommand } from "./prompts.ts";
 import { BASE_THEME, DEFAULT_COLORS, Themes } from "./themes.ts";
@@ -577,8 +576,6 @@ export class PocketApp {
     #unsubscribeApprovals: (() => void) | undefined;
     #unsubscribeBrowsers: (() => void) | undefined;
     #lockFile: string;
-    /** The SQLite storage, for removing a deleted session's rows (`purge.ts`); the Harness reads it as a `Storage`. */
-    #storage: Storage | undefined;
     #releaseLock: (() => void) | undefined;
     #db: NodeSqliteDatabase | undefined;
     #dbPath: string | undefined;
@@ -1243,7 +1240,6 @@ export class PocketApp {
 
         this.#db = db;
         this.#dbPath = dbPath;
-        this.#storage = storage;
         this.#openingStorage = storage;
         this.harness = await Harness.open(
             storage,
@@ -1266,7 +1262,6 @@ export class PocketApp {
         );
 
         this.#openingStorage = undefined;
-
         const conversations = await this.#recover(storage);
 
         this.background.startSweeping();
@@ -1428,91 +1423,6 @@ export class PocketApp {
         await this.attribution.repair(unrecorded);
 
         return conversations;
-    }
-
-    /**
-     * Remove a deleted session's rows for good, with its spend record, and forget it everywhere in memory. Pi Durable
-     * has no delete of its own, so `purge.ts` removes what its tables hold for the conversation and the subagents it
-     * started. A conversation a surviving fork reads keeps the rows of its history: `kept` names it, and its removal
-     * record takes them when the last fork goes. It runs again safely. It throws when the rows do not go, so a caller
-     * that queued the removal (`pocket.deleted`) keeps its place and tries at the next start.
-     */
-    async purgeStoredData(
-        ids: readonly ConversationId[],
-    ): Promise<{ removed: ConversationId[]; kept: ConversationId[] }> {
-        if (this.#storage === undefined) {
-            return { removed: [], kept: [] };
-        }
-
-        const purge = await purgeConversations(this.#storage, ids);
-
-        await this.harness.commit(async (tx) => {
-            const spend = await tx.doc(SpendDoc);
-
-            for (const id of purge.removed) {
-                delete spend.counted[String(id)];
-            }
-        }, context);
-
-        this.#forgetConversations(purge.removed);
-        this.#announceDeleted(purge.removed);
-
-        return purge;
-    }
-
-    /** Drop what this process kept for conversations that no longer exist. */
-    #forgetConversations(ids: readonly ConversationId[]): void {
-        const gone = new Set<number>(ids.map(Number));
-
-        for (const id of ids) {
-            this.#busy.delete(id);
-            this.#endedAt.delete(id);
-            this.#failed.delete(id);
-            this.#agents.delete(id);
-            this.#lastChat.delete(String(id));
-            this.#parents.delete(id);
-            this.#subagents.delete(id);
-            this.spend.forget(id);
-        }
-
-        // A subagent's record lives in its parent's document, which went with its session.
-        for (const [parent, of] of this.#subagents) {
-            for (const [name, record] of Object.entries(of.agents)) {
-                if (gone.has(record.conversationId)) {
-                    delete of.agents[name];
-                }
-            }
-
-            if (Object.keys(of.agents).length === 0) {
-                this.#subagents.delete(parent);
-            }
-        }
-    }
-
-    /**
-     * Tell tabs that showed a deleted conversation to leave it, and close its shared view. The `pocket.deleted`
-     * watcher evicts them with a word (`missing`); a purge can run before it has, so a tab hears this too.
-     */
-    #announceDeleted(ids: readonly ConversationId[]): void {
-        for (const id of ids) {
-            const pending = this.#rooms.get(id);
-
-            if (pending !== undefined) {
-                this.#rooms.delete(id);
-                void pending.then(
-                    (room) => room.close(),
-                    () => {},
-                );
-            }
-        }
-
-        for (const client of this.#clients) {
-            if (client.conversationId !== undefined && ids.includes(client.conversationId)) {
-                client.send("deleted", { conversationId: Number(client.conversationId) });
-            }
-        }
-
-        this.#scheduleSessions();
     }
 
     /** Every commit, as Pi Durable publishes it: what the app keeps in memory follows it, and so do the open views. */
@@ -3005,11 +2915,6 @@ export class PocketApp {
      * People invited to one session see only that session and its subagents. A PiP is its own person's alone: its tools
      * act as them, so anyone else who could write to it would act as them too.
      */
-    /** Whether a session's removal took it out of the app, and its rows with it: nothing writes to it again. */
-    isRemoved(id: ConversationId): boolean {
-        return this.#removed.has(String(this.rootOf(id))) || this.#removed.has(String(id));
-    }
-
     canSee(user: User, id: ConversationId): boolean {
         const root = this.rootOf(id);
 

@@ -178,7 +178,8 @@ export async function setArchived(ids, archived, { undo = true } = {}) {
 
 /**
  * Delete archived sessions for good, after one confirmation. The owner alone sees this; the server refuses anyone else.
- * There is no undo: the sessions' messages, files, uploads, and records go.
+ * There is no undo: the sessions' files, uploads, and records go now, and their rows at the next scheduled purge
+ * (`session-cleanup.ts`, upstream's).
  */
 export async function deleteSessions(ids) {
     const targets = ids.filter((id) =>
@@ -201,7 +202,7 @@ export async function deleteSessions(ids) {
     if (
         !confirm(
             `Delete ${what} permanently?\n\n` +
-                `${targets.length === 1 ? "Its" : "Their"} messages, files, uploads, and records cannot be recovered.`,
+                `${targets.length === 1 ? "Its" : "Their"} files, uploads, and records go now, and its rows at the next scheduled purge (Session cleanup → Database). This cannot be undone.`,
         )
     ) {
         return;

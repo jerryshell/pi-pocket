@@ -22,7 +22,7 @@ import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { PocketApp } from "../src/server/app.ts";
-import { DeletedDoc, SessionsDoc, SpendDoc, SurfacesDoc } from "../src/server/docs.ts";
+import { DeletedDoc, SessionsDoc, SurfacesDoc } from "../src/server/docs.ts";
 import { createHandler } from "../src/server/http.ts";
 import { compactSqliteDatabase, readPendingPurge } from "../src/server/sqlite-purge.ts";
 import { clearPending, writePending } from "../src/server/update-state.ts";
@@ -116,10 +116,10 @@ function filesOf(id: ConversationId) {
     return { uploads, logs, attachment };
 }
 
-/**
- * What the SQLite file holds for a conversation: the rows Pi Durable has no call to delete, which the removal takes
- * with it (`purge.ts`), and its spend record.
- */
+const archive = (id: ConversationId) =>
+    app.commands.updateSession(id, owner(app), { archived: true });
+
+/** What the SQLite file holds for a conversation: the rows a removal leaves for the startup purge. */
 function storedRows(id: ConversationId, data = dataDir) {
     const db = new DatabaseSync(join(data, "pocket.sqlite"), { readOnly: true });
 
@@ -144,59 +144,7 @@ function storedRows(id: ConversationId, data = dataDir) {
     }
 }
 
-const noRows = {
-    conversations: 0,
-    entries: 0,
-    tasks: 0,
-    submissions: 0,
-    documents: 0,
-    recordIds: 0,
-};
-
-/** A conversation's stored record, as SQLite keeps it: where a fork's parent link lives. */
-function conversationRecord(id: ConversationId): Record<string, unknown> {
-    const db = new DatabaseSync(join(dataDir, "pocket.sqlite"), { readOnly: true });
-
-    try {
-        const row = db.prepare("SELECT record FROM conversations WHERE id = ?").get(Number(id)) as
-            | { record: string }
-            | undefined;
-
-        if (row === undefined) {
-            throw new Error(`No conversation ${id}`);
-        }
-
-        return JSON.parse(row.record) as Record<string, unknown>;
-    } finally {
-        db.close();
-    }
-}
-
-const archive = (id: ConversationId) =>
-    app.commands.updateSession(id, owner(app), { archived: true });
-
-/**
- * A removal an earlier version left behind: its files are done, its rows wait for the startup purge. The fork's own
- * removals delete their rows at once, so only a record like this one gives the scheduled purge work.
- */
-async function stageRemoval(id: ConversationId): Promise<void> {
-    await app.harness.commit(async (tx) => {
-        const sessions = await tx.doc(SessionsDoc);
-        const meta = sessions.items[String(id)]!;
-        const key = String(id);
-
-        delete sessions.items[key];
-        (await tx.doc(DeletedDoc)).items[key] = {
-            cwd: meta.cwd,
-            conversations: [Number(id)],
-            by: owner(app).id,
-            at: Date.now(),
-            done: Date.now(),
-        };
-    }, context);
-}
-
-test("an archived session leaves the app with its files and its rows; a guest cannot", async () => {
+test("an archived session leaves the app with Pocket's own files; its SQLite rows stay until owner schedules restart purge; a guest cannot", async () => {
     const id = await worktreeSession("Old work");
     const other = await newSession(app);
     const worktree = app.sessionMeta(id)!.worktree!;
@@ -250,14 +198,12 @@ test("an archived session leaves the app with its files and its rows; a guest ca
     const record = (await app.harness.snapshot(DeletedDoc, context))!.items[String(id)]!;
 
     assert.deepEqual(record.folders, folders);
-    assert.ok(record.done !== undefined, "it is done, so no restart runs it again");
-    assert.ok(record.purged !== undefined, "its rows went with the removal");
+    assert.ok(record.done !== undefined);
+    assert.equal(record.purged, undefined, "SQLite rows are never deleted behind an open Harness");
     assert.ok(record.conversations.includes(Number(id)));
-    assert.deepEqual(storedRows(id), noRows, "its transcript, tasks, and documents go with it");
-    assert.equal(
-        (await app.harness.snapshot(SpendDoc, context))?.counted[String(id)],
-        undefined,
-        "and its spend record",
+    assert.ok(
+        (await modelTexts(app, id)).some((text) => text.includes("hello")),
+        "the transcript stays in SQLite until the owner schedules a restart purge",
     );
 });
 
@@ -293,7 +239,6 @@ test("uncommitted changes in its worktree keep a session; a live fork keeps the 
     await issueUpload(app, parent, parentFiles.attachment);
     await say(app, parent, "attached in the fork", [parentFiles.attachment]);
     const child = await forkOf(parent);
-    const inherited = (await app.transcripts.allEntries(child, false)).map((entry) => entry.id);
 
     for (const { uploads } of [grandFiles, parentFiles]) {
         writeFileSync(join(uploads, "draft.txt"), "unattached");
@@ -338,55 +283,11 @@ test("uncommitted changes in its worktree keep a session; a live fork keeps the 
 
     assert.equal(existsSync(grandFiles.logs), false);
     assert.ok(app.sessionMeta(child) !== undefined);
-    assert.deepEqual(
-        (await app.transcripts.allEntries(child, false)).map((entry) => entry.id),
-        inherited,
-        "the fork keeps both ancestors' history",
-    );
 
     await archive(child);
     assert.equal((await call("/api/x/session-cleanup/remove", { ids: [child] })).status, 200);
     assert.equal(existsSync(grandFiles.uploads), false);
     assert.equal(existsSync(parentFiles.uploads), false);
-    assert.deepEqual(storedRows(grand), noRows, "the grandparent's kept rows go");
-    assert.deepEqual(storedRows(parent), noRows, "the parent's kept rows go");
-});
-
-test("removing the session a fork came from keeps the history the fork reads", async () => {
-    const parent = await newSession(app);
-
-    await say(app, parent, "hello");
-    const child = (
-        await app.commands.fork(parent, owner(app), {
-            entryId: (await app.transcripts.allEntries(parent, false)).at(-1)!.id,
-        })
-    ).id;
-
-    await say(app, child, "carry on");
-    const before = (await app.transcripts.allEntries(child, false)).map((entry) => entry.id);
-
-    await archive(parent);
-
-    const [outcome] = (await call("/api/x/session-cleanup/remove", { ids: [parent] })).data
-        .outcomes;
-
-    assert.equal(outcome.done, true);
-    const link = conversationRecord(child).parent as { conversationId?: number } | undefined;
-
-    assert.equal(link?.conversationId, Number(parent), "the fork keeps its parent link");
-    assert.deepEqual(
-        (await app.transcripts.allEntries(child, false)).map((entry) => entry.id),
-        before,
-        "the fork reads the same history as before the removal",
-    );
-    assert.ok(storedRows(parent).conversations > 0, "the parent's row stays for the fork");
-
-    // The last fork's removal takes the rows its history kept.
-    await archive(child);
-    const [last] = (await call("/api/x/session-cleanup/remove", { ids: [child] })).data.outcomes;
-
-    assert.equal(last.done, true);
-    assert.deepEqual(storedRows(parent), noRows, "the kept rows go with the last fork");
 });
 
 test("a fork made while the removal checks the session keeps the uploads it reads", async () => {
@@ -595,8 +496,6 @@ for (const verified of [true, false]) {
                 "export const answer = 1;\n",
             );
         }
-
-        assert.deepEqual(storedRows(id), noRows, "the rows the restart cut short go too");
     });
 }
 
@@ -740,7 +639,7 @@ test("an env file that git ignores keeps a worktree, also in an ignored folder",
     assert.ok(existsSync(env));
 });
 
-test("removing a guest after removing a session with an open card never fails Harness", async () => {
+test("R2-S1: removing a guest after removing a session with an open card never fails Harness; startup purge cleanly erases rows on restart", async () => {
     const tempGuest = app.config.addUser("TempGuest", "guest");
     const session = await newSession(app);
     const other = await newSession(app);
@@ -780,10 +679,15 @@ test("removing a guest after removing a session with an open card never fails Ha
 
     assert.equal(removed.data.outcomes[0].done, true);
 
-    // Removing the guest makes PendingActions walk every card it knows, the removed session's included. Its rows are
-    // gone, so that must not write to them, and the Harness must stay usable for everything after.
+    // Removing the guest triggers PendingActions.cancelRevoked against session's SurfacesDoc and MUST NOT fail Harness!
     await app.removeUser(owner(app), tempGuest.user.id);
-    assert.equal(app.isRemoved(session), true, "the session is out of the app");
+    const closedCard = (await app.harness.snapshot(SurfacesDoc, session, context))?.items["s1"];
+
+    assert.equal(
+        closedCard?.status,
+        "cancelled",
+        "PendingActions.cancelRevoked actually wrote to the removed session's SurfacesDoc",
+    );
     await say(app, other, "other session stays healthy after guest removal");
     assert.ok(
         (await modelTexts(app, other)).some((text) =>
@@ -791,7 +695,7 @@ test("removing a guest after removing a session with an open card never fails Ha
         ),
     );
 
-    // A restart finds no rows left to purge, and the app stays healthy.
+    // A plain restart WITHOUT scheduling a purge does NOT touch SQLite rows (protects 0.30 removals on upgrade).
     await stop();
     await start();
     const stillThere = (await app
@@ -800,14 +704,41 @@ test("removing a guest after removing a session with an open card never fails Ha
         n: number;
     };
 
-    assert.equal(stillThere.n, 0, "the removal took its rows");
-    await say(app, other, "healthy after restart");
+    assert.equal(stillThere.n, 1, "unscheduled restart never auto-purges SQLite rows");
+
+    // Scheduling a purge (owner-only) and restarting erases the rows BEFORE Pi Durable opens.
+    assert.equal((await call("/api/x/session-cleanup/schedule-purge", {}, guest)).status, 404);
+    const scheduled = await call("/api/x/session-cleanup/schedule-purge", { compact: false });
+
+    assert.equal(scheduled.status, 200);
+    assert.ok(scheduled.data.scheduled.sessions >= 1);
+
+    await stop();
+    await start();
+    await until(
+        async () =>
+            (await app.harness.snapshot(DeletedDoc, context))?.items[String(session)]?.purged !==
+            undefined,
+        "startup purge timestamp synced to DeletedDoc",
+    );
+
+    const remaining = (await app
+        .sqliteDatabase()!
+        .db.get(
+            "SELECT (SELECT COUNT(*) FROM conversations WHERE id = ?) + (SELECT COUNT(*) FROM entries WHERE conversation_id = ?) + (SELECT COUNT(*) FROM documents WHERE scope_kind = 'conversation' AND owner_id = ?) AS n",
+            Number(session),
+            Number(session),
+            Number(session),
+        )) as { n: number };
+
+    assert.equal(remaining.n, 0, "all SQLite rows for session were purged before Harness opened");
+    await say(app, other, "healthy after startup purge");
     assert.ok(
-        (await modelTexts(app, other)).some((text) => text.includes("healthy after restart")),
+        (await modelTexts(app, other)).some((text) => text.includes("healthy after startup purge")),
     );
 });
 
-test("removing a parent keeps the history a live fork reads, and the last fork's removal takes its rows", async () => {
+test("startup purge retains a removed parent's transcript while a live fork exists, then purges both once the fork leaves", async () => {
     const parent = await newSession(app);
 
     await say(app, parent, "parent secret context for fork");
@@ -819,18 +750,18 @@ test("removing a parent keeps the history a live fork reads, and the last fork's
 
     assert.equal(removeParent.data.outcomes[0].done, true);
 
-    // The parent's own rows go, except what the live fork reads of its history.
-    const parentRecord = (await app.harness.snapshot(DeletedDoc, context))!.items[String(parent)]!;
-
-    assert.ok(parentRecord.purged !== undefined, "the parent's rows went with the removal");
-    assert.ok(
-        parentRecord.keepHistory?.includes(Number(parent)),
-        "the history a live fork reads stays in SQLite",
-    );
-
-    // It is still there after a restart, and the fork reads it.
+    // Even if the owner schedules a startup purge & compact now, parent stays in SQLite for the live fork.
+    await call("/api/x/session-cleanup/schedule-purge", { compact: true });
     await stop();
     await start();
+
+    const parentRecord = (await app.harness.snapshot(DeletedDoc, context))!.items[String(parent)]!;
+
+    assert.equal(
+        parentRecord.purged,
+        undefined,
+        "parent stays in SQLite while its live fork reads it",
+    );
     assert.ok(
         (await modelTexts(app, child)).some((text) =>
             text.includes("parent secret context for fork"),
@@ -838,11 +769,23 @@ test("removing a parent keeps the history a live fork reads, and the last fork's
         "live fork still reads inherited history across restart",
     );
 
-    // Removing the last fork takes the kept rows too.
+    // Removing the child fork and scheduling a restart purge now purges BOTH child and parent!
     await archive(child);
     const removeChild = await call("/api/x/session-cleanup/remove", { ids: [child] });
 
     assert.equal(removeChild.data.outcomes[0].done, true);
+    await call("/api/x/session-cleanup/schedule-purge", { compact: false });
+    await stop();
+    await start();
+    await until(async () => {
+        const items = (await app.harness.snapshot(DeletedDoc, context))?.items ?? {};
+
+        return (
+            items[String(parent)]?.purged !== undefined &&
+            items[String(child)]?.purged !== undefined
+        );
+    }, "both parent and child marked purged after restart");
+
     const remaining = (await app
         .sqliteDatabase()!
         .db.get(
@@ -852,11 +795,6 @@ test("removing a parent keeps the history a live fork reads, and the last fork's
         )) as { n: number };
 
     assert.equal(remaining.n, 0, "both parent and child are gone from SQLite");
-    assert.equal(
-        (await app.harness.snapshot(DeletedDoc, context))!.items[String(parent)]?.keepHistory,
-        undefined,
-        "nothing is kept for a fork that is gone",
-    );
 });
 
 test("scheduling purge with compaction shrinks pocket.sqlite on restart and keeps future sessions healthy", async () => {
@@ -991,8 +929,11 @@ test("R3-S1: restoring an older pocket.sqlite backup skips a scheduled purge so 
 
     copyFileSync(dbPath, backupPath);
 
-    // A removal an earlier version left, whose rows wait for the startup purge.
-    await stageRemoval(restored);
+    // Remove the session and schedule a startup purge.
+    await archive(restored);
+    const removed = await call("/api/x/session-cleanup/remove", { ids: [restored] });
+
+    assert.equal(removed.data.outcomes[0].done, true);
     const scheduled = await call("/api/x/session-cleanup/schedule-purge", { compact: false });
 
     assert.equal(scheduled.status, 200);
@@ -1023,8 +964,10 @@ test("R3-S2: startup defers a scheduled purge while an app update is pending and
     const deferred = await newSession(app);
 
     await say(app, deferred, "wait for update to finish before purging");
-    // A removal an earlier version left, whose rows wait for the startup purge.
-    await stageRemoval(deferred);
+    await archive(deferred);
+    const removed = await call("/api/x/session-cleanup/remove", { ids: [deferred] });
+
+    assert.equal(removed.data.outcomes[0].done, true);
     const scheduled = await call("/api/x/session-cleanup/schedule-purge", { compact: true });
 
     assert.equal(scheduled.status, 200);
@@ -1106,7 +1049,11 @@ test("the route the session list deletes with runs the same removal, with the mo
         );
         assert.equal(existsSync(files.uploads), false);
         assert.equal(existsSync(files.logs), false);
-        assert.deepEqual(storedRows(id), noRows);
+        assert.equal(
+            storedRows(id).conversations,
+            1,
+            "its rows wait for the owner's scheduled purge, as upstream's removal leaves them",
+        );
 
         const live = await newSession(app);
         const refused = await call(`/api/sessions/${live}/delete`, {});

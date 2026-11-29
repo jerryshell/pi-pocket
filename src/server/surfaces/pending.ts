@@ -145,11 +145,6 @@ export class PendingActions {
         const commits = [];
 
         for (const [id, people] of this.#people) {
-            // A removed session's rows are gone with its cards: a write would fail the Harness (`purge.ts`).
-            if (app.isRemoved(id)) {
-                continue;
-            }
-
             const denied = new Set(
                 [...people].filter(
                     (by) =>

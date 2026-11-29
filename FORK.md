@@ -76,47 +76,23 @@ The code is in `src/server/extensions/loop.ts` and `src/server/extensions/loop/`
 `reload.ts`'s `ORDER`. Tests are in `test/loop.test.ts` and `test/loop-ui.test.ts`. Upstream has no
 counterpart.
 
-### A removal that clears the database
+### Delete from the session list
 
-Upstream takes a removed session out of the app with its files and leaves the transcript in the database,
-until Pi Durable grows a way to purge a conversation. This fork purges it. Once a session's worktree, files,
-uploads, and logs are gone, its conversations' entries, tasks, submissions, documents, revisions, and
-per-session spend record go too. Pi Durable has no delete of a conversation, so `purge.ts` deletes those rows
-from Pi Durable's tables directly.
+Upstream removes a session through Session cleanup. This fork puts the same removal behind a core route,
+`POST /api/sessions/:id/delete`, and two more entry points:
 
-A fork reads the history before its fork point through its parent conversation's entries. When the parent
-session goes first, the conversation row and the entries the fork reads stay, like the uploads a fork reads:
-the fork keeps working with its history. `pocket.deleted` keeps them (`keepHistory`), and they go when the last
-fork that reads them is removed. The confirm says this too.
+- **Delete permanently** in an archived session's hold menu (a long press or a right-click; since 0.31.0 rows
+  have no hover buttons).
+- **Delete** in the selection bar, for the archived sessions selected.
 
-The removal itself is upstream's Session cleanup. Before anything goes, the plan reports the worktree's
-state, any env file git ignores, the uploads a live fork reads, links, schedules, lessons, and how much
-`pocket.sqlite` holds for it. Its `pocket.deleted` document is the queue, and `resume` finishes at start
-whatever a restart cut short. The fork adds:
+The route runs upstream's removal, so it works with the Session cleanup module off. It leaves the session's
+rows in `pocket.sqlite` until the owner schedules **Purge on next restart** in Session cleanup → **Database**,
+as upstream does. The fork also clears the `linkedFrom` link of a session that a removed one started; upstream
+leaves it pointing at a session that is gone.
 
-- the purge after the files, the rows a live fork reads kept until the last fork goes, the `linkedFrom`
-  cleanup in the removal's commit, and `purged` in the record, so the removal never waits for a later purge;
-- its own entry points, which run that same removal through the core route
-  `POST /api/sessions/:id/delete`: **Delete permanently** in a session's hold menu (a long press or a
-  right-click, since 0.31.0's rows have no hover buttons) and **Delete** in the selection bar. They work with
-  the Session cleanup module off;
-- the confirm's copy, which says a removal takes the transcript, tasks, and documents out of the database,
-  except the history a live fork keeps.
-
-Since 0.31.0 the record also keeps the directory proofs upstream checks before deleting each folder, a large
-batch runs as a job with live progress, and the Session cleanup sheet has a **Database** section. It shows
-`pocket.sqlite`'s size and lets the owner schedule **Purge on next restart** or **Purge & compact on next
-restart**: those run before Pi Durable opens, so its caches never see the rows go, and `VACUUM` shrinks the
-file after a free-space check. That path is for the rows an earlier version left; a removal in this fork
-still purges at once. Because a later access change can walk into a conversation whose rows are gone,
-`PendingActions.cancelRevoked` skips it (`app.isRemoved`), or the Harness would fail on the write.
-
-The code is in `src/server/purge.ts`, `PocketApp.purgeStoredData`, the call in `session-cleanup.ts`'s
-`#finish`, `SpendDoc.forget`, the guard at the top of `commands.ts`'s `#fork`, the guard in
-`surfaces/pending.ts`, the route in `http/api.ts`, `web/sessions.js`, `web/sheets/session.js`, and
-`extensions/session-cleanup/index.js` (the confirm's copy). Tests are in `test/session-cleanup.test.ts` and
-`test/sessions.test.ts`. `pocket.purge` stays defined in `docs.ts` because stored kinds are not removed, and
-nothing reads or writes it.
+The code is in `session-cleanup.ts` (`#removeOne`'s `linkedFrom` cleanup), `http/api.ts`, `web/sessions.js`,
+and `web/sheets/session.js`. Tests are in `test/session-cleanup.test.ts`. `pocket.purge` and the `keepHistory`
+field stay defined in `docs.ts` because stored data is not removed, and nothing writes them.
 
 ### Changes across a folder of repositories, and History
 
@@ -221,17 +197,17 @@ fork's side, then make the new upstream behavior fit it. For `package.json`, res
 run `npm install` for `package-lock.json` rather than taking either lock whole. Merge the docs by hand. Keep
 the fork's text and the new upstream facts around it. [docs/map.md](docs/map.md) lists every file.
 
-| Area                 | Shared files, and the change to keep                                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command Code         | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`, the unlimited wait), `limits.ts` (the credit check)                                                                                                                                      |
-| Loop                 | `reload.ts` (`ORDER`)                                                                                                                                                                                                                             |
-| Removal              | `app.ts` (`isRemoved`), `commands.ts`, `session-cleanup.ts`, `docs.ts` (`PurgeDoc`, `keepHistory`, `purged`), `spend.ts`, `surfaces/pending.ts`, `http/api.ts`, `extensions/session-cleanup/index.js`, `web/sessions.js`, `web/sheets/session.js` |
-| Changes and History  | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js`                                                                |
-| Browser              | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`, `http/browser-routes.ts`, `host.ts`                                                                                                                                                     |
-| Artifacts            | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                                                             |
-| Cache miss notices   | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`                                                                          |
-| Formatting and build | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks in many source files                                                                                                               |
-| Workflow and docs    | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                                                         |
+| Area                 | Shared files, and the change to keep                                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command Code         | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`, the unlimited wait), `limits.ts` (the credit check)                                                                       |
+| Loop                 | `reload.ts` (`ORDER`)                                                                                                                                                              |
+| Delete from the list | `session-cleanup.ts` (`linkedFrom`), `http/api.ts`, `web/sessions.js`, `web/sheets/session.js`, `docs.ts` (`PurgeDoc`, `keepHistory`)                                              |
+| Changes and History  | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js` |
+| Browser              | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`, `http/browser-routes.ts`, `host.ts`                                                                                      |
+| Artifacts            | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                              |
+| Cache miss notices   | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`           |
+| Formatting and build | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks in many source files                                                |
+| Workflow and docs    | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                          |
 
 A merge deletes `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and `eslint.config.js` if upstream
 brings them back.

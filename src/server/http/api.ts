@@ -614,8 +614,8 @@ export function createApi(options: HttpOptions, auth: Auth) {
         }
 
         // The archived session's whole removal (`session-cleanup.ts`), the same one the sheet runs: its worktree, its
-        // files, its rows, and the links and schedules that pointed at it. The route is core's, so the buttons work
-        // with the Session cleanup module off.
+        // files, and the links and schedules that pointed at it. Its rows go at the next scheduled purge. The route is
+        // core's, so the buttons work with the Session cleanup module off.
         if (
             first === "sessions" &&
             second !== undefined &&

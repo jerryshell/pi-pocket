@@ -39,8 +39,6 @@ function fixture() {
             submit: async (_id: ConversationId, user: { id: string }) => submitted.push(user.id),
         },
         rootOf: (id: ConversationId) => id,
-        // Nothing is removed in this fixture: a removed session's cards are gone with its rows.
-        isRemoved: () => false,
         sessionMeta: (id: ConversationId) => (id === session ? {} : undefined),
         config: {
             userById: (id: string) =>

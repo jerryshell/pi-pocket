@@ -17,8 +17,8 @@ through every sync. The vendored Command Code provider has its own sync rules in
   usage. Pi Pocket retries a 503 that only failed to check the balance. It does not fail the run as a billing
   error.
 - **Loop.** `/loop-on <aim>` keeps Pi working, answer after answer, until someone stops it.
-- **Session removal.** Removing a session deletes its rows from `pocket.sqlite`. A live fork keeps the
-  parent history it reads until someone removes the last fork.
+- **Delete from the list.** An archived session can be deleted from its hold menu or the selection bar,
+  without the Session cleanup sheet. Its files go now, and its rows at the next scheduled purge.
 - **Changes across a folder of repositories.** One review has a chip per checkout. History lists a
   repository's commits and each one's diff.
 - **A fresh look at the remote.** The branch sheet, and a review that just opened, fetch the remote first, so

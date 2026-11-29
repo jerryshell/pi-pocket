@@ -1,14 +1,9 @@
 /**
- * Removing a session takes it out of the app. `pocket.deleted` keeps each removed session until its files, its worktree,
- * and its uploads are gone. `PocketApp.purgeStoredData` then removes its rows from the SQLite file too, which Pi Durable
- * has no call for (`purge.ts`). A removal is one commit, then the files, then the rows. After a restart, `resume` goes
- * on with whatever is left. A fork that stays keeps the rows of the history it reads (`keepHistory`), and they go when
- * the last fork that reads them does.
- *
- * This mutates SQLite behind a live `Harness`, which Pi Durable's caches would not expect: `purgeStoredData` forgets
- * what the app kept in memory, and only the conversations the removal just took are purged. The owner can also
- * schedule a pre-open purge (`pending-purge.json`): the next start runs `runStartupPurgeIfScheduled()` before Pi
- * Durable opens `SqliteStorage`/`Harness`, for the rows an earlier version left and for `VACUUM`.
+ * Removing a session takes it out of the app and deletes Pocket's own files (worktree, uploads, background logs, and
+ * artifacts) through normal Pi Durable commits — never mutating SQLite behind a live `Harness`. `pocket.deleted`
+ * records each removed session; when the owner explicitly schedules a database purge (`pending-purge.json`), the next
+ * startup runs `runStartupPurgeIfScheduled()` BEFORE Pi Durable opens `SqliteStorage`/`Harness` so purged rows can
+ * never desynchronize Pi Durable's in-memory caches.
  */
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
@@ -383,38 +378,6 @@ export class SessionCleanup {
 
             return id as unknown as ConversationId;
         });
-    }
-
-    /**
-     * The sessions whose uploads and history a live session reads: itself, and the sessions it was forked from
-     * (`workspace.ts`). `items`: the sessions as a transaction reads them, instead of the app's.
-     */
-    #readByForks(leaving: ReadonlySet<number>, items?: Record<string, SessionMeta>): Set<number> {
-        const read = new Set<number>();
-        const live =
-            items === undefined
-                ? this.#app.sessions().map((session) => session.id)
-                : Object.entries(items)
-                      .filter(([, meta]) => meta.pip === undefined)
-                      .map(([key]) => Number(key));
-        const forkedFrom = (id: number) =>
-            items?.[String(id)]?.forkedFrom ??
-            this.#app.forkedFrom(id as unknown as ConversationId);
-
-        for (const id of live) {
-            if (leaving.has(id)) {
-                continue;
-            }
-
-            let at = forkedFrom(id);
-
-            for (let depth = 0; at !== undefined && depth < 64; depth++) {
-                read.add(at.id);
-                at = forkedFrom(at.id);
-            }
-        }
-
-        return read;
     }
 
     async #retention(leaving: ReadonlySet<number>): Promise<UploadRetention> {
@@ -943,8 +906,8 @@ export class SessionCleanup {
             }
 
             startAssetSweep(this.#app);
-            await this.#releaseKept().catch((error: unknown) =>
-                this.#app.log(`Kept rows and uploads could not be checked: ${describe(error)}`),
+            await this.#releaseUploads().catch((error: unknown) =>
+                this.#app.log(`Kept uploads could not be checked: ${describe(error)}`),
             );
         }
 
@@ -1340,14 +1303,6 @@ export class SessionCleanup {
             });
         }
 
-        // Pi Durable keeps a conversation's rows until something removes them, so this is what makes the removal a
-        // deletion. A fork that stays keeps the rows of the history it reads; `kept` names them, and the removal record
-        // takes them when the last fork goes. It throws when the rows do not go: `done` stays unset, and `resume` runs
-        // it again at the next start.
-        const purge = await app.purgeStoredData(
-            record.conversations.map((each) => each as unknown as ConversationId),
-        );
-
         if (left.length > 0) {
             app.log(`Session ${String(id)} was removed, but some of it stays: ${left.join("; ")}`);
         }
@@ -1357,13 +1312,6 @@ export class SessionCleanup {
 
             if (item !== undefined) {
                 item.done = Date.now();
-                item.purged = Date.now();
-
-                if (purge.kept.length > 0) {
-                    item.keepHistory = purge.kept.map(Number);
-                } else {
-                    delete item.keepHistory;
-                }
 
                 if (kept.length > 0) {
                     item.keepUploads = kept;
@@ -1380,42 +1328,9 @@ export class SessionCleanup {
         return bytes;
     }
 
-    /** Rows and uploads kept for a fork: once no session that stays reads them. */
-    async #releaseKept(): Promise<void> {
+    /** Once no session that stays reads them. */
+    async #releaseUploads(): Promise<void> {
         const items = (await this.#app.harness.snapshot(DeletedDoc, context))?.items ?? {};
-        const read = this.#readByForks(new Set());
-        const history = new Set<number>();
-
-        for (const record of Object.values(items)) {
-            for (const each of record.keepHistory ?? []) {
-                if (!read.has(each)) {
-                    history.add(each);
-                }
-            }
-        }
-
-        if (history.size > 0) {
-            const purge = await this.#app.purgeStoredData(
-                [...history].map((each) => each as unknown as ConversationId),
-            );
-            const stillKept = new Set(purge.kept.map(Number));
-            const gone = new Set([...history].filter((each) => !stillKept.has(each)));
-
-            if (gone.size > 0) {
-                await this.#app.harness.commit(async (tx) => {
-                    for (const item of Object.values((await tx.doc(DeletedDoc)).items)) {
-                        const kept = (item.keepHistory ?? []).filter((each) => !gone.has(each));
-
-                        if (kept.length > 0) {
-                            item.keepHistory = kept;
-                        } else {
-                            delete item.keepHistory;
-                        }
-                    }
-                }, context);
-            }
-        }
-
         const retention = await this.#retention(new Set());
 
         for (const [key, record] of Object.entries(items)) {
@@ -1483,7 +1398,7 @@ export class SessionCleanup {
         writeLastPurge(this.#app.dataDir, { ...last, synced: true });
     }
 
-    /** Finishes crash-interrupted removals, releases rows and uploads no fork reads, and records any pre-open startup purge. */
+    /** Finishes crash-interrupted removals, releases uploads no fork reads, and records any pre-open startup purge. */
     resume(): Promise<void> {
         const work = this.#runResume();
 
@@ -1511,8 +1426,8 @@ export class SessionCleanup {
             }
         }
 
-        await this.#releaseKept().catch((error: unknown) =>
-            this.#app.log(`Kept rows and uploads could not be checked: ${describe(error)}`),
+        await this.#releaseUploads().catch((error: unknown) =>
+            this.#app.log(`Kept uploads could not be checked: ${describe(error)}`),
         );
     }
 }

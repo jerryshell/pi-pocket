@@ -10,10 +10,10 @@ const AGES = [
     { days: 30, label: "30 days" },
     { days: 90, label: "90 days" },
 ];
-const afterwards = (count) =>
+const stays = (count) =>
     count === 1
-        ? "Its transcript, tasks, and documents go with it, out of the database too, except the history a live fork reads. This cannot be undone."
-        : "Their transcripts, tasks, and documents go with them, out of the database too, except the history a live fork reads. This cannot be undone.";
+        ? "Its files leave right away. To permanently erase its rows from pocket.sqlite and reclaim database space, schedule a purge on the next server restart. This cannot be undone."
+        : "Their files leave right away. To permanently erase their rows from pocket.sqlite and reclaim database space, schedule a purge on the next server restart. This cannot be undone.";
 
 function bytes(count) {
     if (count < 1024) {
@@ -312,7 +312,7 @@ export default function setup(pocket) {
                               <strong>${bytes(size)}</strong>
                               ${" (database, worktrees, uploads, and background logs). All artifact versions in the removed sessions are deleted too."}
                           </p>
-                          <p class="muted">${afterwards(going.length)}</p>
+                          <p class="muted">${stays(going.length)}</p>
                           ${ends && html`<p class="muted small">${ends}</p>`}
                           ${
                               kept > 0 &&
@@ -540,7 +540,7 @@ export default function setup(pocket) {
                             ${
                                 going.length === 0
                                     ? "No session of these can be removed now."
-                                    : `The sessions leave the app, and Pi Pocket removes its own files of them: ${bytes(going.reduce((total, plan) => total + freed(plan), 0))}. ${afterwards(going.length)}`
+                                    : `The sessions leave the app, and Pi Pocket deletes their database rows and files: ${bytes(going.reduce((total, plan) => total + freed(plan), 0))}. ${stays(going.length)}`
                             }
                         </p>
                         <${Stays} plans=${plans.filter((plan) => plan.blocked !== undefined)} />

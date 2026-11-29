@@ -74,7 +74,7 @@ export type SessionMeta = {
 };
 
 /**
- * Its catalogue entry went in the same commit that wrote this. `conversations`: what the purge takes. `done`: when
+ * Its catalogue entry went in the same commit that wrote this. `conversations`: what a later purge takes. `done`: when
  * Pocket's own files went; until then, each start goes on with them.
  */
 export type RemovedSession = {
@@ -95,8 +95,9 @@ export type RemovedSession = {
     /** Upload folders still retained or awaiting owner review. */
     keepUploads?: number[];
     /**
-     * Conversations whose rows stay because a live fork reads their history: a removed parent session keeps what its
-     * fork reads, and these go when the last fork does (`purge.ts`).
+     * Conversations kept for a live fork by the fork's own removal, before 0.31.0. Nothing writes it now: the startup
+     * purge keeps a removed session whose fork still exists, by its fork ancestry (`sqlite-purge.ts`). The field stays
+     * because stored data is not removed.
      */
     keepHistory?: number[];
     done?: number;
@@ -124,8 +125,9 @@ export const SessionsDoc = defineDoc<{ items: Record<string, SessionMeta> }>({
 });
 
 /**
- * The queue of sessions whose data was still to be removed from the SQLite file. A removal now purges its rows in one
- * go (`session-cleanup.ts`), so nothing writes or reads this; the kind stays because stored data is not deleted.
+ * The queue of sessions whose data was still to be removed from the SQLite file, from before the startup purge
+ * (`sqlite-purge.ts`) took that over. Nothing writes or reads this now, and the kind stays because stored data is not
+ * deleted.
  */
 export const PurgeDoc = defineDoc<{ ids: number[] }>({
     kind: "pocket.purge",
