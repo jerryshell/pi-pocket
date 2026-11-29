@@ -839,6 +839,16 @@ export function reloadChanges(id = store.state.conversationId, repo, check = fal
     return known.pending;
 }
 
+// A branch switched in a repository under the folder: that repository's changes are read again, while the folder's
+// own branch, if it has one, is unchanged.
+addEventListener("pocket:branch", (event) => {
+    const repo = event instanceof CustomEvent ? event.detail?.repo : undefined;
+
+    if (typeof repo === "string" && repo !== "") {
+        reloadChanges(store.state.conversationId, repo, true);
+    }
+});
+
 /**
  * What changed in this conversation's folder, `{ changes, error }`, fetched when first wanted and again a moment after
  * the conversation moves on (Pi's edits show up on their own) while `live`. A tab out of sight waits until it shows
@@ -1302,20 +1312,39 @@ function ReviewFile({
 function RepoSwitch({ repos, scope, onPick }) {
     return html`<div class="dr-repos" role="tablist" aria-label="Repositories under this folder">
         ${repos.map(
-            (repo) => html`<button
+            (repo) => html`<div
                 key=${repo.name}
-                type="button"
-                role="tab"
-                aria-selected=${repo.name === scope ? "true" : "false"}
                 class=${`chip dr-repo ${repo.name === scope ? "on" : ""}`}
-                title=${repoTitle(repo)}
-                onClick=${() => onPick(repo.name)}
+                data-repo=${repo.name}
             >
-                <span class="dr-repo-name">${repo.name}</span>
-                ${repo.branch !== undefined && html`<span class="dr-repo-branch">${repo.branch}</span>`}
-                <${Track} upstream=${repo.upstream} />
-                ${repo.files > 0 && html`<span class="dr-repo-count">${repo.files}</span>`}
-            </button>`,
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected=${repo.name === scope ? "true" : "false"}
+                    class="dr-repo-pick"
+                    title=${repoTitle(repo)}
+                    onClick=${() => onPick(repo.name)}
+                >
+                    <span class="dr-repo-name">${repo.name}</span>
+                    <${Track} upstream=${repo.upstream} />
+                    ${repo.files > 0 && html`<span class="dr-repo-count">${repo.files}</span>`}
+                </button>
+                ${
+                    repo.branch !== undefined &&
+                    html`<button
+                        type="button"
+                        class="dr-repo-branch"
+                        title=${`Switch the branch of ${repo.name}`}
+                        aria-label=${`Branch ${repo.branch} in ${repo.name}: switch it`}
+                        onClick=${() => {
+                            onPick(repo.name);
+                            openSheet({ type: "branch", repo: repo.name });
+                        }}
+                    >
+                        ${repo.branch}
+                    </button>`
+                }
+            </div>`,
         )}
     </div>`;
 }

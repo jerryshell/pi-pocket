@@ -98,6 +98,38 @@ test("switching from the app changes the branch, tells Pi, and shows in the view
     }
 });
 
+test("a repository under a folder lists and switches its own branch", async () => {
+    const folder = join(root, "multi-branch");
+    const one = join(folder, "one");
+    const two = join(folder, "two");
+
+    for (const [path, branch] of [
+        [one, "main"],
+        [two, "master"],
+    ] as const) {
+        mkdirSync(path, { recursive: true });
+        git(path, "init", "-q", "-b", branch);
+        writeFileSync(join(path, "a.txt"), "a\n");
+        git(path, "add", "-A");
+        git(path, "commit", "-qm", "first");
+    }
+
+    const id = await newSession(app, folder);
+    const me = owner(app);
+
+    assert.equal(
+        (await app.workspace.branches(id, me, "one")).local.find((each) => each.current)?.name,
+        "main",
+    );
+    assert.deepEqual(
+        await app.workspace.switchBranch(id, me, { name: "next", create: true, repo: "one" }),
+        { branch: "next" },
+    );
+    assert.equal(git(one, "branch", "--show-current"), "next");
+    assert.equal(git(two, "branch", "--show-current"), "master");
+    await assert.rejects(app.workspace.branches(id, me, "three"), { status: 404 });
+});
+
 test("switching waits for git's say, a good name, and the right person", async () => {
     const id = await newSession(app, repo);
     const me = owner(app);

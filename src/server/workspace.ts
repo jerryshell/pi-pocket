@@ -134,12 +134,12 @@ export class Workspace {
     }
 
     /** The branches of a session's repository, for the branch sheet: for people who can steer, as Changes is. */
-    async branches(id: ConversationId, user: User): Promise<Branches> {
+    async branches(id: ConversationId, user: User, scope?: string): Promise<Branches> {
         this.#app.requireSee(user, id);
         this.requireLocal(id);
         this.#app.requireSteer(user);
 
-        const cwd = this.#app.cwdOf(id);
+        const cwd = await this.#changesFolder(id, scope);
 
         if (this.#gitDir(cwd) === undefined) {
             throw new HttpError(404, "This session's folder is not in a git repository.");
@@ -216,7 +216,7 @@ export class Workspace {
     async switchBranch(
         id: ConversationId,
         user: User,
-        request: { name?: unknown; create?: unknown; track?: unknown },
+        request: { name?: unknown; create?: unknown; track?: unknown; repo?: unknown },
     ): Promise<{ branch: string }> {
         this.#app.requireSee(user, id);
         this.requireLocal(id);
@@ -231,7 +231,9 @@ export class Workspace {
         const track = typeof request.track === "string" ? request.track : undefined;
         const name =
             typeof request.name === "string" ? request.name.trim() : track && localName(track);
-        const cwd = this.#app.cwdOf(id);
+        const scope =
+            typeof request.repo === "string" && request.repo !== "" ? request.repo : undefined;
+        const cwd = await this.#changesFolder(id, scope);
 
         if (track !== undefined && !(await isRemoteBranch(cwd, track))) {
             throw new HttpError(400, `${track} is not a remote branch here.`);
@@ -248,7 +250,7 @@ export class Workspace {
             );
         }
 
-        const before = this.head(id);
+        const before = scope === undefined ? this.head(id) : undefined;
 
         await switchBranch(cwd, {
             name,
@@ -258,10 +260,11 @@ export class Workspace {
             throw new HttpError(409, describe(error));
         });
         const from = before !== undefined && "branch" in before ? ` from ${before.branch}` : "";
+        const where = scope === undefined ? "" : ` in ${scope}`;
         const what =
             request.create === true || track !== undefined
-                ? `made the branch ${name}${track ? `, following ${track},` : ""} and switched to it${from}`
-                : `switched the branch${from} to ${name}`;
+                ? `made the branch${where} ${name}${track ? `, following ${track},` : ""} and switched to it${from}`
+                : `switched the branch${where}${from} to ${name}`;
 
         await this.#app.commands.note(id, user, what);
         await this.#app.collab.activity(id, user, what);

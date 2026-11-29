@@ -756,7 +756,10 @@ export async function conversationRoutes(
     }
 
     if (third === "branches" && fourth === undefined && method === "GET") {
-        return json(response, 200, await app.workspace.branches(id, user));
+        // `repo` names one of the repositories right under a folder that is in none, as for Changes.
+        const repo = url.searchParams.get("repo") || undefined;
+
+        return json(response, 200, await app.workspace.branches(id, user, repo));
     }
 
     if (third === "branch" && fourth === undefined && method === "POST") {

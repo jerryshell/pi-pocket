@@ -21,8 +21,16 @@ const coarsePointer = matchMedia("(pointer: coarse)").matches;
 /** The picker is for people who can steer, in a session whose folder is in a git repository. */
 export const branchAvailable = () => canSteer() && Boolean(store.state.view.branch);
 
-/** Where the picker opens: under the branch in the top bar (`popAnchor`), or above the message box without it. */
-const branchAnchor = () => popAnchor(".topbar button.title-branch") ?? popAnchor(".composer");
+/**
+ * Where the picker opens: under the branch in the top bar, or under the branch of a repository's chip in Changes
+ * (`popAnchor`), and above the message box without either.
+ */
+const branchAnchor = (repo) =>
+    popAnchor(
+        repo === undefined
+            ? ".topbar button.title-branch"
+            : `.dr-repo[data-repo="${CSS.escape(repo)}"] .dr-repo-branch`,
+    ) ?? popAnchor(".composer");
 
 /** What a folder has checked out, in a few characters: its branch, or the commit it is at. */
 export const headLabel = (head) => head?.branch ?? head?.detached ?? "";
@@ -114,13 +122,16 @@ export function Track({ upstream, onOpen, hint }) {
  */
 export function BranchPicker() {
     const { view, server } = store.state;
-    const [query, setQuery] = useState(store.state.sheet?.query ?? "");
+    const opened = store.state.sheet;
+    // A repository under the session's folder: its chip in Changes opened this, not the top bar's branch.
+    const repo = opened?.type === "branch" ? opened.repo : undefined;
+    const [query, setQuery] = useState(opened?.query ?? "");
     const [branches, setBranches] = useState(null);
     const [error, setError] = useState(null);
     const [switching, setSwitching] = useState(false);
     const [reload, setReload] = useState(0);
     const [picked, setPicked] = useState(0);
-    const [anchor, setAnchor] = useState(branchAnchor);
+    const [anchor, setAnchor] = useState(() => branchAnchor(repo));
     const box = useRef(null);
     const search = useRef(null);
     const list = useRef(null);
@@ -139,6 +150,10 @@ export function BranchPicker() {
         branches?.check?.error === undefined
             ? null
             : `Could not check ${branches.check.name ?? "the remote"}: ${branches.check.error}`;
+    // The branch the repository has checked out: the session's folder from the view, a repository under it from its list.
+    const current = repo
+        ? (branches?.local?.find((branch) => branch.current)?.name ?? null)
+        : headLabel(view.branch);
     const needle = query.trim().toLowerCase();
     const matches = (name) => needle === "" || name.toLowerCase().includes(needle);
     // The current branch first, then the rest newest first: Enter on an untouched list keeps the branch.
@@ -164,7 +179,7 @@ export function BranchPicker() {
     const active = Math.max(0, Math.min(picked, rows.length - 1));
 
     useEffect(() => {
-        const place = () => setAnchor(branchAnchor());
+        const place = () => setAnchor(branchAnchor(repo));
         const onKey = (event) => event.key === "Escape" && closeSheet();
 
         addEventListener("resize", place);
@@ -178,11 +193,10 @@ export function BranchPicker() {
             visualViewport?.removeEventListener("resize", place);
             removeEventListener("keydown", onKey);
         };
-    }, []);
+    }, [repo]);
     // Read each time the picker opens (one opened again while it was closing, or by `/branch name` while open, is the same
     // picker) and when the branch changes while it is open.
-    const opened = store.state.sheet;
-    const head = JSON.stringify(view.branch);
+    const head = JSON.stringify([view.branch, repo]);
 
     useEffect(() => {
         if (opened?.type !== "branch") {
@@ -193,7 +207,7 @@ export function BranchPicker() {
 
         setBranches(null);
         setError(null);
-        actions.branches().then(
+        actions.branches(repo).then(
             (each) => live && setBranches(each),
             (failure) => live && setError(failure.message),
         );
@@ -201,7 +215,7 @@ export function BranchPicker() {
         return () => {
             live = false;
         };
-    }, [opened, head, reload]);
+    }, [opened, head, repo, reload]);
     useEffect(() => {
         if (opened?.type === "branch" && opened.query !== undefined) {
             setQuery(opened.query);
@@ -239,18 +253,25 @@ export function BranchPicker() {
             return;
         }
 
-        const target =
-            row.kind === "remote"
+        const target = {
+            ...(row.kind === "remote"
                 ? { track: row.branch.name }
                 : row.kind === "make"
                   ? { name: row.name, create: true }
-                  : { name: row.branch.name };
+                  : { name: row.branch.name }),
+            ...(repo === undefined ? {} : { repo }),
+        };
 
         setSwitching(true);
         attempt(async () => {
             const { branch } = await actions.switchBranch(target);
 
             notify("info", `On ${branch} now.`);
+
+            if (repo !== undefined) {
+                dispatchEvent(new CustomEvent("pocket:branch", { detail: { repo } }));
+            }
+
             closeSheet();
         }).then(() => setSwitching(false));
     };
@@ -260,7 +281,7 @@ export function BranchPicker() {
             return html`<${Icon} name="plus" size=${14} />
                 <span class="pop-menu-row-text">
                     <span class="pop-menu-row-name">Make the branch <span class="mono">${each.name}</span></span>
-                    <span class="pop-menu-row-sub">from ${headLabel(view.branch) || "here"}${branches.changed > 0 ? ", with your uncommitted changes" : ""}</span>
+                    <span class="pop-menu-row-sub">from ${current || "here"}${branches.changed > 0 ? ", with your uncommitted changes" : ""}</span>
                 </span>`;
         }
 
@@ -350,6 +371,7 @@ export function BranchPicker() {
             <header class="pop-menu-head">
                 <span>
                     Branch
+                    ${repo !== undefined && html`<span class="branch-repo muted small">${repo}</span>`}
                     ${
                         switching &&
                         html` <span class="branch-switching muted small" role="status">
@@ -357,8 +379,8 @@ export function BranchPicker() {
                         </span>`
                     }
                 </span>
-                <span class="branch-head mono" title=${view.branch?.detached ? "No branch: a commit" : "Checked out"}>
-                    <${Icon} name="fork" size=${12} /> ${headLabel(view.branch) || "none"}
+                <span class="branch-head mono" title=${repo !== undefined ? `Checked out in ${repo}` : view.branch?.detached ? "No branch: a commit" : "Checked out"}>
+                    <${Icon} name="fork" size=${12} /> ${current || (repo !== undefined ? "…" : "none")}
                 </span>
             </header>
             <label class="search pop-menu-search">

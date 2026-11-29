@@ -3021,7 +3021,8 @@ export const actions = {
 
         return api(`c/${id}/changes${search ? `?${search}` : ""}`);
     },
-    branches: () => api(`c/${current()}/branches`),
+    branches: (repo) =>
+        api(`c/${current()}/branches${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
     /** The commits the remote branch has that the checked-out one does not, and the other way, for the ↑ and ↓. */
     remoteCommits: (id = current(), repo) =>
         api(`c/${id}/commits/remote${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),

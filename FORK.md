@@ -97,6 +97,8 @@ A session's folder can hold several checkouts; Changes reviews one at a time.
 - Changes shows a row of chips, one per repository right under a folder that is itself in none. Each chip
   has its branch, its distance from the branch it follows, and how many files changed. The browser remembers
   the pick for the session.
+- A chip's branch is a button: it opens that repository's branch picker, and a switch changes only that
+  repository. Changes reads its branch and files again after the switch.
 - The rest is the single-repository review: tree, filter, **π only**, viewed marks, split or unified diffs,
   and the undo button to put a file back.
 - The lookup is one folder deep, skips hidden folders and `node_modules`, covers at most 20 repositories, and
@@ -105,8 +107,9 @@ A session's folder can hold several checkouts; Changes reviews one at a time.
   (50 at most). A commit opens its diff. Each file folds from its header. **Fold all** toggles all of them.
 
 Code: `src/server/changes.ts` (`reposUnder`, `repoState`, `commitDiffIn`), `branches.ts` (`commitsIn`),
-`http/conversation-routes.ts` (`/commits`), `workspace.ts`, `web/app.js`, `web/diff.js`, `web/store.js`,
-`web/style.css`, and `web/sheets/branch.js`. Tests: `test/changes.test.ts` and `test/history.test.ts`.
+`http/conversation-routes.ts` (`/commits`, `/branches`, `/branch`), `workspace.ts` (`#changesFolder`),
+`web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, and `web/sheets/branch.js`.
+Tests: `test/branches.test.ts`, `test/changes.test.ts`, and `test/history.test.ts`.
 
 ### Fetching the remote
 
