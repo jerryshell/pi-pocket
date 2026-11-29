@@ -332,7 +332,7 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                         return undefined;
                     }
 
-                    return { continue: round(on.goal) };
+                    return { kind: "continue", continue: round(on.goal) };
                 },
             }),
         ],
