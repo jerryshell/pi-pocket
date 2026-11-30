@@ -10,7 +10,7 @@
 | Addition                     | What it adds                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Command Code**             | A built-in provider: live catalog, API-key or browser sign-in, zero data retention, the Go plan's fallback, and a quota sheet.                |
-| **Loop**                     | `/loop-on [aim]` keeps Pi working, answer after answer, until someone stops it.                                                               |
+| **Loop**                     | `/loop-on [budget] [aim]` keeps Pi working, answer after answer, until someone stops it or its budget runs out.                               |
 | **Related folders**          | A session can name other local folders for Pi. Add them from its menu, or choose to add them right after creating it.                         |
 | **Delete from the list**     | Delete an archived session from its hold menu or the selection bar. Its files go now. Its rows wait for the next scheduled purge.             |
 | **Changes and History**      | One review for a folder that holds several checkouts. History lists a repository's commits, each with its diff.                               |

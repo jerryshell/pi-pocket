@@ -40,17 +40,21 @@ Code: `src/server/commandcode/`, `src/server/extensions/commandcode.ts`,
 
 ### Loop
 
-`/loop-on [aim]` makes Pi continue on its own.
+`/loop-on [budget] [aim]` makes Pi continue on its own. A budget runs from a second to a year (`30m`, `2h`,
+`1h30m`), written before the aim.
 
 - After each answer Pi gets a `[loop]` message: take the next step, check the work, say in one line what you
-  did, continue.
-- Plan mode pauses the loop until the plan is answered. A run that ends without a continuing answer ends the
-  loop after two idle looks, with a notice. A spend limit ends it too, with a notice.
-- `/loop-off` ends it after the current answer. Stop ends the run. The watch then ends the loop after two
-  idle looks.
-- The loop is a `pocket.loop` document plus a durable watch task, so a restart continues it.
-- The status line shows **∞ loop**. Its sheet shows the aim first, then **Stop the loop**, with how the
-  loop works and ends below.
+  did, continue. A round that ran no tool earns a word in the next round that it must change something.
+- A round that failed (a model or provider error) is tried again, waiting longer each time up to a minute, and
+  the next round is told why. Stop ends the loop; `/loop-off` ends it after the current answer.
+- A time budget runs out at an answer's end: one more round writes a closing report and starts no new work,
+  then the loop stops, with a notice. An idle loop starts that report round itself. The status line shows
+  what is left of the budget, warning under 10 minutes.
+- Plan mode pauses the loop until the plan is answered. A spend limit ends it, with a notice.
+- The loop is a `pocket.loop` document plus a durable watch task, so a restart continues it. Rounds
+  count in the session, across the loops started in it.
+- The status line shows **∞ loop**, with the round and the budget left once they exist. Its sheet shows the
+  aim and the budget first, then **Stop the loop**, with how the loop works and ends below.
 
 Code: `src/server/extensions/loop.ts` and `src/server/extensions/loop/`, with `loop.ts` in `reload.ts`
 (`ORDER`). Tests: `test/loop.test.ts` and `test/loop-ui.test.ts`.

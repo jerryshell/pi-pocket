@@ -94,17 +94,17 @@ test("a loop shows in the status line, and its sheet stops it", real, async () =
 
     await until(() => has(item), "the loop in the status line", 15_000);
     // The line shows the long words on a wide screen, and `short` on a narrow one.
-    assert.equal(
+    assert.match(
         await inPage<string>(
             `return JSON.stringify(document.querySelector(${JSON.stringify(item)} + " .long").textContent.trim())`,
         ),
-        "∞ loop",
+        /^∞ loop( #\d+)?$/,
     );
-    assert.equal(
+    assert.match(
         await inPage<string>(
             `return JSON.stringify(document.querySelector(${JSON.stringify(item)} + " .short").textContent.trim())`,
         ),
-        "∞",
+        /^∞( #\d+)?$/,
     );
 
     // The tab hears the loop's own news, not only the server's answer to a question.
@@ -123,6 +123,13 @@ test("a loop shows in the status line, and its sheet stops it", real, async () =
         ),
         "loop-sheet-goal",
     );
+    // A loop without a budget says so, rather than counting nothing down.
+    assert.match(
+        await inPage<string>(
+            `return JSON.stringify(document.querySelector(".sheet .loop-sheet-budget")?.textContent.trim() ?? "")`,
+        ),
+        /^No time budget/,
+    );
 
     // The sheet is open; its buttons take a click at once, as a tap does.
     await new Promise((resolve) => setTimeout(resolve, 450));
@@ -137,5 +144,52 @@ test("a loop shows in the status line, and its sheet stops it", real, async () =
         async () => (await app.harness.snapshot(LoopDoc, session, context))?.on === undefined,
         "the loop to end",
     );
+    await until(async () => !(await has(item)), "the item to go", 15_000);
+});
+
+test("a budget shows in the status line and in the sheet", real, async () => {
+    const id = await newSession(app);
+    const command = app.webs.commands().find((each) => each.name === "loop-on");
+
+    assert.ok(command, "the module adds /loop-on");
+
+    await app.extensionCommands.run(id, owner(app), {
+        commandId: command.id,
+        args: "1h keep at it",
+        requestId: crypto.randomUUID(),
+    });
+
+    await page.navigate(`${base}/s/${String(id)}`);
+
+    const long = () =>
+        inPage<string>(
+            `return JSON.stringify(document.querySelector(${JSON.stringify(item)} + " .long")?.textContent.trim() ?? "")`,
+        );
+
+    await until(
+        async () => /· .+ left$/.test(await long()),
+        "the budget in the status line",
+        15_000,
+    );
+    assert.match(await long(), /^∞ loop( #\d+)? · \d+[dhms]/);
+
+    await page.click({ selector: item });
+    await until(
+        async () =>
+            (
+                await inPage<string>(
+                    `return JSON.stringify(document.querySelector(".sheet .loop-sheet-budget")?.textContent.trim() ?? "")`,
+                )
+            ).startsWith("Time budget 1h"),
+        "the budget in the sheet",
+    );
+
+    const off = await app.extensionCommands.run(id, owner(app), {
+        commandId: app.webs.commands().find((each) => each.name === "loop-off")!.id,
+        args: "",
+        requestId: crypto.randomUUID(),
+    });
+
+    assert.equal(off.type, "toast");
     await until(async () => !(await has(item)), "the item to go", 15_000);
 });

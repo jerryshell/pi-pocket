@@ -15,11 +15,30 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 
 /** Pi answers in words only: every round is one answer, which the loop goes on from. */
+let failNextRound = false;
+
 const route: FauxResponseStep = (request) => {
     const { text } = lastText(request as never);
+
+    // A provider's bad minute: the first round of the next loop fails, and the loop must try again.
+    if (failNextRound && text.includes("[loop] ")) {
+        failNextRound = false;
+
+        return fauxAssistantMessage([], {
+            stopReason: "error",
+            errorMessage: "Invalid request: unsupported parameter temperature",
+        });
+    }
+
+    // A round that runs a tool: the loop must not tell the next one that it changed nothing.
+    if (text.includes("[loop] ") && text.includes("use a tool")) {
+        return fauxAssistantMessage([fauxToolCall("bash", { command: "true" })], {
+            stopReason: "toolUse",
+        });
+    }
 
     return fauxAssistantMessage([fauxText(`answered: ${text.slice(0, 40)}`)]);
 };
@@ -52,8 +71,8 @@ async function run(id: ConversationId, name: string, args = "") {
     });
 }
 
-/** The rounds Pi went on with: each is a message of the loop's. */
-async function rounds(id: ConversationId): Promise<number> {
+/** The text of the session's messages to Pi, each as stored. */
+async function messages(id: ConversationId): Promise<string[]> {
     const page = await (await app.harness.conversation(id, context))!.entries(
         {},
         500,
@@ -63,8 +82,12 @@ async function rounds(id: ConversationId): Promise<number> {
 
     return page.items
         .filter((entry) => entry.kind === "pi.user")
-        .map((entry) => JSON.stringify(entry.model))
-        .filter((text) => text.includes("[loop] ")).length;
+        .map((entry) => JSON.stringify(entry.model));
+}
+
+/** The rounds Pi went on with: each is a message of the loop's. */
+async function rounds(id: ConversationId): Promise<number> {
+    return (await messages(id)).filter((text) => text.includes("[loop] ")).length;
 }
 
 async function loopOf(id: ConversationId) {
@@ -85,6 +108,8 @@ test("a loop takes round after round by itself, and a person's stop ends it", as
     // The first round comes from the command, the others from Pi's answer: no person sends anything.
     await until(async () => (await rounds(id)) >= 3, "three rounds by themselves", 30_000);
     assert.equal((await loopOf(id))?.goal, "make it better");
+    // No tool ran in any of them, so each next round is told to change something.
+    assert.match((await messages(id)).join("\n"), /changed nothing/);
 
     await app.commands.abort(id, owner(app));
     await until(
@@ -182,4 +207,93 @@ test("/loop-off on a session without a loop says so, and changes nothing", async
 
     assert.equal(ended.type, "toast");
     assert.equal(await loopOf(id), undefined);
+});
+
+test("a round that runs a tool is not told that it changed nothing", async () => {
+    const id = await newSession(app);
+
+    await run(id, "loop-on", "use a tool to make it better");
+    await until(async () => (await rounds(id)) >= 2, "two rounds", 30_000);
+    assert.doesNotMatch((await messages(id)).join("\n"), /changed nothing/);
+
+    await run(id, "loop-off");
+});
+
+test("a new loop goes on from the session's round count", async () => {
+    const id = await newSession(app);
+
+    await run(id, "loop-on", "count the rounds");
+    await until(async () => ((await loopOf(id))?.round ?? 0) >= 2, "two rounds", 30_000);
+    await run(id, "loop-off");
+    await until(async () => (await loopOf(id)) === undefined, "the loop to be off");
+
+    const counted = (await app.harness.snapshot(LoopDoc, id, context))?.rounds ?? 0;
+
+    assert.ok(counted >= 2, "the rounds the session took are kept after the loop");
+    await run(id, "loop-on", "again");
+    assert.ok(
+        ((await loopOf(id))?.round ?? 0) >= counted,
+        "a new loop does not start the count over",
+    );
+    await run(id, "loop-off");
+});
+
+test("a time budget ends the loop with a closing report", async () => {
+    const id = await newSession(app);
+
+    await run(id, "loop-on", "2s keep at it");
+
+    const started = await loopOf(id);
+
+    assert.equal(started?.goal, "keep at it", "the budget word is not part of the aim");
+    assert.equal(started?.budgetMs, 2_000);
+    assert.equal(typeof started?.deadline, "number");
+
+    await until(
+        async () => (await loopOf(id)) === undefined,
+        "the loop to stop at its budget",
+        60_000,
+    );
+    assert.match(
+        (await messages(id)).join("\n"),
+        /time budget \(2s\) is used up/,
+        "a closing report was asked for, not just a stop",
+    );
+
+    const count = await rounds(id);
+
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    assert.equal(await rounds(id), count, "no round after the report");
+});
+
+test("a time budget out of range is refused, and starts nothing", async () => {
+    const id = await newSession(app);
+    const refused = await run(id, "loop-on", "0s go");
+
+    assert.equal(refused.type, "toast");
+    assert.match(String((refused as { message?: string }).message), /not a time budget/);
+    assert.equal(await loopOf(id), undefined, "no loop on a budget this copy cannot keep");
+});
+
+test("a round that fails is tried again, and the next round knows why", async () => {
+    const id = await newSession(app);
+
+    failNextRound = true;
+    await run(id, "loop-on", "keep at it");
+
+    await until(
+        async () => {
+            const said = (await messages(id)).join("\n");
+
+            return said.includes("The last round failed") && (await loopOf(id)) !== undefined;
+        },
+        "the round after the failure",
+        60_000,
+    );
+    assert.match(
+        (await messages(id)).join("\n"),
+        /Invalid request: unsupported parameter temperature/,
+    );
+
+    await run(id, "loop-off");
 });

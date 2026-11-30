@@ -19,7 +19,8 @@
     overflow-wrap: anywhere;
 }
 
-.loop-sheet-meta {
+.loop-sheet-meta,
+.loop-sheet-budget {
     margin-top: -6px;
 }
 
