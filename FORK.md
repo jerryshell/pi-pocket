@@ -77,8 +77,8 @@ them.
 
 A session can work with other local folders besides its working folder.
 
-- A session's menu opens **Related folders**. New session has **Related folders after opening**, which opens the
-  same sheet right after it creates the session. Up to 12 per session, stored in `pocket.context-folders`.
+- A session's menu and the launcher open **Related folders**. New session has **Related folders after opening**,
+  which opens the same sheet right after it creates the session. Up to 12 per session, stored in `pocket.context-folders`.
 - Pi's prompt lists the paths and one rule: read each project's `AGENTS.md` or README before changing it, use absolute
   paths, and treat its branch, tests, and dependencies as independent. The working folder's project settings, skills,
   and worktree apply to it only.

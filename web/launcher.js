@@ -17,6 +17,7 @@ import { useDragToClose } from "./gestures.js";
 import { togglePeeks } from "./peeks.js";
 import { modelRefreshAvailable, refreshModels } from "./model-refresh.js";
 import { openPip, pipAvailable } from "./pip.js";
+import { relatedHint } from "./related-folders.js";
 import { finishedUnseen } from "./seen.js";
 import { markRead, setArchived, toggleBoard } from "./sessions.js";
 import { branchAvailable, headLabel } from "./sheets/branch.js";
@@ -369,6 +370,16 @@ function actionItems() {
                   icon: "folder",
                   run: () => openSheet({ type: "cwd", mode: "change" }),
               },
+        session &&
+            steer &&
+            driving &&
+            !scoped() && {
+                label: "Related folders",
+                detail: relatedHint(conversation.id),
+                keywords: "other folders context",
+                icon: "folder",
+                run: () => openSheet({ type: "related", id: conversation.id }),
+            },
         conversation &&
             trustAvailable() && {
                 label: "Project trust",
