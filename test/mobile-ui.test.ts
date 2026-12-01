@@ -2679,6 +2679,73 @@ test(
     },
 );
 
+test(
+    "a Pi-only path wraps in the Changes panel, which does not scroll sideways",
+    real,
+    async () => {
+        await fresh();
+
+        const sizes = await inPage<{
+            tile: [number, number];
+            pionly: [number, number];
+            title: [number, number];
+            row: [number, number];
+        }>(`
+        const { store } = await import("/store.js");
+        const { DiffReview } = await import("/diff.js");
+        const { h, render } = await import("preact");
+        const tile = document.createElement("div");
+        tile.className = "files-tile";
+        const body = document.createElement("div");
+        body.className = "files-body";
+        tile.append(body);
+        document.body.append(tile);
+        const fetched = window.fetch;
+
+        window.fetch = async (url, ...args) => {
+            const address = String(url);
+
+            if (address.split("?")[0].endsWith("/changes")) {
+                return new Response(JSON.stringify({ repo: { root: "/tmp", head: "abc", branch: "main" },
+                    more: 0, files: [], piOnly: [{ path:
+                    "web/uploads/screenshot_2024_11_29_at_14_30_00_saved_from_the_browser_window.png",
+                    entryId: "e1" }] }));
+            }
+
+            if (address.includes("/changes/diff?")) {
+                return new Response("");
+            }
+
+            return fetched(url, ...args);
+        };
+        store.set({ conversationId: ${Number(first)} });
+        const draw = () => render(h(DiffReview, { active: false }), body);
+        const stop = store.subscribe(draw);
+        draw();
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        stop();
+        window.fetch = fetched;
+
+        const size = (element) => [element.clientWidth, element.scrollWidth];
+        const panels = {
+            tile: size(tile),
+            pionly: size(body.querySelector(".dr-pionly")),
+            title: size(body.querySelector(".dr-pionly .group-title")),
+            row: size(body.querySelector(".dr-pionly .list-item")),
+        };
+        tile.remove();
+
+        return JSON.stringify(panels);
+    `);
+
+        for (const [panel, [client, scroll]] of Object.entries(sizes)) {
+            assert.ok(scroll <= client, `${panel} fits the phone: ${scroll} in ${client}`);
+        }
+
+        assert.ok(sizes.pionly[1] > 0, "the Pi-only block is drawn");
+    },
+);
+
 test("a commit's files fold on their own, and all at once", real, async () => {
     await fresh();
 

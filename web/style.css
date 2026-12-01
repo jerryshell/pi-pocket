@@ -16461,6 +16461,12 @@ button.dr-branch:focus-visible {
     font-size: 0.8rem;
 }
 
+/* A path longer than the panel wraps inside its row: the tile scrolls sideways for a diff, not for a name. */
+.dr-pionly .list-item > .mono {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 /* ─── Files tile ───────────────────────────────────────────── */
 
 /* Phones and narrow windows: over the conversation, as the Browser panel is. Wide screens: a window beside it. */
