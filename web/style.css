@@ -3324,18 +3324,32 @@ kbd {
     max-height: 240px;
 }
 
+/*
+ * A thought's words: Pi's quiet asides, read as prose under a left rule of their own (as `.reply-quote` draws one), not
+ * in a box inside the group's card, which made thinking look like code. A long thought scrolls with its edge faded
+ * where more is (`useScrollMore`). On a touch screen the conversation scrolls instead: a box dragged inside a page is
+ * the one gesture that never feels right under a thumb.
+ */
 .thought-body {
     max-height: 50vh;
     overflow: auto;
-    padding: 10px 12px;
-    border: 1px solid var(--hair);
-    border-radius: var(--r-control);
-    background: var(--code-bg);
+    overscroll-behavior: contain;
+    padding: 3px 0 4px 14px;
+    /* The rule is an inset shadow, not a border: it takes no room of its own and stays at the edge as the words
+       scroll. */
+    box-shadow: inset 2px 0 0 var(--line-strong);
     font-size: 13px;
-    line-height: 1.55;
+    line-height: 1.6;
     color: var(--muted);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+    .thought-body {
+        max-height: none;
+        overflow: visible;
+    }
 }
 
 .tool-note {
@@ -3922,6 +3936,13 @@ pre.diff .del {
     vertical-align: -2px;
     background: var(--accent);
     animation: blink 1s steps(2) infinite;
+}
+
+/* A reader who asked their system for no motion keeps the caret, still: the live line already says Pi is thinking. */
+@media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion="full"], [data-motion="fluid"]) .live-thought-text.streaming::after {
+        animation: none;
+    }
 }
 
 .error-box {
@@ -5938,7 +5959,8 @@ pre.diff .del {
         0 100%;
 }
 
-:is(.rail, .rail-items)[data-more="down"] {
+:is(.rail, .rail-items)[data-more="down"],
+:is(.thought-body, .live-thought-text)[data-more="down"] {
     --more-mask: linear-gradient(
         #000 calc(100% - var(--more-fade)),
         rgb(0 0 0 / 0.25) calc(100% - 20px),
@@ -5946,11 +5968,20 @@ pre.diff .del {
     );
 }
 
-:is(.rail, .rail-items)[data-more="up"] {
+:is(.rail, .rail-items)[data-more="up"],
+:is(.thought-body, .live-thought-text)[data-more="up"] {
     --more-mask: linear-gradient(transparent, rgb(0 0 0 / 0.25) 20px, #000 var(--more-fade));
 }
 
-:is(.rail, .rail-items)[data-more="both"] {
+/* A thought's own scroller fades the same way, and keeps no line at its edge: only its words melt. */
+:is(.thought-body, .live-thought-text)[data-more] {
+    --more-fade: min(48px, 30%);
+    mask-image: var(--more-mask);
+    mask-repeat: no-repeat;
+}
+
+:is(.rail, .rail-items)[data-more="both"],
+:is(.thought-body, .live-thought-text)[data-more="both"] {
     --more-mask: linear-gradient(
         transparent,
         rgb(0 0 0 / 0.25) 20px,

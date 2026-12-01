@@ -1,7 +1,7 @@
 // The conversation, as a column of turns: a person's message, then what Pi did (its thinking and tool calls folded
 // into one line that opens into a timeline), then Pi's reply, any approval, and the live line while Pi works.
 import { Component } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { activityOpen } from "./activity-fold.js";
 import { AgentCard } from "./agent-card.js";
 import { parseAgentMessage } from "./agent-messages.js";
@@ -77,6 +77,7 @@ import {
     Spinner,
     splitAttachments,
     Thumb,
+    useScrollMore,
     writtenText,
 } from "./ui.js";
 import { FoldedLessons, LessonCall, memoryAvailable } from "./sheets/memory.js";
@@ -974,6 +975,8 @@ function ThoughtStep({ block, streaming, reading }) {
     // With Show thinking on, a thought once written shows its words (the live line shows the one being written).
     const [chosen, setChosen] = useState(null);
     const unrolled = useRef(-Infinity);
+    // Its words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
+    const more = useScrollMore();
     // One whose words have not come yet (`partial`, as a session opens) opens once they have, if it was asked to.
     const open =
         !block.partial && (chosen ?? (reading && !streaming && Boolean(block.text?.trim())));
@@ -1004,7 +1007,7 @@ function ThoughtStep({ block, streaming, reading }) {
         ${
             open &&
             html`<div class=${`step-body ${unrolling(unrolled)}`} data-part="step-detail">
-                <div class="thought-body">${block.text}</div>
+                <div class="thought-body" ref=${more}>${block.text}</div>
             </div>`
         }
     </div>`;
@@ -1543,6 +1546,8 @@ function ActivityGroup({
     const [fresh] = useState(() => settledFor !== null && settledFor === conversationId);
     // When a click opened it: it unrolls, and with Fluid motion its first steps drop in one after another (style.css).
     const unrolled = useRef(-Infinity);
+    // A lone thought's words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
+    const thoughtMore = useScrollMore();
 
     if (
         revealing.entryId !== null &&
@@ -1709,7 +1714,7 @@ function ActivityGroup({
             open &&
             lone &&
             html`<div class=${`activity-thought ${unrolling(unrolled)}`}>
-                <div class="thought-body">${lone.block.text}</div>
+                <div class="thought-body" ref=${thoughtMore}>${lone.block.text}</div>
             </div>`
         }
         ${
@@ -3350,10 +3355,20 @@ function newestThought(generation, entries) {
  */
 function LiveThought({ generation, entries, id }) {
     const box = useRef(null);
+    // Its words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
+    const more = useScrollMore();
     const follow = useRef(true);
     const previous = useRef(null);
     const thought = newestThought(generation, entries);
     const text = thought?.block.text ?? "";
+    // The hook watches the same element the follow does: both need the one reading area.
+    const read = useCallback(
+        (element) => {
+            box.current = element;
+            more(element);
+        },
+        [more],
+    );
     // A coalesced update can skip whole responses. Only the same response/block keeps the reader's scroll.
     const handedOff =
         previous.current?.writing === true &&
@@ -3393,7 +3408,7 @@ function LiveThought({ generation, entries, id }) {
         <div class="live-thought-label">${label}</div>
         <div
             class=${`live-thought-text ${empty ? "is-empty" : ""} ${streaming ? "streaming" : ""}`}
-            ref=${box}
+            ref=${read}
             onScroll=${onScroll}
             tabindex="0"
             role="region"
