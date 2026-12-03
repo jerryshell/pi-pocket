@@ -3965,7 +3965,7 @@ pre.diff .del {
     color: var(--faint);
 }
 
-.live-thought-text.streaming::after {
+.live-thought-words.streaming::after {
     content: "";
     display: inline-block;
     width: 2px;
@@ -3977,13 +3977,13 @@ pre.diff .del {
     animation: blink 1s steps(2) infinite;
 }
 
-:root[data-motion="fluid"] .live-thought-text.streaming::after {
+:root[data-motion="fluid"] .live-thought-words.streaming::after {
     animation: fluid-caret 1.1s var(--ease-in-out) infinite alternate;
 }
 
 /* A reader who asked their system for no motion keeps the caret, still: the live line already says Pi is thinking. */
 @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion="full"], [data-motion="fluid"]) .live-thought-text.streaming::after {
+    :root:not([data-motion="full"], [data-motion="fluid"]) .live-thought-words.streaming::after {
         animation: none;
     }
 }

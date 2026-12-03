@@ -3378,6 +3378,7 @@ function newestThought(generation, entries) {
  */
 function LiveThought({ generation, entries, id }) {
     const box = useRef(null);
+    const words = useRef(null);
     // Its words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
     const more = useScrollMore();
     const follow = useRef(true);
@@ -3404,11 +3405,33 @@ function LiveThought({ generation, entries, id }) {
 
     previous.current = thought;
 
+    // A thought grows by a line, not every word: the reading area follows the resize, after the browser has laid the
+    // words out, so a streamed thought does not force a layout at each token.
+    useEffect(() => {
+        const reading = box.current;
+        const content = words.current;
+
+        if (!reading || !content) {
+            return;
+        }
+
+        const observer = new ResizeObserver(() => {
+            if (follow.current) {
+                reading.scrollTop = reading.scrollHeight;
+            }
+        });
+
+        observer.observe(content);
+
+        return () => observer.disconnect();
+    }, []);
+
+    // A new thought goes back to the bottom once, as one opens.
     useLayoutEffect(() => {
         if (follow.current) {
             box.current.scrollTop = box.current.scrollHeight;
         }
-    }, [text, thought?.key]);
+    }, [thought?.key]);
 
     const onScroll = () => {
         const element = box.current;
@@ -3421,6 +3444,7 @@ function LiveThought({ generation, entries, id }) {
     const writing = !empty && thought.writing === true;
     const label = empty ? "Thinking" : writing ? "Current thought" : "Latest thought";
     const labelId = `${id}-label`;
+    const wordsClass = `live-thought-words ${streaming ? "streaming" : ""}`;
     const shown = !empty
         ? text
         : thought?.block.redacted
@@ -3441,7 +3465,7 @@ function LiveThought({ generation, entries, id }) {
             tabindex="0"
             role="region"
             aria-labelledby=${labelId}
-        >${shown}</div>
+        ><div class=${wordsClass} ref=${words}>${shown}</div></div>
     </section>`;
 }
 

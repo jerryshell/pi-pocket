@@ -1242,6 +1242,90 @@ test("the live thought reads in one place while its step is live", real, async (
     }
 });
 
+test("the live thought follows new words until the reader scrolls up", real, async () => {
+    await fresh();
+    await goTo(first);
+    await until(
+        async () =>
+            await inPage<boolean>(`
+                return JSON.stringify((await import("/store.js")).store.state.view.conversation?.id === ${first});
+            `),
+        "the session view",
+    );
+    await page.setViewport(VIEWPORTS.desktop);
+
+    try {
+        const result = await inPage<{
+            start: boolean;
+            away: { atBottom: boolean; top: number };
+            back: boolean;
+        }>(`
+            const { store } = await import("/store.js");
+            const { setPrefs } = await import("/theme.js");
+            setPrefs({ showThinking: true });
+
+            const now = Date.now();
+            const user = { id: 950001, kind: "user", text: "go", images: 0, at: now - 9000 };
+            const assistant = (text) => ({ id: 950002, kind: "assistant", stopReason: "toolUse",
+                at: now - 6000, blocks: [{ type: "thinking", text },
+                    { type: "toolCall", id: "long-thought-call", name: "bash", args: { command: "true" } }] });
+            const answer = { id: 950003, kind: "toolResult", callId: "long-thought-call", text: "ok",
+                at: now - 5000 };
+            const live = { busy: true, tools: [{ callId: "long-thought-other", name: "read", status: "running" }] };
+            const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const box = () => document.querySelector(".live-thought-text");
+            const atBottom = () =>
+                box().scrollHeight - box().scrollTop - box().clientHeight < 2;
+            const show = (text) => {
+                const entry = assistant(text);
+
+                store.set((state) => ({
+                    transcriptFrom: null,
+                    view: { ...state.view,
+                        entries: new Map([[user.id, user], [entry.id, entry], [answer.id, answer]]),
+                        order: [user.id, entry.id, answer.id],
+                        live,
+                    },
+                }));
+            };
+            const thought = "A thought long enough to scroll. ".repeat(200);
+
+            show(thought);
+            await wait(400);
+            const start = atBottom();
+
+            box().scrollTop = 0;
+            box().dispatchEvent(new Event("scroll"));
+            await wait(100);
+            show(thought + "More words arrive. ".repeat(20));
+            await wait(400);
+            const away = { atBottom: atBottom(), top: box().scrollTop };
+
+            box().scrollTop = box().scrollHeight;
+            box().dispatchEvent(new Event("scroll"));
+            await wait(100);
+            show(thought + "More words arrive. ".repeat(40));
+            await wait(400);
+
+            return JSON.stringify({ start, away, back: atBottom() });
+        `);
+
+        assert.equal(result.start, true, "a new thought opens at its newest words");
+        assert.equal(result.away.atBottom, false, "a reader who scrolled up stays where they were");
+        assert.ok(result.away.top < 2, "their place does not move as words arrive");
+        assert.equal(result.back, true, "back at the bottom, new words are followed");
+    } finally {
+        await page.setViewport(VIEWPORTS.mobile);
+        await page.evaluate(`
+            const { store } = await import("/store.js");
+            const { setPrefs } = await import("/theme.js");
+
+            setPrefs({ showThinking: false });
+            store.set((state) => ({ view: { ...state.view, live: { busy: false } } }));
+        `);
+    }
+});
+
 test(
     "a folded group keeps a lesson that waits in sight, as a card or a badge, until it is decided",
     real,
