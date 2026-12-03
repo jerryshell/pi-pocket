@@ -109,7 +109,8 @@ naming it.
 - On a touch screen a long thought flows with the conversation, as a finished one does; on a computer it
   scrolls with its edge faded where more is.
 - A streamed thought follows a line at a time, from the words' own resize, not at every token: a long one
-  does not force a layout for each word.
+  does not force a layout for each word, and the scroll it makes itself is not taken as the reader scrolling
+  up.
 - The reading area and a finished thought's words scroll with the keyboard too. The sparkle, rule, and labels
   are for reading only.
 

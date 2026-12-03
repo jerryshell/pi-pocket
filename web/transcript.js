@@ -3379,6 +3379,11 @@ function newestThought(generation, entries) {
 function LiveThought({ generation, entries, id }) {
     const box = useRef(null);
     const words = useRef(null);
+    // The farthest the reading area could scroll, as it was before its words last grew: whether a reader was at the
+    // bottom is read from that, not from a scroll event that may arrive after more words have.
+    const bottom = useRef(0);
+    // The bottom this component last sent the words to: its scroll event arrives later, so it is not a reader's.
+    const expected = useRef(null);
     // Its words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
     const more = useScrollMore();
     const follow = useRef(true);
@@ -3416,8 +3421,18 @@ function LiveThought({ generation, entries, id }) {
         }
 
         const observer = new ResizeObserver(() => {
-            if (follow.current) {
-                reading.scrollTop = reading.scrollHeight;
+            const max = reading.scrollHeight - reading.clientHeight;
+            const atBottom = reading.scrollTop >= bottom.current - 8;
+
+            bottom.current = max;
+
+            if (atBottom) {
+                follow.current = true;
+
+                if (reading.scrollTop !== max) {
+                    expected.current = max;
+                    reading.scrollTop = max;
+                }
             }
         });
 
@@ -3428,15 +3443,34 @@ function LiveThought({ generation, entries, id }) {
 
     // A new thought goes back to the bottom once, as one opens.
     useLayoutEffect(() => {
-        if (follow.current) {
-            box.current.scrollTop = box.current.scrollHeight;
+        const element = box.current;
+        const max = element.scrollHeight - element.clientHeight;
+
+        bottom.current = max;
+
+        if (follow.current && element.scrollTop !== max) {
+            expected.current = max;
+            element.scrollTop = max;
         }
     }, [thought?.key]);
 
     const onScroll = () => {
         const element = box.current;
+        const top = element.scrollTop;
 
-        follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 8;
+        // Our own scroll to the bottom, heard after more words arrived: not a reader who scrolled up.
+        if (expected.current !== null && top >= expected.current - 1) {
+            expected.current = null;
+
+            return;
+        }
+
+        expected.current = null;
+
+        const max = element.scrollHeight - element.clientHeight;
+
+        bottom.current = max;
+        follow.current = max - top < 8;
     };
 
     const empty = text === "";
