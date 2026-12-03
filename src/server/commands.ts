@@ -243,8 +243,6 @@ const IMAGE_MIME: Record<string, string> = {
     ".heif": "image/heif",
 };
 const MAX_TITLE = 120;
-/** The most folders a session can work with besides its own. */
-const MAX_CONTEXT_FOLDERS = 12;
 /** A title as stored: one line, so it cannot pass for more lines where it is quoted (PiP's lists, reports). */
 const oneLine = (title: string): string => title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
 /**
@@ -500,7 +498,7 @@ export class Commands {
     /** Start a session in a folder; with `worktree`, in a git worktree of its own made from that folder. */
     async createSession(
         user: User,
-        request: { cwd?: string; title?: string; worktree?: unknown; contextFolders?: unknown },
+        request: { cwd?: string; title?: string; worktree?: unknown },
         {
             projectDefaults = true,
             model,
@@ -535,12 +533,6 @@ export class Commands {
         }
 
         const folder = await app.resolveCwd(requested);
-        const contextFolders = await this.#contextFolders(
-            user,
-            request.contextFolders,
-            folder,
-            remote || app.isIsolatedWorkspace(folder),
-        );
         const now = Date.now();
 
         return this.#inPlace(
@@ -580,11 +572,6 @@ export class Commands {
                                 ...(title === undefined ? {} : { title }),
                                 ...(worktree === undefined ? {} : { worktree }),
                             };
-
-                            if (contextFolders.length > 0) {
-                                (await tx.doc(ContextFoldersDoc, id)).folders = contextFolders;
-                            }
-
                             await init?.(tx, id);
                         },
                     },
@@ -594,62 +581,6 @@ export class Commands {
                 return { id: conversation.id };
             },
         );
-    }
-
-    /**
-     * The folders a session works with besides its working folder, resolved and deduplicated. Local folders only: a
-     * remote or isolated workspace cannot reach them. The working folder itself is left out.
-     */
-    async #contextFolders(
-        user: User,
-        asked: unknown,
-        working: string,
-        isolated: boolean,
-    ): Promise<string[]> {
-        if (asked === undefined) {
-            return [];
-        }
-
-        if (!Array.isArray(asked)) {
-            throw new HttpError(400, "contextFolders must be a list of folders.");
-        }
-
-        if (asked.length > MAX_CONTEXT_FOLDERS) {
-            throw new HttpError(400, `Name at most ${MAX_CONTEXT_FOLDERS} related folders.`);
-        }
-
-        if (isolated) {
-            if (asked.length > 0) {
-                throw new HttpError(
-                    400,
-                    "Isolated sandbox sessions and remote workspaces cannot have related folders.",
-                );
-            }
-
-            return [];
-        }
-
-        this.#app.requireSteer(user);
-
-        const folders: string[] = [];
-
-        for (const each of asked) {
-            if (typeof each !== "string" || each.trim() === "") {
-                throw new HttpError(400, "A related folder is a path.");
-            }
-
-            if (this.#app.workspaceScheme(each.trim()) !== undefined) {
-                throw new HttpError(400, "Related folders must be local folders.");
-            }
-
-            const resolved = await this.#app.resolveCwd(each.trim());
-
-            if (resolved !== working && !folders.includes(resolved)) {
-                folders.push(resolved);
-            }
-        }
-
-        return folders;
     }
 
     /**
@@ -2342,7 +2273,6 @@ export class Commands {
             model?: { provider: string; modelId: string };
             thinkingLevel?: string;
             cwd?: string;
-            contextFolders?: unknown;
             pipPanel?: boolean;
         },
     ): Promise<void> {
@@ -2439,34 +2369,6 @@ export class Commands {
             );
         }
 
-        if (request.contextFolders !== undefined && user.sessions !== undefined) {
-            throw new HttpError(
-                403,
-                "You were invited to one session and cannot change its related folders.",
-            );
-        }
-
-        if (request.contextFolders !== undefined && app.sessionMeta(id) === undefined) {
-            throw new HttpError(400, "Related folders belong to a session.");
-        }
-
-        const working = cwd ?? currentCwd;
-        const contextFolders =
-            request.contextFolders === undefined
-                ? undefined
-                : await this.#contextFolders(
-                      user,
-                      request.contextFolders,
-                      working,
-                      app.workspaceScheme(working) !== undefined ||
-                          app.isIsolatedWorkspace(working) ||
-                          app.isIsolatedConversation(id),
-                  );
-        const foldersBefore =
-            contextFolders === undefined
-                ? undefined
-                : ((await app.harness.snapshot(ContextFoldersDoc, id, context))?.folders ?? []);
-
         const change = {
             ...(request.model === undefined
                 ? {}
@@ -2490,21 +2392,12 @@ export class Commands {
             await conversation.configure(change, context);
         }
 
-        if (
-            (cwd !== undefined || contextFolders !== undefined) &&
-            app.sessionMeta(id) !== undefined
-        ) {
+        if (cwd !== undefined && app.sessionMeta(id) !== undefined) {
             await app.harness.commit(async (tx) => {
                 const meta = (await tx.doc(SessionsDoc)).items[String(id)];
 
                 if (meta !== undefined) {
-                    if (cwd !== undefined) {
-                        meta.cwd = cwd;
-                    }
-
-                    if (contextFolders !== undefined) {
-                        (await tx.doc(ContextFoldersDoc, id)).folders = contextFolders;
-                    }
+                    meta.cwd = cwd;
                 }
             }, context);
         }
@@ -2532,19 +2425,6 @@ export class Commands {
 
         if (cwd !== undefined && cwd !== current?.cwd) {
             changes.push(`moved the session to ${homePath(cwd)}`);
-        }
-
-        if (
-            contextFolders !== undefined &&
-            foldersBefore !== undefined &&
-            (contextFolders.length !== foldersBefore.length ||
-                contextFolders.some((each, index) => each !== foldersBefore[index]))
-        ) {
-            changes.push(
-                contextFolders.length === 0
-                    ? "removed the related folders"
-                    : "changed the related folders",
-            );
         }
 
         if (changes.length > 0) {

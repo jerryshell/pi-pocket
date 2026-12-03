@@ -2,7 +2,7 @@
 // the plaintext `encrypted_content` that GLM-5.3 sends instead of a reasoning delta.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeCommandCodeResponsesResponse } from "../src/server/commandcode/responses-stream.ts";
+import { normalizeCommandCodeResponsesResponse } from "../src/server/extensions/commandcode/vendor/responses-stream.ts";
 
 const GLM_TEXT = "Count the r's: s-t-r-a-w-b-e-r-r-y. Three r's.";
 const PLAINTEXT = { plaintextReasoningContent: true };

@@ -2,7 +2,7 @@
  * Command Code: its Provider API as a model provider, with a browser or API-key sign-in, the live model catalog, and
  * `/commandcode-quota` for the account's credits and usage windows.
  *
- * Vendored from `patlux/pi-commandcode-provider` (`src/server/commandcode/`): the catalog, its cache, the sign-in,
+ * Vendored from `patlux/pi-commandcode-provider` (`src/server/extensions/commandcode/vendor/`): the catalog, its cache, the sign-in,
  * and the account's endpoints. Streaming goes through Pi's own OpenAI Chat Completions, OpenAI Responses, and
  * Anthropic Messages transports, which the catalog chooses for each model; the Responses transport gets its reasoning
  * frames repaired on the way back, and an account the Provider API refuses (the Go plan) is served by Command Code's
@@ -11,6 +11,8 @@
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 import {
     type Api,
+    type AssistantMessage,
+    type AssistantMessageEvent,
     type AssistantMessageEventStream,
     createAssistantMessageEventStream,
     getCurrentSystemPrompt,
@@ -26,18 +28,18 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { getConfiguredApiKey } from "../commandcode/api-key.ts";
-import { calculateCommandCodeCost } from "../commandcode/generate/cost.ts";
-import { createStreamCommandCode } from "../commandcode/generate/core.ts";
+import { getConfiguredApiKey } from "./commandcode/vendor/api-key.ts";
+import { calculateCommandCodeCost } from "./commandcode/vendor/generate/cost.ts";
+import { createStreamCommandCode } from "./commandcode/vendor/generate/core.ts";
 import {
     type CommandCodeTransport,
     createCommandCodeTransportRouter,
-} from "../commandcode/generate/router.ts";
+} from "./commandcode/vendor/generate/router.ts";
 import type {
     AssistantMessageEventStreamLike as GenerateStream,
     ContextLike as GenerateContext,
     StreamOptions as ClientOptions,
-} from "../commandcode/generate/types.ts";
+} from "./commandcode/vendor/generate/types.ts";
 import {
     baseUrlForModel,
     DEFAULT_MODELS_URL,
@@ -49,7 +51,7 @@ import {
     MODEL_EFFORTS,
     thinkingMetadataForModel,
     type CommandCodeModel,
-} from "../commandcode/models.ts";
+} from "./commandcode/vendor/models.ts";
 import {
     browserLogin,
     credentialsFromApiKey,
@@ -58,13 +60,13 @@ import {
     sanitizeApiKey,
     validateApiKey,
     type OAuthCredentials,
-} from "../commandcode/oauth.ts";
-import { MODEL_COSTS, ZERO_MODEL_COST } from "../commandcode/pricing.ts";
-import { formatQuota } from "../commandcode/quota-format.ts";
-import { fetchCommandCodeQuota, redactValue } from "../commandcode/quota.ts";
-import type { CommandCodeQuota, CommandCodeQuotaResult } from "../commandcode/quota-types.ts";
-import { modelWireTraits, repairResponsesPayload } from "../commandcode/responses-compat.ts";
-import { normalizeCommandCodeResponsesResponse } from "../commandcode/responses-stream.ts";
+} from "./commandcode/vendor/oauth.ts";
+import { MODEL_COSTS, ZERO_MODEL_COST } from "./commandcode/vendor/pricing.ts";
+import { formatQuota } from "./commandcode/vendor/quota-format.ts";
+import { fetchCommandCodeQuota, redactValue } from "./commandcode/vendor/quota.ts";
+import type { CommandCodeQuota, CommandCodeQuotaResult } from "./commandcode/vendor/quota-types.ts";
+import { modelWireTraits, repairResponsesPayload } from "./commandcode/vendor/responses-compat.ts";
+import { normalizeCommandCodeResponsesResponse } from "./commandcode/vendor/responses-stream.ts";
 import {
     describeZdr,
     loadZdrSettings,
@@ -72,7 +74,7 @@ import {
     saveZdrSetting,
     type ZdrState,
     zdrHeaders,
-} from "../commandcode/zdr.ts";
+} from "./commandcode/vendor/zdr.ts";
 import type { ExtensionWeb, PocketHost, WebRequest } from "../host.ts";
 
 /** A chat model's config: the union `models` takes narrows to this one by its required `reasoning`. */
@@ -84,6 +86,11 @@ type OAuthLogin = Parameters<NonNullable<ProviderConfig["oauth"]>["login"]>[0];
 
 /** How long one answer of the account's endpoints serves the menu and the sheet. */
 const QUOTA_FRESH_MS = 30_000;
+/** Command Code's credit check can be briefly unavailable: a 503 that says so is load, not a billing problem. */
+const CREDIT_CHECK = /\bcouldn['’]?t verify (?:your|the) credit balance just now\b/i;
+/** The wait before the first try again, doubled after each failure, up to the cap. */
+const CREDIT_WAIT_FIRST_MS = 1_000;
+const CREDIT_WAIT_MAX_MS = 60_000;
 
 /** The longest key the sheet takes: past any Command Code key, short of a paste of something else. */
 const MAX_TYPED_KEY = 512;
@@ -342,19 +349,168 @@ export default async function createCommandCode(
     });
 
     /**
-     * One request, as Pi's provider config and api registry take it. The stream is Pi's own, from
-     * `createAssistantMessageEventStream`, so the cast puts back the type the client's protocol narrowed.
+     * The request after a credit check that was unavailable: Command Code asks again, so this waits and tries it again,
+     * longer between tries each time, until it answers or the run is stopped. The wait lives here, in the module, and
+     * not in core's limit gate: a failover wait with no end is this provider's own case, and core stays as upstream has
+     * it. Nothing before content is shown while it waits, so a failed check looks like one slow request.
      */
-    const piStream = (
+    const waitingStream = (
         model: Model<Api>,
         context: TranscriptContext,
         options?: SimpleStreamOptions,
-    ): AssistantMessageEventStream =>
-        router.stream(
-            model,
-            context,
-            options as ClientOptions | undefined,
-        ) as unknown as AssistantMessageEventStream;
+    ): AssistantMessageEventStream => {
+        const out = createAssistantMessageEventStream();
+        const signal = options?.signal;
+        let told = false;
+        let tries = 0;
+
+        const wait = (ms: number) =>
+            new Promise<void>((resolve) => {
+                if (signal?.aborted === true) {
+                    resolve();
+
+                    return;
+                }
+
+                const done = () => {
+                    clearTimeout(timer);
+                    signal?.removeEventListener("abort", done);
+                    resolve();
+                };
+
+                const timer = setTimeout(done, ms);
+
+                signal?.addEventListener("abort", done, { once: true });
+            });
+
+        const run = async () => {
+            const held: AssistantMessageEvent[] = [];
+
+            for (;;) {
+                let flowing = false;
+                let sent = false;
+                let terminal: AssistantMessage | undefined;
+
+                held.length = 0;
+
+                const stream = router.stream(
+                    model,
+                    context,
+                    options as ClientOptions | undefined,
+                ) as unknown as AssistantMessageEventStream;
+
+                for await (const event of stream) {
+                    if (event.type === "error") {
+                        terminal = event.error;
+
+                        // Before content, a failure is held back: it may be the check that this waits out.
+                        if (flowing || terminal.stopReason === "aborted") {
+                            sent = true;
+                            out.push(event);
+                        }
+                    } else if (event.type === "done") {
+                        terminal = event.message;
+
+                        if (!flowing) {
+                            flowing = true;
+
+                            for (const earlier of held.splice(0)) {
+                                out.push(earlier);
+                            }
+                        }
+
+                        out.push(event);
+                    } else if (flowing) {
+                        out.push(event);
+                    } else if (event.partial.content.length === 0) {
+                        held.push(event);
+                    } else {
+                        flowing = true;
+
+                        for (const earlier of held.splice(0)) {
+                            out.push(earlier);
+                        }
+
+                        out.push(event);
+                    }
+                }
+
+                terminal ??= await stream.result();
+
+                const again =
+                    !flowing &&
+                    terminal.stopReason === "error" &&
+                    CREDIT_CHECK.test(terminal.errorMessage ?? "");
+
+                if (!again) {
+                    if (!flowing && !sent && terminal.stopReason === "error") {
+                        out.push({ type: "error", reason: "error", error: terminal });
+                    }
+
+                    out.end(terminal);
+
+                    return;
+                }
+
+                if (!told) {
+                    told = true;
+                    host.notice(
+                        "info",
+                        "Command Code could not check the credit balance just now. Waiting; Stop ends the wait.",
+                    );
+                }
+
+                await wait(Math.min(CREDIT_WAIT_FIRST_MS * 2 ** tries, CREDIT_WAIT_MAX_MS));
+                tries += 1;
+
+                if (signal?.aborted === true) {
+                    const stopped: AssistantMessage = {
+                        ...terminal,
+                        stopReason: "aborted",
+                        errorMessage: "Stopped while waiting for Command Code's credit check.",
+                    };
+
+                    out.push({ type: "error", reason: "aborted", error: stopped });
+                    out.end(stopped);
+
+                    return;
+                }
+            }
+        };
+
+        run().catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            const failed: AssistantMessage = {
+                role: "assistant",
+                content: [],
+                api: model.api,
+                provider: model.provider,
+                model: model.id,
+                usage: {
+                    input: 0,
+                    output: 0,
+                    cacheRead: 0,
+                    cacheWrite: 0,
+                    totalTokens: 0,
+                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                },
+                stopReason: "error",
+                errorMessage: message,
+                timestamp: Date.now(),
+            };
+
+            out.push({ type: "error", reason: "error", error: failed });
+            out.end(failed);
+        });
+
+        return out;
+    };
+
+    /**
+     * One request, as Pi's provider config and api registry take it. The stream is Pi's own, from
+     * `createAssistantMessageEventStream`, so the cast puts back the type the client's protocol narrowed.
+     */
+    const piStream = waitingStream;
 
     const config: ProviderConfig = {
         name: "Command Code",

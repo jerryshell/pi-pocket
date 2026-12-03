@@ -17,7 +17,6 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { DatabaseSync } from "node:sqlite";
 import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
@@ -118,31 +117,6 @@ function filesOf(id: ConversationId) {
 
 const archive = (id: ConversationId) =>
     app.commands.updateSession(id, owner(app), { archived: true });
-
-/** What the SQLite file holds for a conversation: the rows a removal leaves for the startup purge. */
-function storedRows(id: ConversationId, data = dataDir) {
-    const db = new DatabaseSync(join(data, "pocket.sqlite"), { readOnly: true });
-
-    try {
-        const count = (table: string, column: string) =>
-            (
-                db
-                    .prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`)
-                    .get(Number(id)) as { n: number }
-            ).n;
-
-        return {
-            conversations: count("conversations", "id"),
-            entries: count("entries", "conversation_id"),
-            tasks: count("tasks", "conversation_id"),
-            submissions: count("submissions", "conversation_id"),
-            documents: count("documents", "owner_id"),
-            recordIds: count("record_ids", "id"),
-        };
-    } finally {
-        db.close();
-    }
-}
 
 test("an archived session leaves the app with Pocket's own files; its SQLite rows stay until owner schedules restart purge; a guest cannot", async () => {
     const id = await worktreeSession("Old work");
@@ -1030,45 +1004,6 @@ test("R3-S2: startup defers a scheduled purge while an app update is pending and
     assert.equal(rowAfterRestart.n, 0, "deferred session was purged on the next normal restart");
 });
 
-test("the route the session list deletes with runs the same removal, with the module off", async () => {
-    const id = await worktreeSession("Old list row");
-    const files = filesOf(id);
-
-    await say(app, id, "hello");
-    await archive(id);
-    // The sheet belongs to the module; the route and the removal are core's, so the session list keeps working.
-    await app.setExtensionEnabled(owner(app), "session-cleanup.ts", false);
-
-    try {
-        const done = await call(`/api/sessions/${id}/delete`, {});
-
-        assert.equal(done.status, 200, JSON.stringify(done.data));
-        assert.equal(
-            app.sessions().some((session) => session.id === Number(id)),
-            false,
-        );
-        assert.equal(existsSync(files.uploads), false);
-        assert.equal(existsSync(files.logs), false);
-        assert.equal(
-            storedRows(id).conversations,
-            1,
-            "its rows wait for the owner's scheduled purge, as upstream's removal leaves them",
-        );
-
-        const live = await newSession(app);
-        const refused = await call(`/api/sessions/${live}/delete`, {});
-
-        assert.equal(refused.status, 409);
-        assert.match(String(refused.data.error), /Archive it first/);
-
-        const guestDelete = await call(`/api/sessions/${live}/delete`, {}, guest);
-
-        assert.equal(guestDelete.status, 403, "the owner's alone");
-    } finally {
-        await app.setExtensionEnabled(owner(app), "session-cleanup.ts", true);
-    }
-});
-
 test("a session the removed one started stays, without a link to it", async () => {
     const id = await newSession(app);
     const child = await newSession(app);
@@ -1079,7 +1014,9 @@ test("a session the removed one started stays, without a link to it", async () =
     }, context);
     await archive(id);
 
-    assert.equal((await call(`/api/sessions/${id}/delete`, {})).status, 200);
+    const [outcome] = await app.sessionCleanup.remove(owner(app).id, [Number(id)]);
+
+    assert.equal(outcome?.done, true, JSON.stringify(outcome));
     assert.equal(
         (await app.harness.snapshot(SessionsDoc, context))!.items[String(child)]?.linkedFrom,
         undefined,

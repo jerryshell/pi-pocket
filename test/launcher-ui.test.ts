@@ -499,159 +499,87 @@ test("New session here starts in the open session's folder", real, async () => {
     );
 });
 
-// Last: it starts one more session.
-test("a new session can add related folders after it opens", real, async () => {
-    const working = join(work, "project-0");
-    const related = join(work, "project-related");
+// Last: it changes no session, only one folder's list.
+test("the related folders sheet lists a folder, adds one, and removes it", real, async () => {
+    const related = join(work, "related-ui");
 
-    mkdirSync(related);
-
+    mkdirSync(related, { recursive: true });
+    // Another test may have started a session since `home` expects exactly two: open this one directly.
+    await page.setViewport(VIEWPORTS.desktop);
     await page.navigate(`${base}/s/${sessions[0]}`);
     await see(
         `const { store } = await import('/store.js');
 
-        return JSON.stringify(store.state.view.agent?.cwd === ${JSON.stringify(working)} && !store.state.sheet);`,
-        "the session in project-0",
+        return JSON.stringify(document.querySelector('.composer textarea') !== null &&
+            store.state.conversationId === ${sessions[0]})`,
+        "the session",
     );
     await settle();
-
-    await page.press("Alt+n");
+    await open();
+    await search("related folders");
     await see(
-        `return JSON.stringify(document.querySelector('.fp-options') !== null)`,
-        "the New session picker",
+        `return JSON.stringify([...document.querySelectorAll('.launcher-item')].some((row) =>
+            /related folders/i.test(row.textContent)))`,
+        "the launcher's Related folders action",
     );
-    await page.evaluate(`
-        const label = [...document.querySelectorAll('.fp-options .check')].find((each) =>
-            each.textContent.includes('Related folders after opening'),
-        );
-
-        label.querySelector('input').click();
-        return 'null';
-    `);
-    await page.click({ selector: ".fp-buttons .primary" });
+    await page.press("Enter");
     await see(
-        `const { store } = await import('/store.js');
-
-        return JSON.stringify(store.state.sheet?.type === 'related' && store.state.conversationId !== ${Number(sessions[0])});`,
+        `return JSON.stringify(document.querySelector('.related-working') !== null)`,
         "the Related folders sheet",
     );
 
+    // Add a folder: the picker starts in the session's working folder, and takes a path typed in.
     await page.evaluate(`
         const button = [...document.querySelectorAll('.sheet-actions .button')].find((each) =>
-            each.textContent.trim() === 'Add folder',
-        );
+            each.textContent.trim() === 'Add folder');
 
         button.click();
         return 'null';
     `);
-    await see(
-        `return JSON.stringify([...document.querySelectorAll('.folder-sheet')].some((each) =>
-            each.textContent.includes('Add a related folder'),
-        ))`,
-        "the Add a related folder picker",
-    );
+    await see(`return JSON.stringify(document.querySelector('.rf-picker') !== null)`, "the picker");
+    await page.evaluate(`
+        const input = document.querySelector('.rf-input');
+
+        input.value = ${JSON.stringify(related)};
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return 'null';
+    `);
     await settle();
-
     await page.evaluate(`
-        const sheet = [...document.querySelectorAll('.folder-sheet')].find((each) =>
-            each.textContent.includes('Add a related folder'),
-        );
-
-        sheet.querySelector('.fp-crumb.here').click();
-        return 'null';
-    `);
-    await page.type({ selector: ".fp-path-input input" }, related);
-    await page.press("Enter");
-    await see(
-        `const { store } = await import('/store.js');
-        const { shortPath } = await import('/ui.js');
-
-        return JSON.stringify(document.querySelector('.fp-target .mono')?.textContent ===
-            shortPath(${JSON.stringify(related)}, store.state.server?.home));`,
-        "the related folder in the picker",
-    );
-    await page.click({ selector: ".fp-buttons .primary" });
-    await see(
-        `return JSON.stringify(document.querySelector('.related-row')?.textContent.includes('project-related') ?? false)`,
-        "the related folder in the sheet",
-    );
-    await see(
-        `return JSON.stringify(document.querySelector('.related-heading')?.textContent.trim() === 'Also works with' ?? false)`,
-        "the related folders heading",
-    );
-    await see(
-        `return JSON.stringify(document.querySelector('.related-working')?.textContent.includes('project-0') ?? false)`,
-        "the working folder in the sheet",
-    );
-
-    const id = await inPage<number>(
-        `return JSON.stringify((await import('/store.js')).store.state.conversationId)`,
-    );
-
-    assert.deepEqual(await app.contextFolders(id as ConversationId), [related]);
-    await see(
-        `return JSON.stringify(document.querySelector('.title-related')?.textContent.includes('1 related') ?? false)`,
-        "the related folders chip",
-    );
-    await see(
-        `return JSON.stringify(Boolean(document.querySelector('.title-related .icon')))`,
-        "the related folders folder mark",
-    );
-
-    await page.evaluate(`
-        const sheet = [...document.querySelectorAll('.sheet')].find((each) =>
-            each.textContent.includes('Related folders') && each.querySelector('.related-row'),
-        );
-
-        sheet.querySelector('.sheet-actions .primary').click();
+        document.querySelector('.rf-path').requestSubmit();
         return 'null';
     `);
     await see(
-        `const { store } = await import('/store.js');
-
-        return JSON.stringify(!store.state.sheet);`,
-        "the related folders sheet closed",
+        `return JSON.stringify(document.querySelector('.rf-picker .primary')?.disabled === false)`,
+        "the typed folder, ready to add",
     );
-
-    // The in-session menu names the folders, from what the top bar read.
-    await page.evaluate(
-        `(await import('/store.js')).openSheet({ type: 'menu', section: 'manage' }); return "ok";`,
-    );
-    await see(
-        `return JSON.stringify([...document.querySelectorAll('.list-item')].some((row) =>
-            row.textContent.includes('Related folders') && row.textContent.includes('project-related'),
-        ))`,
-        "the menu's related folders hint",
-    );
-    await page.evaluate(`(await import('/store.js')).closeSheet(); return "ok";`);
-    await see(
-        `const { store } = await import('/store.js');
-
-        return JSON.stringify(!store.state.sheet);`,
-        "the menu closed",
-    );
-
-    // The session menu opens the same sheet; removing the folder saves the change.
     await page.evaluate(`
-        (await import('/store.js')).openSheet({ type: 'related', id: ${id} });
+        document.querySelector('.rf-picker .primary').click();
         return 'null';
     `);
     await see(
-        `return JSON.stringify(document.querySelector('.related-row') !== null)`,
-        "the related folder again",
+        `return JSON.stringify(document.querySelector('.related-row')?.textContent.includes('related-ui') === true)`,
+        "the folder in the list",
     );
+    await see(
+        `const answer = await (await import('/store.js')).api('x/related-folders/folders/${sessions[0]}');
+
+        return JSON.stringify(answer.folders.length === 1 && answer.folders[0] === ${JSON.stringify(related)})`,
+        "the list on the server",
+    );
+
     await page.evaluate(`
         document.querySelector('.related-row .icon-button').click();
         return 'null';
     `);
     await see(
         `return JSON.stringify(document.querySelector('.related-row') === null)`,
-        "the related folder removed",
+        "the folder gone",
     );
-
-    assert.deepEqual(await app.contextFolders(id as ConversationId), []);
     await see(
-        `return JSON.stringify(document.querySelector('.title-related') === null)`,
-        "the related folders chip gone",
+        `const answer = await (await import('/store.js')).api('x/related-folders/folders/${sessions[0]}');
+
+        return JSON.stringify(answer.folders.length === 0)`,
+        "the empty list on the server",
     );
 });

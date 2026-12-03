@@ -1,18 +1,18 @@
-// The vendored Command Code provider's own units (`src/server/commandcode/`): the sign-in callback's origin and
+// The vendored Command Code provider's own units (`src/server/extensions/commandcode/vendor/`): the sign-in callback's origin and
 // state, how a pasted key is validated, where credentials are read, the catalog's model facts, and its prices.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { getConfiguredApiKey } from "../src/server/commandcode/api-key.ts";
-import { startAuthServer } from "../src/server/commandcode/auth-server.ts";
-import { COMMAND_CODE_CLI_VERSION } from "../src/server/commandcode/commandcode-catalog.ts";
+import { getConfiguredApiKey } from "../src/server/extensions/commandcode/vendor/api-key.ts";
+import { startAuthServer } from "../src/server/extensions/commandcode/vendor/auth-server.ts";
+import { COMMAND_CODE_CLI_VERSION } from "../src/server/extensions/commandcode/vendor/commandcode-catalog.ts";
 import {
     refreshToken,
     validateApiKey,
     validationApiBase,
-} from "../src/server/commandcode/oauth.ts";
+} from "../src/server/extensions/commandcode/vendor/oauth.ts";
 import {
     commandCodeModelsFromApiResponse,
     inputModalitiesForModel,
@@ -20,15 +20,18 @@ import {
     MODEL_MAX_OUTPUT_TOKENS,
     MODEL_REASONING,
     thinkingMetadataForModel,
-} from "../src/server/commandcode/models.ts";
-import { MODEL_COSTS, PRICING_LAST_VERIFIED } from "../src/server/commandcode/pricing.ts";
+} from "../src/server/extensions/commandcode/vendor/models.ts";
+import {
+    MODEL_COSTS,
+    PRICING_LAST_VERIFIED,
+} from "../src/server/extensions/commandcode/vendor/pricing.ts";
 import {
     loadZdrSettings,
     resolveZdr,
     saveZdrSetting,
     zdrEnabled,
     zdrHeaders,
-} from "../src/server/commandcode/zdr.ts";
+} from "../src/server/extensions/commandcode/vendor/zdr.ts";
 
 const folders: string[] = [];
 

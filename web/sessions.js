@@ -182,59 +182,6 @@ export async function setArchived(ids, archived, { undo = true } = {}) {
 }
 
 /**
- * Delete archived sessions for good, after one confirmation. The owner alone sees this; the server refuses anyone else.
- * There is no undo: the sessions' files, uploads, and records go now, and their rows at the next scheduled purge
- * (`session-cleanup.ts`, upstream's).
- */
-export async function deleteSessions(ids) {
-    const targets = ids.filter((id) =>
-        store.state.sessions.some((session) => session.id === id && session.archived === true),
-    );
-
-    if (targets.length === 0) {
-        return;
-    }
-
-    const titles = new Map(
-        store.state.sessions.map((session) => [session.id, session.title ?? "New session"]),
-    );
-    const title = titles.get(targets[0]) ?? "";
-    const what =
-        targets.length === 1
-            ? `“${title.length > 60 ? `${title.slice(0, 59)}…` : title}”`
-            : `${targets.length} archived sessions`;
-
-    if (
-        !confirm(
-            `Delete ${what} permanently?\n\n` +
-                `${targets.length === 1 ? "Its" : "Their"} files, uploads, and records go now, and its rows at the next scheduled purge (Session cleanup → Database). This cannot be undone.`,
-        )
-    ) {
-        return;
-    }
-
-    const results = await Promise.allSettled(targets.map((id) => actions.deleteSession(id)));
-    const done = targets.filter((_, index) => results[index].status === "fulfilled");
-    const failed = results.find((result) => result.status === "rejected");
-
-    if (failed) {
-        notify("error", failed.reason?.message ?? String(failed.reason));
-    }
-
-    if (done.length === 0) {
-        return;
-    }
-
-    const open = store.state.conversationId;
-
-    if (open !== null && done.includes(open)) {
-        navigate(null);
-    }
-
-    notify("info", `Deleted ${done.length === 1 ? what : `${done.length} sessions`}.`);
-}
-
-/**
  * Mark sessions as on their way into the archive (true) or out of it (false). The store drops a mark once the list
  * shows the session where it was going; should that never happen (someone moved it straight back, or the request
  * hangs), the mark goes after a while anyway.
@@ -2432,13 +2379,6 @@ function AllSessions({ compact = false, explorer = null }) {
         setArchived(chosen, !restoring);
     };
 
-    const deleteChosen = () => {
-        const ids = chosen;
-
-        clearSelection();
-        deleteSessions(ids);
-    };
-
     const allPinned = chosen.length > 0 && chosen.every((id) => pinned.includes(id));
 
     const pinChosen = () => {
@@ -3337,11 +3277,6 @@ function AllSessions({ compact = false, explorer = null }) {
                     html`<button class="button" onClick=${archiveChosen}>
                         ${restoring ? "Unarchive" : "Archive"}
                     </button>`
-                }
-                ${
-                    archived &&
-                    store.state.me?.role === "owner" &&
-                    html`<button class="button danger" onClick=${deleteChosen}>Delete</button>`
                 }
                 ${
                     canPinChosen &&

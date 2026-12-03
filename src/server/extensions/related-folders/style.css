@@ -1,0 +1,187 @@
+/* Related folders: the session's other local folders, which Pi reads and changes, and the picker that adds one. */
+.related-working {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    margin: 0 0 10px;
+    font-size: 12px;
+}
+
+.related-working > .icon {
+    flex: none;
+    color: var(--muted);
+}
+
+.related-working .related-label {
+    color: var(--faint);
+}
+
+.related-working .related-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.related-heading {
+    margin: 2px 0 8px;
+    color: var(--faint);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.related-note {
+    margin: 12px 0 0;
+}
+
+.related-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.related-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.55rem;
+    background: var(--card-2);
+    border: 1px solid var(--hair);
+    border-radius: var(--r-row);
+}
+
+.related-row > .icon {
+    flex: none;
+    color: var(--muted);
+}
+
+.related-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.related-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.related-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 11px / 1.3 var(--mono);
+    color: var(--muted);
+}
+
+.related-row .icon-button {
+    flex: none;
+}
+
+.rf-sheet p {
+    margin: 0 0 10px;
+}
+
+.rf-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.rf-path {
+    display: flex;
+    gap: 6px;
+}
+
+.rf-input {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--bg);
+    color: var(--text);
+}
+
+.rf-place {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.rf-up {
+    flex: none;
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+}
+
+.rf-up:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.rf-dirs {
+    display: flex;
+    flex-direction: column;
+    max-height: min(40vh, 300px);
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--r-row);
+}
+
+.rf-dir {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 10px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.rf-dir:last-child {
+    border-bottom: 0;
+}
+
+.rf-dir > .icon {
+    flex: none;
+    color: var(--muted);
+}
+
+@media (hover: hover) {
+    .rf-dir:hover {
+        background: var(--card-2);
+    }
+}
+
+.rf-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rf-shortcuts .rf-dir {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--card);
+}

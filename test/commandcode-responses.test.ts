@@ -6,7 +6,7 @@ import {
     modelWireTraits,
     repairResponsesPayload,
     RESPONSES_WIRE_REPAIRS,
-} from "../src/server/commandcode/responses-compat.ts";
+} from "../src/server/extensions/commandcode/vendor/responses-compat.ts";
 
 /** A payload shaped like the one Pi sends: a leading system item, then a user turn. */
 function payload(model = "zai-org/GLM-5.3", extra: Record<string, unknown> = {}) {

@@ -8,7 +8,6 @@ import { hostMenu } from "../embedder.js";
 import { useChanges } from "../diff.js";
 import { filesAvailable, setFilesOpen } from "../files-panel.js";
 import { peeksOn, togglePeeks } from "../peeks.js";
-import { relatedHint } from "../related-folders.js";
 import { modelRefreshAvailable, refreshModels } from "../model-refresh.js";
 import { openPip, pipAvailable, pipUnread } from "../pip.js";
 import { setArchived } from "../sessions.js";
@@ -518,15 +517,6 @@ function workspaceGroups() {
                       () => openSheet({ type: "cwd", mode: "change" }),
                       shortPath(view.agent?.cwd, server?.home),
                   ),
-            session &&
-                steer &&
-                driving &&
-                !scoped() &&
-                item(
-                    "Related folders",
-                    () => openSheet({ type: "related", id: conversation.id }),
-                    relatedHint(conversation.id),
-                ),
             conversation &&
                 trustAvailable() &&
                 item("Project trust", () => openSheet({ type: "trust" }), trustHint()),

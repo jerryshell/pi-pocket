@@ -11,8 +11,7 @@
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Command Code**             | A built-in provider: live catalog, API-key or browser sign-in, zero data retention, the Go plan's fallback, and a quota sheet.                |
 | **Loop**                     | `/loop-on [budget] [aim]` keeps Pi working, answer after answer, until someone stops it or its budget runs out.                               |
-| **Related folders**          | A session can name other local folders for Pi. Add them from its menu, or choose to add them right after creating it.                         |
-| **Delete from the list**     | Delete an archived session from its hold menu or the selection bar. Its files go now. Its rows wait for the next scheduled purge.             |
+| **Related folders**          | A session can name other local folders for Pi, from its hold menu, the launcher, or a top bar button.                                         |
 | **Changes and History**      | One review for a folder that holds several checkouts. History lists a repository's commits, each with its diff.                               |
 | **Fresh remote state**       | The branch sheet and Changes fetch before they show ahead and behind. The up and down arrows beside a branch list the commits the remote has. |
 | **Artifact versions**        | Delete one version and keep the others. The chat says who removed it.                                                                         |

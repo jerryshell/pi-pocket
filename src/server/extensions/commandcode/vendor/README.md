@@ -1,7 +1,7 @@
 # Command Code provider
 
 This page is the provider's own source of truth: what is copied, what is adapted, and what a sync of that
-code must keep. The fork's overview is [FORK.md](../../../FORK.md).
+code must keep. The fork's overview is [FORK.md](../../../../../FORK.md).
 
 Vendored from [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider),
 under the MIT license in `LICENSE`. The catalog, the sign-in, and the account's endpoints are

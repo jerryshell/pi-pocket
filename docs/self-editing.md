@@ -42,7 +42,7 @@ node --test test/<name>.test.ts  # the tests of what changed
 - **More than one feature, with no shared file: the tests of each, plus the UI tests of what changed.** `npm run test:core` runs every file but the app-level browser tests (`*-ui.test.ts` and `browser.test.ts`), so it is the broad check that does not need Chromium, and is for a change that reaches many features at once. Some other files keep one browser test inside, which skips itself when `findBrowser` finds none (`artifact-bundles.test.ts`, for one).
 - **A push or a release: the tests of what changed.** There is no CI behind a push in this repository, so run the same targeted set a shared entry point takes. `npm test` only for a release or when the owner asks: it is slow, and a targeted run of the changed surface covers a push.
 - **A patch release merge from upstream** (`git diff --name-only v0.28.1 v0.28.2 -- test/`): `npm run check`, `npm run lint`, and the tests the release touches are enough, since most of what it changes is version strings.
-- **A small upstream sync of the vendored `src/server/commandcode/` provider:** `test/commandcode*.test.ts`.
+- **A small upstream sync of the vendored `src/server/extensions/commandcode/vendor/` provider:** `test/commandcode*.test.ts`.
 
 If you do not run a check, say which.
 

@@ -56,6 +56,7 @@ const ORDER = [
     "plan.ts",
     "anthropic-subscription.ts",
     "commandcode.ts",
+    "related-folders.ts",
     "guard.ts",
     "codemode.ts",
     "memory.ts",

@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { sessionActions } from "../extension-ui.js";
-import { relatedHint } from "../related-folders.js";
 import { finishedUnseen } from "../seen.js";
 import {
-    deleteSessions,
     deselectInList,
     markRead,
     selectedInList,
@@ -19,7 +17,6 @@ import {
     isUnread,
     navigate,
     notify,
-    openSheet,
     scoped,
     sessionUnread,
     setUnread,
@@ -61,10 +58,6 @@ const newIn = (cwd) =>
         navigate(created.id);
     });
 
-/**
- * What a finger held on a row offers: open it, copy its link or folder, rename, fork, pin, mark read or unread, the
- * extensions' actions (`pocket.sessionAction`), delete an archived one for good, or select it to act on more at once.
- */
 function sessionItems(session) {
     const { id } = session;
     const steer = canSteer();
@@ -86,12 +79,6 @@ function sessionItems(session) {
                 label: "Rename",
                 opens: true,
                 run: () => store.set({ sheet: { type: "rename", id } }),
-            },
-            steer && {
-                label: "Related folders",
-                hint: relatedHint(id),
-                opens: true,
-                run: () => openSheet({ type: "related", id }),
             },
             starts && { label: "Fork", hint: "up to the last reply", run: () => fork(id) },
             starts && { label: "New session in this folder", run: () => newIn(session.cwd) },
@@ -149,15 +136,6 @@ function sessionItems(session) {
                 label: session.archived ? "Unarchive" : "Archive",
                 run: () => setArchived([id], !session.archived),
             },
-        ],
-        [
-            steer &&
-                session.archived &&
-                store.state.me?.role === "owner" && {
-                    label: "Delete permanently",
-                    hint: "cannot be undone",
-                    run: () => deleteSessions([id]),
-                },
         ],
     ]
         .map((group) => group.filter(Boolean))

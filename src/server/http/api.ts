@@ -699,33 +699,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
         }
 
         if (first === "sessions" && second === undefined && method === "POST") {
-            const body = await readJson<{
-                cwd?: string;
-                title?: string;
-                worktree?: unknown;
-                contextFolders?: unknown;
-            }>(request);
+            const body = await readJson<{ cwd?: string; title?: string; worktree?: unknown }>(
+                request,
+            );
 
             return json(response, 200, await app.commands.createSession(user, body));
-        }
-
-        // The archived session's whole removal (`session-cleanup.ts`), the same one the sheet runs: its worktree, its
-        // files, and the links and schedules that pointed at it. Its rows go at the next scheduled purge. The route is
-        // core's, so the buttons work with the Session cleanup module off.
-        if (
-            first === "sessions" &&
-            second !== undefined &&
-            third === "delete" &&
-            method === "POST"
-        ) {
-            const id = conversationId(second);
-            const [outcome] = await app.sessionCleanup.remove(user.id, [Number(id)]);
-
-            if (outcome?.done !== true) {
-                throw new HttpError(409, outcome?.why ?? "The session stays.");
-            }
-
-            return json(response, 200, { ok: true, bytes: outcome.bytes ?? 0 });
         }
 
         if (first === "sessions" && second !== undefined && method === "POST") {

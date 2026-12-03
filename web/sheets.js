@@ -22,7 +22,6 @@ import {
     GalleryUpdateSheet,
 } from "./sheets/gallery.js";
 import { CwdSheet } from "./sheets/folder.js";
-import { RelatedSheet } from "./sheets/related.js";
 import { MemorySheet } from "./sheets/memory.js";
 import { MenuSheet, PlacesSheet } from "./sheets/menu.js";
 import { MessageSheet } from "./sheets/message.js";
@@ -301,14 +300,7 @@ function sheetBody(sheet) {
             body = view.conversation ? html`<${BranchPicker} />` : null;
             break;
         case "cwd":
-            body = html`<${CwdSheet}
-                mode=${sheet.mode}
-                fromList=${sheet.fromList === true}
-                id=${sheet.id ?? null}
-            />`;
-            break;
-        case "related":
-            body = html`<${RelatedSheet} id=${sheet.id} />`;
+            body = html`<${CwdSheet} mode=${sheet.mode} fromList=${sheet.fromList === true} />`;
             break;
         case "artifacts":
             body = html`<${ArtifactsSheet} />`;

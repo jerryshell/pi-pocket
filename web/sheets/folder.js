@@ -3,7 +3,7 @@
 // click goes into it; on a touch screen, a tap goes into it. Open takes the selected folder, or the one you are in.
 // It opens in the folder of the session you are in, so New session here is a tap away without walking the tree;
 // favorites, each person's own and on all their devices, sit first among the places; Ctrl/⌘+1…9 starts in one.
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
     actions,
     api,
@@ -17,7 +17,7 @@ import {
     store,
 } from "../store.js";
 import { sessionStarted } from "../extension-ui.js";
-import { APPLE, html, Icon, Sheet, SheetBack, shortPath } from "../ui.js";
+import { APPLE, html, Icon, Sheet, shortPath } from "../ui.js";
 import { crumbsOf, joined, nameOf, notThere, typedPath } from "./paths.js";
 import { piSessionsAvailable } from "./pi-sessions.js";
 
@@ -90,32 +90,23 @@ function LineInput({ value, placeholder, label, onSubmit, onCancel, class: class
     </form>`;
 }
 
-export function CwdSheet({ mode, fromList = false, id = null }) {
+export function CwdSheet({ mode, fromList = false }) {
     const { view, server, folderFavorites: favorites } = store.state;
     const changing = mode === "change";
-    const relatedMode = mode === "related";
-    const relatedSession = relatedMode
-        ? store.state.sessions.find((each) => each.id === id)
-        : undefined;
-    const relatedWorking = relatedSession?.cwd ?? view.agent?.cwd ?? null;
-    // A related folder is added from the Related folders sheet: its back returns there, not to the session.
-    const back = useContext(SheetBack);
     const [alwaysDefault, setAlwaysDefault] = useState(
         () => localStorage.getItem(ALWAYS_DEFAULT_KEY) === "1",
     );
     // Where it opens: default workspace if pinned, else the folder of the session you are in (Issue #96).
-    const initial = relatedMode
-        ? (relatedWorking ?? server?.defaultCwd ?? "~")
-        : !changing && alwaysDefault && server?.defaultCwd
-          ? server.defaultCwd
-          : (view.agent?.cwd ?? server?.defaultCwd ?? "~");
+    const initial =
+        !changing && alwaysDefault && server?.defaultCwd
+            ? server.defaultCwd
+            : (view.agent?.cwd ?? server?.defaultCwd ?? "~");
     const [listing, setListing] = useState(null);
     const [failed, setFailed] = useState(null);
     // The folder a click selected (mouse only): Open takes it over the one you are in.
     const [selected, setSelected] = useState(null);
     const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN_KEY) === "1");
     const [worktree, setWorktree] = useState(false);
-    const [openRelated, setOpenRelated] = useState(false);
     // Typing a new folder's name, or a path to go to; and a path typed that is not there yet.
     const [naming, setNaming] = useState(false);
     const [editing, setEditing] = useState(null);
@@ -137,7 +128,6 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
     const dirs = listing?.dirs ?? [];
     const target = selected ?? folder;
     const here = changing && target !== null && target === view.agent?.cwd;
-    const sameAsWorking = relatedMode && target !== null && target === relatedWorking;
 
     /** Show a folder; `select`, a folder in it to select (the one stepped up from, with a mouse). */
     const load = (path, { showHidden = hidden, select = null } = {}) => {
@@ -232,22 +222,7 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
         setBusy(true);
 
         try {
-            if (relatedMode) {
-                const current = await actions.contextFolders(id);
-
-                if (!current.folders.includes(path)) {
-                    await actions.configureFor(id, {
-                        contextFolders: [...current.folders, path],
-                    });
-                    dispatchEvent(new Event("pocket:related"));
-                }
-
-                if (back) {
-                    back();
-                } else {
-                    closeSheet();
-                }
-            } else if (changing) {
+            if (changing) {
                 await actions.configure({ cwd: path });
                 closeSheet();
             } else {
@@ -258,10 +233,6 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
                 // New in the session list: extensions' filters that are on can make it meet them.
                 if (fromList) {
                     sessionStarted(created.id);
-                }
-
-                if (openRelated) {
-                    openSheet({ type: "related", id: created.id });
                 }
             }
         } catch (error) {
@@ -298,7 +269,7 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
     // Ctrl/⌘+1…9 starts a session in a favorite, while this is the New session picker on top. Caught before the
     // app's own keys; Alt+1…9 (sessions) has Alt, so it never gets here.
     useEffect(() => {
-        if (changing || relatedMode) {
+        if (changing) {
             return;
         }
 
@@ -430,7 +401,7 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
                       path: server.defaultCwd,
                       name: "Default workspace",
                       icon: "folder",
-                      pin: !changing && !relatedMode,
+                      pin: !changing,
                   },
               ]
             : []),
@@ -478,14 +449,8 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
     };
 
     return html`<${Sheet}
-        title=${
-            relatedMode
-                ? "Add a related folder"
-                : changing
-                  ? "Move this session: pick a folder"
-                  : "New session: pick a folder"
-        }
-        onClose=${relatedMode && back ? back : closeSheet}
+        title=${changing ? "Move this session: pick a folder" : "New session: pick a folder"}
+        onClose=${closeSheet}
         wide=${true}
         className="folder-sheet"
     >
@@ -608,7 +573,7 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
                         path,
                         favoriteLabels[index],
                         "star",
-                        !changing && !relatedMode && !touch && index < 9
+                        !changing && !touch && index < 9
                             ? `${APPLE ? "⌘" : "Ctrl+"}${index + 1}`
                             : null,
                     ),
@@ -617,7 +582,6 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
                 ${recent.map((path, index) => place(path, labels[index], "folder"))}
                 ${
                     !changing &&
-                    !relatedMode &&
                     piSessionsAvailable() &&
                     html`<button
                         type="button"
@@ -705,7 +669,6 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
             <div class="fp-options">
                 ${
                     !changing &&
-                    !relatedMode &&
                     html`<label
                         class="check"
                         title="The session gets a branch of its own, apart from this folder"
@@ -718,49 +681,20 @@ export function CwdSheet({ mode, fromList = false, id = null }) {
                         Own git worktree
                     </label>`
                 }
-                ${
-                    !changing &&
-                    !relatedMode &&
-                    html`<label
-                        class="check"
-                        title="Pick the other folders Pi can work with right after the session opens"
-                    >
-                        <input
-                            type="checkbox"
-                            checked=${openRelated}
-                            onChange=${(event) => setOpenRelated(event.currentTarget.checked)}
-                        />
-                        Related folders after opening
-                    </label>`
-                }
                 <label class="check">
                     <input type="checkbox" checked=${hidden} onChange=${toggleHidden} /> Show hidden
                 </label>
             </div>
             <div class="fp-buttons">
-                <button
-                    type="button"
-                    class="button"
-                    onClick=${relatedMode && back ? back : closeSheet}
-                >
-                    Cancel
-                </button>
+                <button type="button" class="button" onClick=${closeSheet}>Cancel</button>
                 <button
                     type="button"
                     class="button primary"
                     title=${touch ? undefined : "Ctrl+Enter"}
-                    disabled=${target === null || busy || here || sameAsWorking}
+                    disabled=${target === null || busy || here}
                     onClick=${() => use()}
                 >
-                    ${
-                        relatedMode
-                            ? "Add this folder"
-                            : here
-                              ? "Already here"
-                              : changing
-                                ? "Move here"
-                                : "Open"
-                    }
+                    ${here ? "Already here" : changing ? "Move here" : "Open"}
                 </button>
             </div>
         </div>

@@ -6,8 +6,9 @@ A fork of [TannerMidd/pi-pocket](https://github.com/TannerMidd/pi-pocket) that m
 This page is the reference for those additions: what each does, its code and tests, and what a merge must
 keep. [README.md](README.md) is the one-line list. [docs/features.md](docs/features.md) is the user tour.
 [docs/map.md](docs/map.md) describes files, [docs/architecture.md](docs/architecture.md) describes
-dependencies, and [src/server/commandcode/README.md](src/server/commandcode/README.md) describes the vendored
-provider.
+dependencies, and
+[src/server/extensions/commandcode/vendor/README.md](src/server/extensions/commandcode/vendor/README.md)
+describes the vendored provider.
 
 ## Additions
 
@@ -25,18 +26,19 @@ A built-in provider that needs no extra package and no hand-written `models.json
 - `/commandcode-quota` (the owner's) shows credits, plan, usage, and the 5-hour and weekly windows.
   **Command Code usage** in the Menu opens a sheet with the same numbers. Pi Pocket reads a key typed
   there for one answer and does not save it.
-- A 503 that says Command Code could not verify the credit balance waits without end. Stop or Interrupt ends
-  it. The wait survives a restart. A real credit or billing error fails at once.
+- A 503 that says Command Code could not verify the credit balance is waited out inside the provider: nothing
+  before content is shown, it asks again with a longer wait between tries (a minute at most), and Stop ends the
+  wait. A restart cuts that request short; the next one waits again. A real credit or billing error fails at
+  once.
 
 The fork vendors it from [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider)
 (MIT). The Go plan needs the `/alpha/generate` client that `patlux/pi-commandcode-provider` dropped in 0.8.0.
-[The provider page](src/server/commandcode/README.md) says what the fork copies, what it adapts, and what a
-sync keeps.
+[The provider page](src/server/extensions/commandcode/vendor/README.md) says what the fork copies, what it
+adapts, and what a sync keeps.
 
-Code: `src/server/commandcode/`, `src/server/extensions/commandcode.ts`,
-`src/server/extensions/commandcode/`; `commandcode` in `limit-gate.ts` (`RECORDS_FETCH`) and `reload.ts`
-(`ORDER`). Tests: `test/commandcode*.test.ts`, and the credit wait in `test/limits.test.ts` and
-`test/limit-gate.test.ts`.
+Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode/vendor/` (the vendor) and
+`src/server/extensions/commandcode/` (the sheet); `commandcode` in `limit-gate.ts` (`RECORDS_FETCH`) and
+`reload.ts` (`ORDER`). Tests: `test/commandcode*.test.ts`, the credit wait in `test/commandcode.test.ts`.
 
 ### Loop
 
@@ -59,44 +61,38 @@ Code: `src/server/commandcode/`, `src/server/extensions/commandcode.ts`,
 Code: `src/server/extensions/loop.ts` and `src/server/extensions/loop/`, with `loop.ts` in `reload.ts`
 (`ORDER`). Tests: `test/loop.test.ts` and `test/loop-ui.test.ts`.
 
-### Delete from the session list
+### Session removal's links
 
-Upstream removes sessions through Session cleanup. The fork adds the same removal behind
-`POST /api/sessions/:id/delete`, with two entry points. **Delete permanently** is in an archived session's
-hold menu, which a long press or a right-click opens. **Delete** is in the selection bar.
+Sessions leave through Session cleanup, as upstream has it. The fork fixes two edges of a removal:
 
-It runs upstream's removal, so it works with the Session cleanup module off. It leaves the session's rows in
-`pocket.sqlite` until the owner schedules **Purge on next restart** in Session cleanup's Database section, as
-upstream does. The fork also clears the `linkedFrom` of a session that a removed one started.
+- A session that the removed one started stays, without a `linkedFrom` that points at a session that is gone.
+- A fork refuses a source that a removal has already committed (`DeletedDoc`), so it cannot stage a session
+  whose files are on their way out.
 
-Code: `session-cleanup.ts` (`#removeOne`), `http/api.ts`, `web/sessions.js`, `web/sheets/session.js`. Tests:
-`test/session-cleanup.test.ts`. `pocket.purge` and `keepHistory` stay defined in `docs.ts`; nothing writes
-them.
+Code: `session-cleanup.ts` (`#removeOne`), `commands.ts` (`#fork`). Tests: `test/session-cleanup.test.ts`.
+`pocket.purge` and `keepHistory` stay defined in `docs.ts`; nothing writes them.
 
 ### Related folders
 
 A session can work with other local folders besides its working folder.
 
-- A session's menu and the launcher open **Related folders**. New session has **Related folders after opening**,
-  which opens the same sheet right after it creates the session. Up to 12 per session, stored in `pocket.context-folders`.
+- A session's hold menu, the launcher, and a top bar button open **Related folders**. Up to 12 per session,
+  stored in `pocket.context-folders`. The top bar button shows their count while the open session has some.
 - Pi's prompt lists the paths and one rule: read each project's `AGENTS.md` or README before changing it, use absolute
   paths, and treat its branch, tests, and dependencies as independent. The working folder's project settings, skills,
   and worktree apply to it only.
 - The section holds paths and fixed text only, in a stable order. It does not include file contents, branches, or
   status, so it stays a cacheable prefix. Editing the list changes the prompt once.
-- The top bar shows how many related folders the session has, with a folder mark and their paths on hover; the
-  session menu's hint names up to two; the sheet shows the working folder, then **Also works with** and each one.
+- The launcher names up to two; the sheet shows the working folder, then **Also works with** and each one.
 - A fork and a subagent get the same list.
 - Files and Changes show the working folder. Related folders are for Pi, which reads and writes them with its own
   tools. A worktree applies to the working folder only; related folders stay shared.
 
-Code: `docs.ts` (`ContextFoldersDoc`), `commands.ts` (`createSession`, `configure`, `#fork`, `#contextFolders`),
-`extensions/prompt.ts` (the `related_folders` section), `extensions/subagents.ts` (the copy),
-`http/conversation-routes.ts` (the list route), `web/sheets/related.js` (the sheet),
-`web/related-folders.js` (the menu's hint cache), `web/sheets/folder.js` (the folder picker's related mode),
-`web/sheets/menu.js` and `web/sheets/session.js` (the menu items), `web/app.js` (the top bar), and
-`web/store.js`. Tests: `test/context-folders.test.ts`, `test/related-folders.test.ts`, and
-`test/launcher-ui.test.ts`.
+Code: `extensions/related-folders.ts` (the list's route, the picker's folders, and the module) with
+`extensions/related-folders/` (its sheet, picker, actions, and styles); core keeps the document
+(`docs.ts`: `ContextFoldersDoc`), the prompt section (`extensions/prompt.ts`), and the copy into a fork and a
+subagent (`commands.ts`: `#fork`, `extensions/subagents.ts`). Tests: `test/context-folders.test.ts` and
+`test/related-folders.test.ts`.
 
 ### Changes across a folder of repositories, and History
 
@@ -188,18 +184,18 @@ upstream behavior around it. For `package.json`, resolve dependencies and run `n
 `package-lock.json`.
 Merge docs by hand, keeping both sides' facts. [docs/map.md](docs/map.md) owns file descriptions.
 
-| Area                     | Shared files                                                                                                                                                                                                                                           |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Command Code             | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`, the unlimited wait), `limits.ts` (the credit check)                                                                                                                                           |
-| Loop                     | `reload.ts` (`ORDER`)                                                                                                                                                                                                                                  |
-| Delete from the list     | `session-cleanup.ts` (`linkedFrom`), `http/api.ts`, `web/sessions.js`, `web/sheets/session.js`, `docs.ts` (`PurgeDoc`, `keepHistory`)                                                                                                                  |
-| Related folders          | `docs.ts` (`ContextFoldersDoc`), `commands.ts`, `extensions/prompt.ts`, `extensions/subagents.ts`, `http/conversation-routes.ts`, `web/app.js`, `web/store.js`, `web/sheets/folder.js`, `web/sheets/menu.js`, `web/sheets/session.js`, `web/style.css` |
-| Changes, History, remote | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js`                                                                     |
-| Artifacts                | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                                                                  |
-| Cache miss notices       | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`                                                                               |
-| Browser                  | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                                                                               |
-| Formatting and build     | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                                                                               |
-| Workflow and docs        | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                                                              |
+| Area                     | Shared files                                                                                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command Code             | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`)                                                                                                                           |
+| Loop                     | `reload.ts` (`ORDER`)                                                                                                                                                              |
+| Session removal's links  | `session-cleanup.ts` (`linkedFrom`), `commands.ts` (`#fork`'s `DeletedDoc` check)                                                                                                  |
+| Related folders          | `docs.ts` (`ContextFoldersDoc`), `commands.ts` (`#fork`), `extensions/prompt.ts`, `extensions/subagents.ts`                                                                        |
+| Changes, History, remote | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js` |
+| Artifacts                | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                              |
+| Cache miss notices       | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`           |
+| Browser                  | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                           |
+| Formatting and build     | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                           |
+| Workflow and docs        | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                          |
 
 A merge deletes `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and `eslint.config.js` if upstream
 brings them back.

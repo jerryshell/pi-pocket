@@ -102,6 +102,8 @@ function providerStream(text: string): string {
 
 /** Whether the Responses endpoint answers with a stream instead of refusing the body. */
 let responsesStream = false;
+/** How many requests the Provider API answers with "could not check the credit balance just now" before the stream. */
+let creditChecks = 0;
 /** The plaintext reasoning a Responses stream carries on its completed reasoning item. */
 const GLM_TEXT = "Three r's in strawberry.";
 
@@ -232,6 +234,21 @@ before(async () => {
         }
 
         if (path === "/provider/v1/chat/completions") {
+            if (creditChecks > 0) {
+                creditChecks -= 1;
+                response.writeHead(503, { "content-type": "application/json" });
+                response.end(
+                    JSON.stringify({
+                        message:
+                            "Couldn't verify your credit balance just now — please try again in a moment.",
+                        type: "overloaded_error",
+                        code: "INTERNAL_SERVER_ERROR",
+                    }),
+                );
+
+                return;
+            }
+
             response.writeHead(200, { "content-type": "text/event-stream" });
             response.end(providerStream("from provider"));
 
@@ -384,6 +401,20 @@ async function streamText(
 
     return text;
 }
+
+test("a 503 that could not check the credit balance waits, then asks the same request again", async () => {
+    const model = app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash");
+
+    assert.ok(model);
+
+    // The gate would have given up on a backoff after its tries; the module holds the failure and retries it itself.
+    creditChecks = 1;
+
+    const text = await streamText(model);
+
+    assert.equal(text, "from provider");
+    assert.equal(creditChecks, 0);
+});
 
 test("a Responses call to GLM-5.3 carries message types and no inert reasoning", async () => {
     const model = app.models.getModel("commandcode", "zai-org/GLM-5.3");

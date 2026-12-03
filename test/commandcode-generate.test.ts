@@ -1,18 +1,18 @@
-// The Go path of the vendored Command Code provider (`src/server/commandcode/generate/`): the client for
+// The Go path of the vendored Command Code provider (`src/server/extensions/commandcode/vendor/generate/`): the client for
 // `/alpha/generate`, which serves an account the Provider API refuses, and the router that falls back to it on
 // `403 upgrade_required` and nowhere else.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calculateCommandCodeCost } from "../src/server/commandcode/generate/cost.ts";
-import { createStreamCommandCode } from "../src/server/commandcode/generate/core.ts";
-import { createCommandCodeTransportRouter } from "../src/server/commandcode/generate/router.ts";
+import { calculateCommandCodeCost } from "../src/server/extensions/commandcode/vendor/generate/cost.ts";
+import { createStreamCommandCode } from "../src/server/extensions/commandcode/vendor/generate/core.ts";
+import { createCommandCodeTransportRouter } from "../src/server/extensions/commandcode/vendor/generate/router.ts";
 import type {
     AssistantMessageEvent,
     AssistantMessageEventStreamLike,
     ContextLike,
     ModelLike,
     StreamOptions,
-} from "../src/server/commandcode/generate/types.ts";
+} from "../src/server/extensions/commandcode/vendor/generate/types.ts";
 
 /** What the client sees of a model: its id, and the display price it prices a request with. */
 const MODEL: ModelLike = {
