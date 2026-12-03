@@ -2853,6 +2853,128 @@ test("a commit's files fold on their own, and all at once", real, async () => {
     assert.equal(result.again.all, "Fold all");
 });
 
+test("Changes folds every file at once, and opens them again", real, async () => {
+    await fresh();
+
+    const result = await inPage<{
+        before: { files: number; folded: boolean[]; all: string; tables: number };
+        one: { folded: boolean[] };
+        all: { folded: boolean[]; all: string; tables: number };
+        again: { folded: boolean[]; all: string };
+        viewed: { folded: boolean[]; all: string };
+        viewedAll: { folded: boolean[]; all: string };
+        restored: { folded: boolean[]; all: string };
+    }>(`
+        const { store } = await import("/store.js");
+        const { DiffReview } = await import("/diff.js");
+        const { h, render } = await import("preact");
+        const box = document.createElement("div");
+        const fetched = window.fetch;
+        const patch = [
+            "diff --git a/fold-a.txt b/fold-a.txt",
+            "--- a/fold-a.txt",
+            "+++ b/fold-a.txt",
+            "@@ -1 +1 @@",
+            "-old",
+            "+new",
+        ].join("\\n");
+
+        window.fetch = async (url, ...args) => {
+            const address = String(url);
+
+            if (address.split("?")[0].endsWith("/changes")) {
+                return new Response(JSON.stringify({ repo: { root: "/tmp", head: "fold-head", branch: "main" },
+                    more: 0, piOnly: [], files: [
+                        { path: "fold-a.txt", kind: "modified", version: "5:1", added: 1, removed: 1 },
+                        { path: "fold-b.txt", kind: "modified", version: "5:1", added: 1, removed: 1 },
+                    ] }));
+            }
+
+            if (address.includes("/changes/diff?")) {
+                return new Response(patch + "\\n");
+            }
+
+            return fetched(url, ...args);
+        };
+        document.body.append(box);
+        store.set({ conversationId: ${Number(first)} });
+        const draw = () => render(h(DiffReview, { active: false }), box);
+        const stop = store.subscribe(draw);
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const cards = () => [...box.querySelectorAll(".dr-files .dv")];
+        const folded = () => cards().map((card) => card.classList.contains("folded"));
+        const all = () => box.querySelector(".dr-fold-all")?.textContent.trim();
+        const tables = () => box.querySelectorAll(".dr-files .dv-table").length;
+        const loaded = async () => {
+            for (let n = 0; n < 60 && tables() < 2; n++) {
+                await wait(50);
+            }
+        };
+
+        draw();
+        await loaded();
+
+        const before = { files: cards().length, folded: folded(), all: all(), tables: tables() };
+
+        cards()[0].querySelector(".dv-fold").click();
+        await wait(100);
+        const one = { folded: folded() };
+
+        box.querySelector(".dr-fold-all").click();
+        await wait(100);
+        const every = { folded: folded(), all: all(), tables: tables() };
+
+        box.querySelector(".dr-fold-all").click();
+        await wait(100);
+        const again = { folded: folded(), all: all() };
+
+        cards()[0].querySelector(".dv-viewed input").click();
+        await wait(100);
+        const viewed = { folded: folded(), all: all() };
+
+        box.querySelector(".dr-fold-all").click();
+        await wait(100);
+        const viewedAll = { folded: folded(), all: all() };
+
+        box.querySelector(".dr-fold-all").click();
+        await wait(100);
+        const restored = { folded: folded(), all: all() };
+
+        window.fetch = fetched;
+        stop();
+        box.remove();
+
+        return JSON.stringify({ before, one, all: every, again, viewed, viewedAll, restored });
+    `);
+
+    assert.equal(result.before.files, 2, "the review's two files show");
+    assert.deepEqual(result.before.folded, [false, false], "both open as Changes opens");
+    assert.equal(result.before.all, "Fold all");
+    assert.equal(result.before.tables, 2);
+
+    assert.deepEqual(result.one.folded, [true, false], "one file folded, the other left open");
+
+    assert.deepEqual(result.all.folded, [true, true], "Fold all folds every file");
+    assert.equal(result.all.all, "Expand all", "and offers to open them again");
+    assert.equal(result.all.tables, 0);
+
+    assert.deepEqual(result.again.folded, [false, false], "Expand all opens every file");
+    assert.equal(result.again.all, "Fold all");
+
+    assert.deepEqual(result.viewed.folded, [true, false], "a viewed file folds on its own");
+    assert.equal(result.viewed.all, "Fold all", "and Fold all keeps it viewed");
+
+    assert.deepEqual(result.viewedAll.folded, [true, true], "Fold all folds the other file");
+    assert.equal(result.viewedAll.all, "Expand all");
+
+    assert.deepEqual(
+        result.restored.folded,
+        [true, false],
+        "Expand all leaves the viewed file folded",
+    );
+    assert.equal(result.restored.all, "Fold all");
+});
+
 test("History says which commits the remote has and this branch does not", real, async () => {
     await fresh();
 

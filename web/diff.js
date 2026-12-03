@@ -1678,6 +1678,24 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
     const removed = files.reduce((sum, file) => sum + (file.removed ?? 0), 0);
     const tree = useMemo(() => treeOf(files), [changes, filter, onlyPi]);
 
+    // A viewed file folds on its own, so Fold all skips it: it folds or expands every file that is not marked viewed.
+    const foldable = files.filter((file) => !isViewed(file));
+    const allFolded = foldable.length > 0 && foldable.every((file) => folded[file.path]);
+    const toggleAll = () =>
+        setFolded((each) => {
+            const next = { ...each };
+
+            for (const file of foldable) {
+                if (allFolded) {
+                    delete next[file.path];
+                } else {
+                    next[file.path] = true;
+                }
+            }
+
+            return next;
+        });
+
     const scrollTo = (path) => {
         const element = ref.current?.querySelector(`.dr-file[data-path="${CSS.escape(path)}"]`);
 
@@ -1886,6 +1904,22 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                     autocomplete="off"
                     spellcheck="false"
                 />
+                ${
+                    files.length > 1 &&
+                    foldable.length > 0 &&
+                    html`<button
+                        type="button"
+                        class="chip dr-fold-all"
+                        title=${
+                            allFolded
+                                ? "Expand every file not marked viewed"
+                                : "Fold every file not marked viewed"
+                        }
+                        onClick=${toggleAll}
+                    >
+                        ${allFolded ? "Expand all" : "Fold all"}
+                    </button>`
+                }
                 ${
                     all.some((file) => file.byPi) &&
                     html`<button

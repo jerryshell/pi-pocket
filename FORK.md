@@ -109,7 +109,7 @@ A session's folder can hold several checkouts; Changes reviews one at a time.
   that switches it, opening that repository's branch picker. A switch changes only that repository, and
   Changes reads its branch and files again after it.
 - The rest is the single-repository review: tree, filter, **π only**, viewed marks, split or unified diffs,
-  and the undo button to put a file back.
+  **Fold all** to fold or expand every file not marked viewed, and the undo button to put a file back.
 - The lookup is one folder deep, skips hidden folders and `node_modules`, covers at most 20 repositories, and
   is kept for 3 seconds.
 - History lists the checked-out branch's commits, newest first, with short hash, subject, author, and time
