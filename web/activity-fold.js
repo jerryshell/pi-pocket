@@ -8,10 +8,9 @@
  *
  * `chosen` is a click on its line, or a jump to one of its answers (`pocket:reveal`): true opened it, false closed it,
  * undefined leaves it to the rules below. `lone` is the group's only step when that step is a thought, else null.
- * `liveThought` says the reading area above the live line already shows its words. `fold` is Appearance's Keep activity
- * folded.
+ * `fold` is Appearance's Keep activity folded.
  */
-export function activityOpen({ chosen, lone, live, liveThought, newest, reading, fold }) {
+export function activityOpen({ chosen, lone, live, newest, reading, fold }) {
     // A thought whose words have not come yet (a session opening) stays folded until they have.
     if (lone?.partial === true) {
         return false;
@@ -22,9 +21,7 @@ export function activityOpen({ chosen, lone, live, liveThought, newest, reading,
     }
 
     if (lone) {
-        const reads = reading === true && liveThought !== true;
-
-        return reads && lone.streaming !== true && Boolean(lone.text?.trim());
+        return reading === true && lone.streaming !== true && Boolean(lone.text?.trim());
     }
 
     return fold === true ? false : live === true || newest === true;

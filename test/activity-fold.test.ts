@@ -10,7 +10,6 @@ type Options = {
     live?: boolean;
     newest?: boolean;
     reading?: boolean;
-    liveThought?: boolean;
     fold?: boolean;
 };
 
@@ -43,15 +42,6 @@ test("a lone thought keeps its Show thinking rule, with folding on or off", () =
         assert.equal(
             activityOpen({ lone: { ...thought, partial: true }, reading: true, fold }),
             false,
-        );
-        // A live group whose words the reading area above the live line already shows stays folded.
-        assert.equal(
-            activityOpen({ lone: thought, live: true, liveThought: true, reading: true, fold }),
-            false,
-        );
-        assert.equal(
-            activityOpen({ lone: thought, live: true, liveThought: false, reading: true, fold }),
-            true,
         );
     }
 });

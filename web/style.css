@@ -3324,43 +3324,18 @@ kbd {
     max-height: 240px;
 }
 
-/*
- * A thought's words: Pi's quiet asides, read as prose under a left rule of their own (as `.reply-quote` draws one), not
- * in a box inside the group's card, which made thinking look like code. A long thought scrolls with its edge faded
- * where more is (`useScrollMore`). On a touch screen the conversation scrolls instead: a box dragged inside a page is
- * the one gesture that never feels right under a thumb.
- */
 .thought-body {
     max-height: 50vh;
     overflow: auto;
-    overscroll-behavior: contain;
-    padding: 3px 0 4px 14px;
-    /* The rule is an inset shadow, not a border: it takes no room of its own and stays at the edge as the words
-       scroll. */
-    box-shadow: inset 2px 0 0 var(--line-strong);
+    padding: 10px 12px;
+    border: 1px solid var(--hair);
+    border-radius: var(--r-control);
+    background: var(--code-bg);
     font-size: 13px;
-    line-height: 1.6;
+    line-height: 1.55;
     color: var(--muted);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    text-wrap: pretty;
-}
-
-/* In a timeline, the step's own rule already runs along the words: a quote's rule beside it would draw two. */
-.timeline .thought-body {
-    padding-left: 0;
-    box-shadow: none;
-}
-
-:is(.thought-body, .live-thought-text):focus-visible {
-    outline-offset: -2px;
-}
-
-@media (pointer: coarse) {
-    .thought-body {
-        max-height: none;
-        overflow: visible;
-    }
 }
 
 .tool-note {
@@ -3908,38 +3883,19 @@ pre.diff .del {
     }
 }
 
-/* A quiet reading area, not another timeline card: the thought's words under a rule of their own, as a step's thought
- * draws them. A long thought scrolls with its edge faded where more is (`useScrollMore`); on a touch screen it flows
- * with the conversation, as a step's does. */
+/* A quiet reading area, not another timeline card. The existing Thought steps and their boxes are unchanged. */
 .live-thought {
     min-width: 0;
-    padding: 6px 2px 10px 14px;
-    box-shadow: inset 2px 0 0 var(--line-strong);
+    padding: 10px 14px 12px;
+    border-radius: var(--r-card);
+    background: var(--card);
     animation: fade var(--t-fade) var(--ease-almost);
 }
 
 .live-thought-label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
     color: var(--faint);
-    font-size: 12px;
-    font-weight: 500;
-}
-
-.live-thought-label.writing {
-    color: var(--muted);
-}
-
-.live-thought-spark {
-    flex: none;
-    color: var(--spark);
-    opacity: 0.7;
-}
-
-.live-thought-label.writing .live-thought-spark {
-    opacity: 1;
+    font-size: 11.5px;
 }
 
 .live-thought-text {
@@ -3948,44 +3904,24 @@ pre.diff .del {
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
-    text-wrap: pretty;
     font-size: 13px;
     line-height: 1.65;
     color: var(--muted);
-}
-
-@media (pointer: coarse) {
-    .live-thought-text {
-        max-height: none;
-        overflow: visible;
-    }
 }
 
 .live-thought-text.is-empty {
     color: var(--faint);
 }
 
-.live-thought-words.streaming::after {
+.live-thought-text.streaming::after {
     content: "";
     display: inline-block;
     width: 2px;
     height: 1em;
     margin-left: 3px;
     vertical-align: -2px;
-    border-radius: 1px;
-    background: var(--spark);
+    background: var(--accent);
     animation: blink 1s steps(2) infinite;
-}
-
-:root[data-motion="fluid"] .live-thought-words.streaming::after {
-    animation: fluid-caret 1.1s var(--ease-in-out) infinite alternate;
-}
-
-/* A reader who asked their system for no motion keeps the caret, still: the live line already says Pi is thinking. */
-@media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion="full"], [data-motion="fluid"]) .live-thought-words.streaming::after {
-        animation: none;
-    }
 }
 
 .error-box {
@@ -6002,8 +5938,7 @@ pre.diff .del {
         0 100%;
 }
 
-:is(.rail, .rail-items)[data-more="down"],
-:is(.thought-body, .live-thought-text)[data-more="down"] {
+:is(.rail, .rail-items)[data-more="down"] {
     --more-mask: linear-gradient(
         #000 calc(100% - var(--more-fade)),
         rgb(0 0 0 / 0.25) calc(100% - 20px),
@@ -6011,20 +5946,11 @@ pre.diff .del {
     );
 }
 
-:is(.rail, .rail-items)[data-more="up"],
-:is(.thought-body, .live-thought-text)[data-more="up"] {
+:is(.rail, .rail-items)[data-more="up"] {
     --more-mask: linear-gradient(transparent, rgb(0 0 0 / 0.25) 20px, #000 var(--more-fade));
 }
 
-/* A thought's own scroller fades the same way, and keeps no line at its edge: only its words melt. */
-:is(.thought-body, .live-thought-text)[data-more] {
-    --more-fade: min(48px, 30%);
-    mask-image: var(--more-mask);
-    mask-repeat: no-repeat;
-}
-
-:is(.rail, .rail-items)[data-more="both"],
-:is(.thought-body, .live-thought-text)[data-more="both"] {
+:is(.rail, .rail-items)[data-more="both"] {
     --more-mask: linear-gradient(
         transparent,
         rgb(0 0 0 / 0.25) 20px,

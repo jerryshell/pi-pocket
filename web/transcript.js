@@ -1,7 +1,7 @@
 // The conversation, as a column of turns: a person's message, then what Pi did (its thinking and tool calls folded
 // into one line that opens into a timeline), then Pi's reply, any approval, and the live line while Pi works.
 import { Component } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { activityOpen } from "./activity-fold.js";
 import { AgentCard } from "./agent-card.js";
 import { parseAgentMessage } from "./agent-messages.js";
@@ -77,7 +77,6 @@ import {
     Spinner,
     splitAttachments,
     Thumb,
-    useScrollMore,
     writtenText,
 } from "./ui.js";
 import { FoldedLessons, LessonCall, memoryAvailable } from "./sheets/memory.js";
@@ -971,17 +970,13 @@ function callStatus({ result, slot, approval, decision, streaming, canRun, busy 
 const unrolling = (unrolled) => (performance.now() - unrolled.current < 600 ? "unrolling" : "");
 
 /** A thought, on the timeline: open it to read it. */
-function ThoughtStep({ block, streaming, reading, liveThought }) {
+function ThoughtStep({ block, streaming, reading }) {
     // With Show thinking on, a thought once written shows its words (the live line shows the one being written).
-    // In a live group the live reading area has them already: they stay folded until the run ends, or until asked for.
     const [chosen, setChosen] = useState(null);
     const unrolled = useRef(-Infinity);
-    // Its words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
-    const more = useScrollMore();
     // One whose words have not come yet (`partial`, as a session opens) opens once they have, if it was asked to.
     const open =
-        !block.partial &&
-        (chosen ?? (reading && !streaming && liveThought !== true && Boolean(block.text?.trim())));
+        !block.partial && (chosen ?? (reading && !streaming && Boolean(block.text?.trim())));
 
     return html`<div
         class=${`step ${open ? "open" : ""}`}
@@ -1009,7 +1004,7 @@ function ThoughtStep({ block, streaming, reading, liveThought }) {
         ${
             open &&
             html`<div class=${`step-body ${unrolling(unrolled)}`} data-part="step-detail">
-                <div class="thought-body" ref=${more} tabindex="0">${block.text}</div>
+                <div class="thought-body">${block.text}</div>
             </div>`
         }
     </div>`;
@@ -1535,7 +1530,6 @@ function GroupTime({ id, start, end, live }) {
 function ActivityGroup({
     item,
     live,
-    liveThought,
     newest,
     after,
     busy,
@@ -1549,8 +1543,6 @@ function ActivityGroup({
     const [fresh] = useState(() => settledFor !== null && settledFor === conversationId);
     // When a click opened it: it unrolls, and with Fluid motion its first steps drop in one after another (style.css).
     const unrolled = useRef(-Infinity);
-    // A lone thought's words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
-    const thoughtMore = useScrollMore();
 
     if (
         revealing.entryId !== null &&
@@ -1575,7 +1567,6 @@ function ActivityGroup({
             text: lone.block.text,
         },
         live,
-        liveThought: live && liveThought,
         newest,
         reading,
         // Appearance's Keep activity folded.
@@ -1718,7 +1709,7 @@ function ActivityGroup({
             open &&
             lone &&
             html`<div class=${`activity-thought ${unrolling(unrolled)}`}>
-                <div class="thought-body" ref=${thoughtMore} tabindex="0">${lone.block.text}</div>
+                <div class="thought-body">${lone.block.text}</div>
             </div>`
         }
         ${
@@ -1749,16 +1740,8 @@ function ActivityGroup({
 
                         return (
                             index >= hidden &&
-                            html`<${Memo}
-                                key=${key}
-                                deps=${[block, streaming, reading, live && liveThought]}
-                            >
-                                <${ThoughtStep}
-                                    block=${block}
-                                    streaming=${streaming}
-                                    reading=${reading}
-                                    liveThought=${live && liveThought}
-                                />
+                            html`<${Memo} key=${key} deps=${[block, streaming, reading]}>
+                                <${ThoughtStep} block=${block} streaming=${streaming} reading=${reading} />
                             <//>`
                         );
                     }
@@ -3084,16 +3067,7 @@ function partialEntry(blocks) {
  * The transcript's items, each rendered again only when what it shows changed. A group is live while one of its calls
  * works or waits, or while it is the last thing in a run; groups after the last person's message are the newest turn.
  */
-function Items({
-    items,
-    results,
-    slots,
-    approvals,
-    busy,
-    liveThought = false,
-    past = false,
-    conversationId,
-}) {
+function Items({ items, results, slots, approvals, busy, past = false, conversationId }) {
     let lastMessage = -1;
     const actions = slotKey("reply");
 
@@ -3169,7 +3143,6 @@ function Items({
             item.before.at(-1)?.block,
             item.anchors.join(),
             live,
-            liveThought,
             newest,
             busy,
             conversationId,
@@ -3200,7 +3173,6 @@ function Items({
             <${ActivityGroup}
                 item=${item}
                 live=${live}
-                liveThought=${liveThought}
                 newest=${newest}
                 after=${after}
                 busy=${busy}
@@ -3378,26 +3350,10 @@ function newestThought(generation, entries) {
  */
 function LiveThought({ generation, entries, id }) {
     const box = useRef(null);
-    const words = useRef(null);
-    // The farthest the reading area could scroll, as it was before its words last grew: whether a reader was at the
-    // bottom is read from that, not from a scroll event that may arrive after more words have.
-    const bottom = useRef(0);
-    // The bottom this component last sent the words to: its scroll event arrives later, so it is not a reader's.
-    const expected = useRef(null);
-    // Its words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
-    const more = useScrollMore();
     const follow = useRef(true);
     const previous = useRef(null);
     const thought = newestThought(generation, entries);
     const text = thought?.block.text ?? "";
-    // The hook watches the same element the follow does: both need the one reading area.
-    const read = useCallback(
-        (element) => {
-            box.current = element;
-            more(element);
-        },
-        [more],
-    );
     // A coalesced update can skip whole responses. Only the same response/block keeps the reader's scroll.
     const handedOff =
         previous.current?.writing === true &&
@@ -3410,75 +3366,21 @@ function LiveThought({ generation, entries, id }) {
 
     previous.current = thought;
 
-    // A thought grows by a line, not every word: the reading area follows the resize, after the browser has laid the
-    // words out, so a streamed thought does not force a layout at each token.
-    useEffect(() => {
-        const reading = box.current;
-        const content = words.current;
-
-        if (!reading || !content) {
-            return;
-        }
-
-        const observer = new ResizeObserver(() => {
-            const max = reading.scrollHeight - reading.clientHeight;
-            const atBottom = reading.scrollTop >= bottom.current - 8;
-
-            bottom.current = max;
-
-            if (atBottom) {
-                follow.current = true;
-
-                if (reading.scrollTop !== max) {
-                    expected.current = max;
-                    reading.scrollTop = max;
-                }
-            }
-        });
-
-        observer.observe(content);
-
-        return () => observer.disconnect();
-    }, []);
-
-    // A new thought goes back to the bottom once, as one opens.
     useLayoutEffect(() => {
-        const element = box.current;
-        const max = element.scrollHeight - element.clientHeight;
-
-        bottom.current = max;
-
-        if (follow.current && element.scrollTop !== max) {
-            expected.current = max;
-            element.scrollTop = max;
+        if (follow.current) {
+            box.current.scrollTop = box.current.scrollHeight;
         }
-    }, [thought?.key]);
+    }, [text, thought?.key]);
 
     const onScroll = () => {
         const element = box.current;
-        const top = element.scrollTop;
 
-        // Our own scroll to the bottom, heard after more words arrived: not a reader who scrolled up.
-        if (expected.current !== null && top >= expected.current - 1) {
-            expected.current = null;
-
-            return;
-        }
-
-        expected.current = null;
-
-        const max = element.scrollHeight - element.clientHeight;
-
-        bottom.current = max;
-        follow.current = max - top < 8;
+        follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 8;
     };
 
     const empty = text === "";
     const streaming = thought?.streaming && !empty;
-    const writing = !empty && thought.writing === true;
-    const label = empty ? "Thinking" : writing ? "Current thought" : "Latest thought";
-    const labelId = `${id}-label`;
-    const wordsClass = `live-thought-words ${streaming ? "streaming" : ""}`;
+    const label = empty ? "Thinking" : thought.writing ? "Current thought" : "Latest thought";
     const shown = !empty
         ? text
         : thought?.block.redacted
@@ -3487,19 +3389,16 @@ function LiveThought({ generation, entries, id }) {
             ? "Waiting for thinking text…"
             : "No thinking text shared for this response.";
 
-    return html`<section class="live-thought" id=${id}>
-        <div class=${`live-thought-label ${writing ? "writing" : ""}`} id=${labelId}>
-            <${Icon} name="sparkle" size=${11} class="live-thought-spark" />
-            ${label}
-        </div>
+    return html`<section class="live-thought" id=${id} aria-label="Pi's thinking">
+        <div class="live-thought-label">${label}</div>
         <div
             class=${`live-thought-text ${empty ? "is-empty" : ""} ${streaming ? "streaming" : ""}`}
-            ref=${read}
+            ref=${box}
             onScroll=${onScroll}
             tabindex="0"
             role="region"
-            aria-labelledby=${labelId}
-        ><div class=${wordsClass} ref=${words}>${shown}</div></div>
+            aria-label=${label}
+        >${shown}</div>
     </section>`;
 }
 
@@ -4475,7 +4374,6 @@ export function Transcript() {
                 slots=${slots}
                 approvals=${approvals}
                 busy=${busy}
-                liveThought=${(busy || compacting) && view.live.generation === undefined}
                 conversationId=${conversation.id}
             />
             <${PendingShells} conversationId=${conversation.id} rows=${rows} />
