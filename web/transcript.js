@@ -971,15 +971,17 @@ function callStatus({ result, slot, approval, decision, streaming, canRun, busy 
 const unrolling = (unrolled) => (performance.now() - unrolled.current < 600 ? "unrolling" : "");
 
 /** A thought, on the timeline: open it to read it. */
-function ThoughtStep({ block, streaming, reading }) {
+function ThoughtStep({ block, streaming, reading, liveThought }) {
     // With Show thinking on, a thought once written shows its words (the live line shows the one being written).
+    // In a live group the live reading area has them already: they stay folded until the run ends, or until asked for.
     const [chosen, setChosen] = useState(null);
     const unrolled = useRef(-Infinity);
     // Its words fade at the edge where more is, as the rail's buttons do (`useScrollMore`).
     const more = useScrollMore();
     // One whose words have not come yet (`partial`, as a session opens) opens once they have, if it was asked to.
     const open =
-        !block.partial && (chosen ?? (reading && !streaming && Boolean(block.text?.trim())));
+        !block.partial &&
+        (chosen ?? (reading && !streaming && liveThought !== true && Boolean(block.text?.trim())));
 
     return html`<div
         class=${`step ${open ? "open" : ""}`}
@@ -1007,7 +1009,7 @@ function ThoughtStep({ block, streaming, reading }) {
         ${
             open &&
             html`<div class=${`step-body ${unrolling(unrolled)}`} data-part="step-detail">
-                <div class="thought-body" ref=${more}>${block.text}</div>
+                <div class="thought-body" ref=${more} tabindex="0">${block.text}</div>
             </div>`
         }
     </div>`;
@@ -1533,6 +1535,7 @@ function GroupTime({ id, start, end, live }) {
 function ActivityGroup({
     item,
     live,
+    liveThought,
     newest,
     after,
     busy,
@@ -1572,6 +1575,7 @@ function ActivityGroup({
             text: lone.block.text,
         },
         live,
+        liveThought: live && liveThought,
         newest,
         reading,
         // Appearance's Keep activity folded.
@@ -1714,7 +1718,7 @@ function ActivityGroup({
             open &&
             lone &&
             html`<div class=${`activity-thought ${unrolling(unrolled)}`}>
-                <div class="thought-body" ref=${thoughtMore}>${lone.block.text}</div>
+                <div class="thought-body" ref=${thoughtMore} tabindex="0">${lone.block.text}</div>
             </div>`
         }
         ${
@@ -1745,8 +1749,16 @@ function ActivityGroup({
 
                         return (
                             index >= hidden &&
-                            html`<${Memo} key=${key} deps=${[block, streaming, reading]}>
-                                <${ThoughtStep} block=${block} streaming=${streaming} reading=${reading} />
+                            html`<${Memo}
+                                key=${key}
+                                deps=${[block, streaming, reading, live && liveThought]}
+                            >
+                                <${ThoughtStep}
+                                    block=${block}
+                                    streaming=${streaming}
+                                    reading=${reading}
+                                    liveThought=${live && liveThought}
+                                />
                             <//>`
                         );
                     }
@@ -3072,7 +3084,16 @@ function partialEntry(blocks) {
  * The transcript's items, each rendered again only when what it shows changed. A group is live while one of its calls
  * works or waits, or while it is the last thing in a run; groups after the last person's message are the newest turn.
  */
-function Items({ items, results, slots, approvals, busy, past = false, conversationId }) {
+function Items({
+    items,
+    results,
+    slots,
+    approvals,
+    busy,
+    liveThought = false,
+    past = false,
+    conversationId,
+}) {
     let lastMessage = -1;
     const actions = slotKey("reply");
 
@@ -3148,6 +3169,7 @@ function Items({ items, results, slots, approvals, busy, past = false, conversat
             item.before.at(-1)?.block,
             item.anchors.join(),
             live,
+            liveThought,
             newest,
             busy,
             conversationId,
@@ -3178,6 +3200,7 @@ function Items({ items, results, slots, approvals, busy, past = false, conversat
             <${ActivityGroup}
                 item=${item}
                 live=${live}
+                liveThought=${liveThought}
                 newest=${newest}
                 after=${after}
                 busy=${busy}
@@ -3395,7 +3418,9 @@ function LiveThought({ generation, entries, id }) {
 
     const empty = text === "";
     const streaming = thought?.streaming && !empty;
-    const label = empty ? "Thinking" : thought.writing ? "Current thought" : "Latest thought";
+    const writing = !empty && thought.writing === true;
+    const label = empty ? "Thinking" : writing ? "Current thought" : "Latest thought";
+    const labelId = `${id}-label`;
     const shown = !empty
         ? text
         : thought?.block.redacted
@@ -3404,15 +3429,18 @@ function LiveThought({ generation, entries, id }) {
             ? "Waiting for thinking text…"
             : "No thinking text shared for this response.";
 
-    return html`<section class="live-thought" id=${id} aria-label="Pi's thinking">
-        <div class="live-thought-label">${label}</div>
+    return html`<section class="live-thought" id=${id}>
+        <div class=${`live-thought-label ${writing ? "writing" : ""}`} id=${labelId}>
+            <${Icon} name="sparkle" size=${11} class="live-thought-spark" />
+            ${label}
+        </div>
         <div
             class=${`live-thought-text ${empty ? "is-empty" : ""} ${streaming ? "streaming" : ""}`}
             ref=${read}
             onScroll=${onScroll}
             tabindex="0"
             role="region"
-            aria-label=${label}
+            aria-labelledby=${labelId}
         >${shown}</div>
     </section>`;
 }
@@ -4389,6 +4417,7 @@ export function Transcript() {
                 slots=${slots}
                 approvals=${approvals}
                 busy=${busy}
+                liveThought=${(busy || compacting) && view.live.generation === undefined}
                 conversationId=${conversation.id}
             />
             <${PendingShells} conversationId=${conversation.id} rows=${rows} />

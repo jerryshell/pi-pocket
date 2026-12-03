@@ -1141,6 +1141,107 @@ test("an open activity group draws a thought step", real, async () => {
     );
 });
 
+test("the live thought reads in one place while its step is live", real, async () => {
+    await fresh();
+    await goTo(first);
+    await until(
+        async () =>
+            await inPage<boolean>(`
+                return JSON.stringify((await import("/store.js")).store.state.view.conversation?.id === ${first});
+            `),
+        "the session view",
+    );
+
+    const result = await inPage<{
+        latest: { found: boolean; label: string; folded: boolean; labelled: boolean };
+        current: { label: string; streaming: boolean };
+        done: { folded: boolean };
+        mobile: string;
+    }>(`
+        const { store } = await import("/store.js");
+        const { setPrefs } = await import("/theme.js");
+        setPrefs({ showThinking: true });
+
+        const now = Date.now();
+        const user = { id: 940001, kind: "user", text: "go", images: 0, at: now - 9000 };
+        const assistant = { id: 940002, kind: "assistant", stopReason: "toolUse", at: now - 6000,
+            blocks: [{ type: "thinking", text: "A thought about the work." },
+                { type: "toolCall", id: "live-thought-call", name: "bash", args: { command: "true" } }] };
+        const result = { id: 940003, kind: "toolResult", callId: "live-thought-call", text: "ok", at: now - 5000 };
+        const show = (entries, live) => store.set((state) => ({
+            transcriptFrom: null,
+            view: { ...state.view,
+                entries: new Map(entries.map((entry) => [entry.id, entry])),
+                order: entries.map((entry) => entry.id),
+                live,
+            },
+        }));
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const step = () => document.querySelector('.activity [data-part="thinking"]');
+        const label = () => document.querySelector(".live-thought-label")?.textContent.trim() ?? "";
+        const region = () => document.querySelector(".live-thought-text");
+        const latestLive = { busy: true,
+            tools: [{ callId: "live-thought-other", name: "read", status: "running" }] };
+
+        show([user, assistant, result], latestLive);
+        await wait(300);
+        const latest = { found: step() !== null, label: label(),
+            folded: step()?.classList.contains("open") === false,
+            labelled: region()?.getAttribute("aria-labelledby") ===
+                document.querySelector(".live-thought-label")?.id };
+        const mobile = getComputedStyle(region()).maxHeight;
+
+        show([user], { busy: true,
+            generation: { attempt: 0, message: { blocks: [{ type: "thinking", text: "A newer thought." }] } } });
+        await wait(200);
+        const current = { label: label(),
+            streaming: region()?.classList.contains("streaming") === true };
+
+        show([user, assistant, result], { busy: false });
+        await wait(200);
+        const done = { folded: step()?.classList.contains("open") !== true };
+
+        // The desktop keeps the reading area bounded: show the latest one again for the sizes to compare.
+        show([user, assistant, result], latestLive);
+        await wait(100);
+
+        return JSON.stringify({ latest, current, done, mobile });
+    `);
+
+    await page.setViewport(VIEWPORTS.desktop);
+    await until(
+        async () =>
+            (await inPage<string>(
+                `return JSON.stringify(getComputedStyle(document.querySelector(".live-thought-text")).maxHeight)`,
+            )) !== "none",
+        "the desktop's bounded reading area",
+    );
+    const desktop = await inPage<string>(
+        `return JSON.stringify(getComputedStyle(document.querySelector(".live-thought-text")).maxHeight)`,
+    );
+
+    try {
+        assert.equal(result.latest.found, true, "the thought step is drawn");
+        assert.equal(result.latest.label, "Latest thought");
+        assert.equal(result.latest.folded, true, "the live area's words leave their step folded");
+        assert.equal(result.latest.labelled, true, "the reading area is named by its label");
+        assert.equal(result.current.label, "Current thought");
+        assert.equal(result.current.streaming, true);
+        assert.equal(result.done.folded, false, "the step opens once the run has ended");
+        assert.equal(result.mobile, "none", "on a phone the thought flows with the conversation");
+        assert.notEqual(desktop, "none", "a desktop keeps the reading area bounded");
+    } finally {
+        await page.setViewport(VIEWPORTS.mobile);
+        await page.evaluate(`
+            const { store } = await import("/store.js");
+            const { setPrefs } = await import("/theme.js");
+
+            setPrefs({ showThinking: false });
+            store.set((state) => ({ view: { ...state.view, live: { busy: false } } }));
+        `);
+    }
+});
+
 test(
     "a folded group keeps a lesson that waits in sight, as a card or a badge, until it is decided",
     real,

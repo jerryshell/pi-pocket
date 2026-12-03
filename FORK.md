@@ -98,6 +98,22 @@ Code: `docs.ts` (`ContextFoldersDoc`), `commands.ts` (`createSession`, `configur
 `web/store.js`. Tests: `test/context-folders.test.ts`, `test/related-folders.test.ts`, and
 `test/launcher-ui.test.ts`.
 
+### Thoughts
+
+With **Show thinking** on, the thought above the live line reads as a quiet quote under a rule, with a sparkle
+naming it.
+
+- **Current thought** while Pi writes it; **Latest thought** once the response is saved and its tools run.
+- Its words do not repeat in the live step: while the reading area shows them, that step stays folded, and
+  opens when the run ends. Fold the reading area away, and a tap on the step still opens it.
+- On a touch screen a long thought flows with the conversation, as a finished one does; on a computer it
+  scrolls with its edge faded where more is.
+- The reading area and a finished thought's words scroll with the keyboard too. The sparkle, rule, and labels
+  are for reading only.
+
+Code: `web/transcript.js` (`LiveThought`, `ThoughtStep`), `web/activity-fold.js`, `web/style.css`.
+Tests: `test/activity-fold.test.ts`, and the live thought in `test/mobile-ui.test.ts`.
+
 ### Changes across a folder of repositories, and History
 
 A session's folder can hold several checkouts; Changes reviews one at a time.
