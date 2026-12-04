@@ -69,7 +69,7 @@ Sessions leave through Session cleanup, as upstream has it. The fork fixes two e
 - A fork refuses a source that a removal has already committed (`DeletedDoc`), so it cannot stage a session
   whose files are on their way out.
 
-Code: `session-cleanup.ts` (`#removeOne`), `commands.ts` (`#fork`). Tests: `test/session-cleanup.test.ts`.
+Code: `session-cleanup.ts` (`#removeOne`), `commands/fork.ts` (`#fork`). Tests: `test/session-cleanup.test.ts`.
 `pocket.purge` and `keepHistory` stay defined in `docs.ts`; nothing writes them.
 
 ### Related folders
@@ -91,7 +91,7 @@ A session can work with other local folders besides its working folder.
 Code: `extensions/related-folders.ts` (the list's route, the picker's folders, and the module) with
 `extensions/related-folders/` (its sheet, picker, actions, and styles); core keeps the document
 (`docs.ts`: `ContextFoldersDoc`), the prompt section (`extensions/prompt.ts`), and the copy into a fork and a
-subagent (`commands.ts`: `#fork`, `extensions/subagents.ts`). Tests: `test/context-folders.test.ts` and
+subagent (`commands/fork.ts`: `#fork`, `extensions/subagents.ts`). Tests: `test/context-folders.test.ts` and
 `test/related-folders.test.ts`.
 
 ### Changes across a folder of repositories, and History
@@ -113,7 +113,7 @@ A session's folder can hold several checkouts; Changes reviews one at a time.
 
 Code: `src/server/changes.ts` (`reposUnder`, `repoState`, `commitDiffIn`), `branches.ts` (`commitsIn`),
 `http/conversation-routes.ts` (`/commits`, `/branches`, `/branch`), `workspace.ts` (`#changesFolder`),
-`web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, and `web/sheets/branch.js`.
+`web/app.js`, `web/diff.js`, `web/actions.js`, `web/style.css`, and `web/sheets/branch.js`.
 Tests: `test/branches.test.ts`, `test/changes.test.ts`, and `test/history.test.ts`.
 
 ### Fetching the remote
@@ -130,7 +130,7 @@ Ahead and behind come from git's remote-tracking refs, which only a fetch moves.
   does not (`HEAD..@{u}`) above the branch's own, and marks the branch's unpushed commits (`@{u}..HEAD`).
 
 Code: `src/server/remote-check.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`),
-`http/conversation-routes.ts` (`?check=1`, `/commits/remote`), `web/store.js`, `web/diff.js`, `web/style.css`,
+`http/conversation-routes.ts` (`?check=1`, `/commits/remote`), `web/actions.js`, `web/diff.js`, `web/style.css`,
 and `web/sheets/branch.js`. Tests: `test/branches.test.ts`, `test/changes.test.ts`, and `test/mobile-ui.test.ts`.
 
 ### Artifact versions
@@ -165,7 +165,8 @@ Pi's terminal app has its own notices (`showCacheMissNotices`). Its package expo
 - The status line's cache item adds the session total. Appearance, then Conversation, turns the line off.
 
 Code: `src/server/cache-misses.ts`, `entry-presentation.ts` (option), `room.ts` (scan), `projection.ts`
-(`cacheMiss`, `cacheWaste`), `web/turns.js`, `web/transcript.js`, and `web/theme.js`. Tests:
+(`cacheMiss`, `cacheWaste`), `web/turns.js`, `web/transcript.js`, `web/transcript-entries.js`,
+`web/status-line.js`, and `web/theme.js`. Tests:
 `test/cache-misses.test.ts`, `test/cache-waste.test.ts`, and `test/cache-waste-ui.test.ts`.
 
 ### A browser page that closes after use
@@ -184,18 +185,18 @@ upstream behavior around it. For `package.json`, resolve dependencies and run `n
 `package-lock.json`.
 Merge docs by hand, keeping both sides' facts. [docs/map.md](docs/map.md) owns file descriptions.
 
-| Area                     | Shared files                                                                                                                                                                       |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command Code             | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`)                                                                                                                           |
-| Loop                     | `reload.ts` (`ORDER`)                                                                                                                                                              |
-| Session removal's links  | `session-cleanup.ts` (`linkedFrom`), `commands.ts` (`#fork`'s `DeletedDoc` check)                                                                                                  |
-| Related folders          | `docs.ts` (`ContextFoldersDoc`), `commands.ts` (`#fork`), `extensions/prompt.ts`, `extensions/subagents.ts`                                                                        |
-| Changes, History, remote | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/store.js`, `web/style.css`, `web/sheets/branch.js` |
-| Artifacts                | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                              |
-| Cache miss notices       | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/composer.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`           |
-| Browser                  | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                           |
-| Formatting and build     | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                           |
-| Workflow and docs        | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                          |
+| Area                     | Shared files                                                                                                                                                                                             |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command Code             | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`)                                                                                                                                                 |
+| Loop                     | `reload.ts` (`ORDER`)                                                                                                                                                                                    |
+| Session removal's links  | `session-cleanup.ts` (`linkedFrom`), `commands/fork.ts` (`#fork`'s `DeletedDoc` check)                                                                                                                   |
+| Related folders          | `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extensions/prompt.ts`, `extensions/subagents.ts`, `reload.ts` (`ORDER`)                                                                  |
+| Changes, History, remote | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/actions.js`, `web/style.css`, `web/sheets/branch.js`                     |
+| Artifacts                | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                    |
+| Cache miss notices       | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/transcript-entries.js`, `web/status-line.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css` |
+| Browser                  | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                                 |
+| Formatting and build     | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                                 |
+| Workflow and docs        | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                |
 
 A merge deletes `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and `eslint.config.js` if upstream
 brings them back.
