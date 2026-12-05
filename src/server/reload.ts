@@ -129,6 +129,7 @@ const TITLES: Record<string, string> = {
     "gallery.ts": "Extension gallery",
     "session-tags.ts": "Session tags",
     "session-cleanup.ts": "Session cleanup",
+    "related-folders.ts": "Related folders",
     "ask.ts": "Ask",
     "ask-someone.ts": "Ask someone",
     "surfaces.ts": "Surfaces",
