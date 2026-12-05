@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { serverNode } from "../../node-binary.ts";
 import { installStagedNpmPackages, ONNX_RUNTIME_NODE_VERSION } from "../../onnx-runtime.ts";
 
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -463,7 +464,7 @@ export function createJsonLineEngine<TReady>(
             return Promise.reject(new Error(options.missingRuntimeMessage));
         }
 
-        const child = spawn(process.execPath, [options.scriptPath, runtimeDir, ...options.args], {
+        const child = spawn(serverNode(), [options.scriptPath, runtimeDir, ...options.args], {
             env: engineEnv(),
             stdio: ["pipe", "pipe", "pipe"],
             windowsHide: true,

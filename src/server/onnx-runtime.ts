@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { serverNode } from "./node-binary.ts";
 
 let shared: Promise<unknown> | undefined;
 let loadedFrom: string | undefined;
@@ -106,7 +107,9 @@ export async function installStagedNpmPackages(options: StagedNpmInstall): Promi
             { flag: "wx", mode: 0o600 },
         );
 
-        const bin = dirname(process.execPath);
+        // The node that runs this server, and its npm: an update may have removed the path this process reports.
+        const node = serverNode();
+        const bin = dirname(node);
         const bundledNpmCli =
             options.npmCli ??
             (process.platform === "win32"
@@ -133,11 +136,8 @@ export async function installStagedNpmPackages(options: StagedNpmInstall): Promi
         env[pathKey] = `${bin}${process.platform === "win32" ? ";" : ":"}${env[pathKey] ?? ""}`;
 
         const useBundled = existsSync(bundledNpmCli);
-        const command = useBundled
-            ? process.execPath
-            : process.platform === "win32"
-              ? "npm.cmd"
-              : "npm";
+        const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+        const command = useBundled ? node : npm;
         const args = useBundled ? [bundledNpmCli, ...installArgs] : installArgs;
         const combined = AbortSignal.any([signal, AbortSignal.timeout(NPM_INSTALL_TIMEOUT_MS)]);
 

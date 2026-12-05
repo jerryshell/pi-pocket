@@ -35,8 +35,9 @@ import { RUNNING_FILE, removeRunning, writeRunning } from "./desktop.ts";
 import { fail, parseArgs } from "./options.ts";
 import { removeStaleServe, TailscaleServe } from "./serve.ts";
 import { createStopWatchdog } from "./stop-watchdog.ts";
-// The two server modules the launcher runs itself: both import only Node's own, so an update cannot break the launcher.
+// The server modules the launcher runs itself: each imports only Node's own, so an update cannot break the launcher.
 import { takeLock } from "../server/lock.ts";
+import { serverNode } from "../server/node-binary.ts";
 import {
     readPending,
     restoreMissingNpmPackage,
@@ -401,6 +402,8 @@ const state = {
     restartWhenReady: false,
     /** Server starts in a row that failed after it had run, for the pause before the next try. */
     serverFailures: 0,
+    /** An update removed the launcher's own node while it ran: the server starts with the one on PATH, said once. */
+    nodeGone: false,
 };
 
 let child: ChildProcess | undefined;
@@ -621,7 +624,15 @@ function startServer(first: boolean): void {
 
     // Node 22 calls node:sqlite experimental and says so at every start, right above the panel.
     const flags = ["--disable-warning=ExperimentalWarning", ...SERVER_FLAGS];
-    const proc = spawn(process.execPath, [...flags, ...args], {
+    const node = serverNode();
+
+    if (node !== process.execPath && !state.nodeGone) {
+        // Said once, however many starts it takes: an update removed the launcher's own node while it ran.
+        state.nodeGone = true;
+        log(yellow(`  This launcher's node is gone; the server starts with ${node}.`));
+    }
+
+    const proc = spawn(node, [...flags, ...args], {
         stdio: ["ignore", "pipe", "pipe", "ipc"],
         // PI_POCKET_ROLLBACK: this launcher goes back to the version before an update that does not start.
         env: {

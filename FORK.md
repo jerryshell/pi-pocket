@@ -178,6 +178,19 @@ Code: `src/server/cache-misses.ts`, `entry-presentation.ts` (option), `room.ts` 
 Code: `src/server/browser.ts`, `src/server/browser/page.ts`, and `src/server/extensions/browser.ts`. Tests:
 `test/browser.test.ts`.
 
+### Where the node comes from
+
+Everything Pi Pocket starts runs on its own node, or on the node on `PATH` when an update removed that file while Pi
+Pocket ran (vite-plus, nvm, or brew replacing Node): a spawn of the path `process.execPath` still reports fails with
+ENOENT, and the server, a local model's engine, or npm would never start again. The launcher is the one that says so,
+once. With no node on `PATH` either, the message and the retries are the ones before.
+
+- The server child: `startServer` in `src/launcher/main.ts` (`state.nodeGone`).
+- A local model's engine: `extensions/local-models/local-model.ts`.
+- The folder that npm comes from, beside that node: `npm-install.ts`, `onnx-runtime.ts`.
+
+Code: `src/server/node-binary.ts` (`serverNode()`). Tests: `test/node-binary.test.ts` and `test/launcher-node.test.ts`.
+
 ## Merge rules
 
 New files need no resolution. These upstream files carry a fork change. Take the fork's side, then fit the new
@@ -185,18 +198,19 @@ upstream behavior around it. For `package.json`, resolve dependencies and run `n
 `package-lock.json`.
 Merge docs by hand, keeping both sides' facts. [docs/map.md](docs/map.md) owns file descriptions.
 
-| Area                     | Shared files                                                                                                                                                                                             |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command Code             | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`)                                                                                                                                                 |
-| Loop                     | `reload.ts` (`ORDER`)                                                                                                                                                                                    |
-| Session removal's links  | `session-cleanup.ts` (`linkedFrom`), `commands/fork.ts` (`#fork`'s `DeletedDoc` check)                                                                                                                   |
-| Related folders          | `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extensions/prompt.ts`, `extensions/subagents.ts`, `reload.ts` (`ORDER`)                                                                  |
-| Changes, History, remote | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/actions.js`, `web/style.css`, `web/sheets/branch.js`                     |
-| Artifacts                | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                    |
-| Cache miss notices       | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/transcript-entries.js`, `web/status-line.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css` |
-| Browser                  | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                                 |
-| Formatting and build     | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                                 |
-| Workflow and docs        | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                |
+| Area                      | Shared files                                                                                                                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command Code              | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`)                                                                                                                                                 |
+| Loop                      | `reload.ts` (`ORDER`)                                                                                                                                                                                    |
+| Session removal's links   | `session-cleanup.ts` (`linkedFrom`), `commands/fork.ts` (`#fork`'s `DeletedDoc` check)                                                                                                                   |
+| Related folders           | `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extensions/prompt.ts`, `extensions/subagents.ts`, `reload.ts` (`ORDER`)                                                                  |
+| Changes, History, remote  | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/actions.js`, `web/style.css`, `web/sheets/branch.js`                     |
+| Artifacts                 | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                    |
+| Cache miss notices        | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/transcript-entries.js`, `web/status-line.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css` |
+| Browser                   | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                                 |
+| Where the node comes from | `src/launcher/main.ts`, `npm-install.ts`, `onnx-runtime.ts`, `extensions/local-models/local-model.ts`                                                                                                    |
+| Formatting and build      | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                                 |
+| Workflow and docs         | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                |
 
 A merge deletes `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and `eslint.config.js` if upstream
 brings them back.

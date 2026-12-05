@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { constants, existsSync } from "node:fs";
 import { access, realpath } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { serverNode } from "./node-binary.ts";
 import { updatePaths } from "./update-state.ts";
 
 export type InstallKind = "git" | "npm-global" | "npm-local" | "npx" | "unknown";
@@ -10,7 +11,9 @@ export type InstallKind = "git" | "npm-global" | "npm-local" | "npx" | "unknown"
 /** Use the npm beside the Node.js that runs Pi Pocket, else the one on PATH. */
 export function npmCommand(): { file: string; shell: boolean } {
     const windows = process.platform === "win32";
-    const beside = join(dirname(process.execPath), windows ? "npm.cmd" : "npm");
+    // The node that runs Pi Pocket's children, which is the one on PATH once an update removed the path this process
+    // reports (`node-binary.ts`); npm on PATH when that node has none beside it.
+    const beside = join(dirname(serverNode()), windows ? "npm.cmd" : "npm");
 
     return { file: existsSync(beside) ? beside : windows ? "npm.cmd" : "npm", shell: windows };
 }
