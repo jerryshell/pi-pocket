@@ -4,7 +4,7 @@ This page is the provider's own source of truth: what is copied, what is adapted
 code must keep. The fork's overview is [FORK.md](../../../../../FORK.md).
 
 Vendored from [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider),
-under the MIT license in `LICENSE`. The catalog, the sign-in, and the account's endpoints are
+under the MIT license in `LICENSE`. The catalog, the key lookup, and the account's endpoints are
 upstream 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12 (commit `0f568ff`), where the
 `/alpha/generate` client still shipped.
 
@@ -15,11 +15,10 @@ upstream 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12 (commit `0f568
 - Both Responses wirings. The body repairs go through Pi's `onPayload`; the frame repairs go through the
   transport's `fetch`.
 - Zero data retention on by default, with `CMD_ZDR` deciding first.
-- The sign-in checks below.
+- API keys only: the fork removed upstream's sign-in, and a sync must not bring it back (see below).
 
 Copied: `models.ts` (the catalog, its cache, each model's wire and thinking levels),
-`oauth.ts` and `auth-server.ts` (sign-in, and the local callback the browser flow posts
-back to), `api-key.ts` (the stored key), `pricing.ts` (display prices),
+`api-key.ts` (the stored key, and the cleanup of a pasted one), `pricing.ts` (display prices),
 `commandcode-catalog.ts` with `commandcode-catalog-overrides.ts` (Pi's image input,
 reasoning, and output limits per model, from Command Code's CLI catalog at
 `command-code@1.93.5`), `responses-compat.ts` (two Responses body repairs the models of
@@ -45,10 +44,12 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   pins it: `403 upgrade_required` falls back, any other 403 does not. A `403 MODEL_NOT_IN_PLAN`
   names one model the account's plan leaves out, explains itself as 0.8.8 does, and does not fall
   back: it is a refusal of that model, not a sign-in failure.
-- The sign-in asks first: paste an API key, or the provider's browser flow, which needs a
-  browser on the server's machine because its callback is a local port. A refresh checks the
-  stored key against `whoami` first, as upstream 0.8.4 does: a revoked key fails with
-  `401 invalid_token` instead of coming back with a new expiry.
+- **There is no sign-in beyond an API key.** The fork deletes upstream's sign-in (its `oauth.ts`) and the
+  local callback server it opened (its `auth-server.ts`), so Menu → Providers shows one **API key** button and
+  nothing else: Pi takes the key, keeps it as the provider's API key credential, and hands it to every request,
+  the `/alpha/generate` fallback included. `COMMAND_CODE_API_KEY` (or `COMMANDCODE_API_KEY`) in the server's
+  environment still works without one. The account's own endpoints need that key too, so before one is stored,
+  `/commandcode-quota` and the sheet say so instead of asking Command Code.
 - Zero data retention is on by default: every Provider API inference request carries
   `x-cmd-zdr: 1`, as the [Provider API docs](https://commandcode.ai/docs/markdown/provider/index.md)
   document, and so do the account reads behind `/commandcode-quota`. `/commandcode-zdr on|off`
@@ -90,6 +91,8 @@ request-time DeepSeek peak rates on the Provider API path (Pi shows the table's 
 generate path does apply them). The wire repairs of 0.8.3 and the stream repairs of 0.8.6 are
 included: body repairs through `onPayload`, stream repairs through `fetch`.
 
-The sign-in checks the callback's origin and state as upstream does (no local development
-origin, and only the page that holds the state token can settle a login, errors included),
-and validates a pasted key against `COMMANDCODE_API_BASE` within 15 seconds.
+The sign-in is gone, not hidden: Pi signs in for a provider with no `oauth` config through its own API-key
+prompt, and the provider registers none. That also ends upstream's key validation at sign-in (the `whoami`
+check with its 15-second deadline) and its `401 invalid_token` refresh, which a key that never expires has no
+use for; a key that Command Code refuses now fails on the request that carries it. A sync that restores either
+file would restore the browser flow with it, so it must not.

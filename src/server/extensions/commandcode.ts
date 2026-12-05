@@ -1,9 +1,9 @@
 /**
- * Command Code: its Provider API as a model provider, with a browser or API-key sign-in, the live model catalog, and
+ * Command Code: its Provider API as a model provider, with an API-key sign-in, the live model catalog, and
  * `/commandcode-quota` for the account's credits and usage windows.
  *
- * Vendored from `patlux/pi-commandcode-provider` (`src/server/extensions/commandcode/vendor/`): the catalog, its cache, the sign-in,
- * and the account's endpoints. Streaming goes through Pi's own OpenAI Chat Completions, OpenAI Responses, and
+ * Vendored from `patlux/pi-commandcode-provider` (`src/server/extensions/commandcode/vendor/`): the catalog, its cache,
+ * the key, and the account's endpoints. Streaming goes through Pi's own OpenAI Chat Completions, OpenAI Responses, and
  * Anthropic Messages transports, which the catalog chooses for each model; the Responses transport gets its reasoning
  * frames repaired on the way back, and an account the Provider API refuses (the Go plan) is served by Command Code's
  * own `/alpha/generate` endpoint instead, whose client lives beside the rest.
@@ -28,7 +28,7 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { getConfiguredApiKey } from "./commandcode/vendor/api-key.ts";
+import { getConfiguredApiKey, sanitizeApiKey } from "./commandcode/vendor/api-key.ts";
 import { calculateCommandCodeCost } from "./commandcode/vendor/generate/cost.ts";
 import { createStreamCommandCode } from "./commandcode/vendor/generate/core.ts";
 import {
@@ -52,15 +52,6 @@ import {
     thinkingMetadataForModel,
     type CommandCodeModel,
 } from "./commandcode/vendor/models.ts";
-import {
-    browserLogin,
-    credentialsFromApiKey,
-    getApiKey,
-    refreshToken,
-    sanitizeApiKey,
-    validateApiKey,
-    type OAuthCredentials,
-} from "./commandcode/vendor/oauth.ts";
 import { MODEL_COSTS, ZERO_MODEL_COST } from "./commandcode/vendor/pricing.ts";
 import { formatQuota } from "./commandcode/vendor/quota-format.ts";
 import { fetchCommandCodeQuota, redactValue } from "./commandcode/vendor/quota.ts";
@@ -82,7 +73,6 @@ type ChatModelConfig = Extract<
     NonNullable<ProviderConfig["models"]>[number],
     { reasoning: boolean }
 >;
-type OAuthLogin = Parameters<NonNullable<ProviderConfig["oauth"]>["login"]>[0];
 
 /** How long one answer of the account's endpoints serves the menu and the sheet. */
 const QUOTA_FRESH_MS = 30_000;
@@ -248,40 +238,6 @@ function modelConfig(model: CommandCodeModel, apiBase: string): ChatModelConfig 
     };
 }
 
-/**
- * Sign in: paste an API key (works from any device), or the provider's browser sign-in, whose callback comes back to
- * this server, so it needs a browser on the machine that runs Pi Pocket.
- */
-async function commandCodeLogin(callbacks: OAuthLogin): Promise<OAuthCredentials> {
-    const choose = callbacks.onSelect?.bind(callbacks);
-    const choice = await choose?.({
-        message: "Sign in to Command Code",
-        options: [
-            { id: "key", label: "Paste an API key (works from any device)" },
-            { id: "browser", label: "Sign in with a browser on this server's machine" },
-        ],
-    });
-
-    if (choice === "browser") {
-        return browserLogin(callbacks);
-    }
-
-    const key = sanitizeApiKey(
-        await callbacks.onPrompt({
-            message: "Paste your Command Code API key:",
-            placeholder: "user_…",
-        }),
-    );
-
-    if (key === "") {
-        throw new Error("No Command Code API key was entered.");
-    }
-
-    await validateApiKey(key);
-
-    return credentialsFromApiKey(key);
-}
-
 export default async function createCommandCode(
     host: PocketHost,
     web?: ExtensionWeb,
@@ -299,7 +255,7 @@ export default async function createCommandCode(
     // decides first, then the file, then Pi Pocket's default, which is on.
     const settingsPath = join(host.agentDir, "settings.json");
     let zdr: ZdrState = resolveZdr(await loadZdrSettings(settingsPath));
-    // The last catalog this provider fetched: until one is there, the provider offers its sign-in and no models, and
+    // The last catalog this provider fetched: until one is there, the provider offers no models, and
     // Menu → Providers → Refresh models fetches the catalog over the network.
     let catalog: readonly CommandCodeModel[] = await loadCachedCommandCodeModels(cachePath);
 
@@ -516,16 +472,9 @@ export default async function createCommandCode(
         name: "Command Code",
         api: COMMAND_CODE_API,
         baseUrl: apiBase,
-        // A stored sign-in wins; this lets an owner keep the key in the server's environment instead.
+        // A stored key wins; this lets an owner keep the key in the server's environment instead.
         apiKey: "$COMMAND_CODE_API_KEY",
         streamSimple: (model, context, options) => piStream(model, context, options),
-        oauth: {
-            name: "Command Code",
-            login: commandCodeLogin,
-            refreshToken: async (credentials, signal) =>
-                refreshToken(credentials as OAuthCredentials, signal),
-            getApiKey,
-        },
         refreshModels: async (context) => {
             if (!context.allowNetwork) {
                 return catalog.map((model) => modelConfig(model, apiBase));
@@ -611,7 +560,7 @@ export default async function createCommandCode(
                 error: {
                     kind: "config",
                     message:
-                        "Command Code has no sign-in yet: Menu → Providers → Command Code → API key.",
+                        "Command Code has no API key yet: Menu → Providers → Command Code → API key.",
                 },
             };
         }

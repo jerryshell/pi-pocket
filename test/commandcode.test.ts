@@ -1,4 +1,4 @@
-// The Command Code provider (`extensions/commandcode.ts`): its catalog, each model's wire, and its sign-in.
+// The Command Code provider (`extensions/commandcode.ts`): its catalog, each model's wire, and its API key.
 import { type App, cleanUp, newSession, openApp, owner, root, scriptedModel } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
@@ -150,7 +150,7 @@ function generateStream(text: string): string {
         .join("");
 }
 
-/** The account endpoints' answers, and the sign-in each request carried. */
+/** The account endpoints' answers, and the key each request carried. */
 const ACCOUNT: Record<string, unknown> = {
     "/alpha/whoami": {
         success: true,
@@ -329,11 +329,13 @@ after(async () => {
     cleanUp();
 });
 
-test("the cached catalog is registered on the provider's one stream, with its sign-in and price", () => {
+test("the cached catalog is registered on the provider's one stream, with its API key and price", () => {
     const provider = app.models.getProvider("commandcode");
 
     assert.ok(provider, "the provider is registered while the module is on");
     assert.equal(provider.name, "Command Code");
+    assert.ok(provider.auth.apiKey, "the API key is the one way in");
+    assert.equal(provider.auth.oauth, undefined, "and there is no sign-in beside it");
     assert.equal(
         app.models.getProviderAuthStatus("commandcode").configured,
         true,
@@ -706,7 +708,7 @@ test("the usage sheet reads a key of its own, and keeps it nowhere", async () =>
         "zero data retention covers a key typed into the sheet",
     );
 
-    // The typed key is not this account's: its answer is neither cached for the menu nor used by the stored sign-in.
+    // The typed key is not this account's: its answer is neither cached for the menu nor used by the stored key.
     const after = calls.length;
     const accountAgain = await call(ownerToken, "/api/x/commandcode/usage");
 

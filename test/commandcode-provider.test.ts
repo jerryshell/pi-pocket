@@ -1,18 +1,15 @@
-// The vendored Command Code provider's own units (`src/server/extensions/commandcode/vendor/`): the sign-in callback's origin and
-// state, how a pasted key is validated, where credentials are read, the catalog's model facts, and its prices.
+// The vendored Command Code provider's own units (`src/server/extensions/commandcode/vendor/`): where credentials are
+// read, the catalog's model facts, and its prices.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { getConfiguredApiKey } from "../src/server/extensions/commandcode/vendor/api-key.ts";
-import { startAuthServer } from "../src/server/extensions/commandcode/vendor/auth-server.ts";
-import { COMMAND_CODE_CLI_VERSION } from "../src/server/extensions/commandcode/vendor/commandcode-catalog.ts";
 import {
-    refreshToken,
-    validateApiKey,
-    validationApiBase,
-} from "../src/server/extensions/commandcode/vendor/oauth.ts";
+    getConfiguredApiKey,
+    sanitizeApiKey,
+} from "../src/server/extensions/commandcode/vendor/api-key.ts";
+import { COMMAND_CODE_CLI_VERSION } from "../src/server/extensions/commandcode/vendor/commandcode-catalog.ts";
 import {
     commandCodeModelsFromApiResponse,
     inputModalitiesForModel,
@@ -55,45 +52,12 @@ function writeCredentials(path: string, key: string): void {
     writeFileSync(path, JSON.stringify({ commandcode: { type: "api", key } }));
 }
 
-interface Asked {
-    url: string;
-    authorization: string | undefined;
-}
+test("a pasted key loses its terminal paste wrappers and control characters", () => {
+    const esc = String.fromCharCode(27);
 
-/** A fetch that answers at once, and remembers what it was asked. */
-function answer(status: number, asked: Asked[]): typeof fetch {
-    return (async (input: string | URL | Request, init?: RequestInit) => {
-        const headers = new Headers(init?.headers);
-
-        asked.push({
-            url: String(input),
-            authorization: headers.get("authorization") ?? undefined,
-        });
-
-        return new Response("{}", { status });
-    }) as unknown as typeof fetch;
-}
-
-async function post(port: number, body: unknown, origin?: string): Promise<number> {
-    const response = await fetch(`http://127.0.0.1:${port}/callback`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            ...(origin === undefined ? {} : { Origin: origin }),
-        },
-        body: JSON.stringify(body),
-    });
-
-    await response.arrayBuffer();
-
-    return response.status;
-}
-
-function close(auth: { server: { listening: boolean; close: () => unknown } }): void {
-    if (auth.server.listening) {
-        auth.server.close();
-    }
-}
+    assert.equal(sanitizeApiKey(`${esc}[200~user_abc${esc}[201~\n`), "user_abc");
+    assert.equal(sanitizeApiKey("  user_\u0007abc  "), "user_abc", "a control character goes too");
+});
 
 test("the prices carry the free tier's zero rates, the dated Ling preview's list rates, and the ultrafast model's single rate", () => {
     assert.equal(PRICING_LAST_VERIFIED, "2026-11-23");
@@ -359,182 +323,4 @@ test("the Command Code CLI's own credentials still resolve from the home folder"
         }),
         "cli-profile",
     );
-});
-
-test("key validation goes to the base beside the configured Provider API base", () => {
-    assert.equal(
-        validationApiBase({ COMMANDCODE_API_BASE: "https://gateway.example/provider/v1" }),
-        "https://gateway.example",
-    );
-    assert.equal(
-        validationApiBase({ COMMANDCODE_API_BASE: "https://gateway.example/provider/v1/" }),
-        "https://gateway.example",
-    );
-    assert.equal(validationApiBase({}), "https://api.commandcode.ai");
-});
-
-test("a pasted key is validated against the configured base, with the key", async () => {
-    const asked: Asked[] = [];
-    const previous = process.env.COMMANDCODE_API_BASE;
-
-    process.env.COMMANDCODE_API_BASE = "https://gateway.example/provider/v1";
-
-    try {
-        await validateApiKey("user_abc", { fetchImpl: answer(200, asked) });
-    } finally {
-        if (previous === undefined) {
-            delete process.env.COMMANDCODE_API_BASE;
-        } else {
-            process.env.COMMANDCODE_API_BASE = previous;
-        }
-    }
-
-    assert.deepEqual(asked, [
-        { url: "https://gateway.example/alpha/whoami", authorization: "Bearer user_abc" },
-    ]);
-});
-
-test("a key the account no longer holds is reported as invalid", async () => {
-    await assert.rejects(validateApiKey("user_stale", { fetchImpl: answer(401, []) }), {
-        message: "Invalid Command Code API key",
-    });
-});
-
-test("a whoami that stalls stops at the deadline, even when fetch ignores the abort", async () => {
-    const stalled = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
-    const started = Date.now();
-
-    await assert.rejects(validateApiKey("user_abc", { fetchImpl: stalled, timeoutMs: 20 }), {
-        message: "Could not validate the Command Code API key: request timed out after 20ms",
-    });
-    assert.ok(Date.now() - started < 5_000, "the deadline ends the wait");
-});
-
-test("a refresh checks the stored key first, then returns it with a new expiry", async () => {
-    const asked: Asked[] = [];
-    const expired = { refresh: "user_abc", access: "user_abc", expires: Date.now() - 1_000 };
-    const refreshed = await refreshToken(expired, undefined, { fetchImpl: answer(200, asked) });
-
-    assert.deepEqual(asked, [
-        { url: "https://api.commandcode.ai/alpha/whoami", authorization: "Bearer user_abc" },
-    ]);
-    assert.equal(refreshed.access, "user_abc");
-    assert.equal(refreshed.refresh, "user_abc");
-    assert.ok(refreshed.expires > Date.now(), "the expiry moves into the future");
-});
-
-test("a refresh of a revoked key fails with 401 invalid_token, as Oh My Pi signs it out on", async () => {
-    await assert.rejects(
-        refreshToken({ refresh: "user_stale", access: "user_stale", expires: 0 }, undefined, {
-            fetchImpl: answer(401, []),
-        }),
-        (error: unknown) =>
-            error instanceof Error &&
-            /\b401\b/.test(error.message) &&
-            /invalid_token/.test(error.message),
-    );
-});
-
-test("a refresh fails without those words when whoami is down, so the key is not signed out", async () => {
-    await assert.rejects(
-        refreshToken({ refresh: "user_abc", access: "user_abc", expires: 0 }, undefined, {
-            fetchImpl: answer(503, []),
-        }),
-        (error: unknown) => error instanceof Error && !/\b401\b|invalid_token/.test(error.message),
-    );
-});
-
-test("a cancelled refresh stops the probe, and still says neither 401 nor invalid_token", async () => {
-    const host = new AbortController();
-    let probe: AbortSignal | undefined;
-    const refresh = refreshToken(
-        { refresh: "user_abc", access: "user_abc", expires: 0 },
-        host.signal,
-        {
-            fetchImpl: ((_input: unknown, init?: RequestInit) => {
-                probe = init?.signal ?? undefined;
-
-                return new Promise<Response>(() => {});
-            }) as unknown as typeof fetch,
-        },
-    );
-
-    host.abort();
-    await assert.rejects(
-        refresh,
-        (error: unknown) => error instanceof Error && !/\b401\b|invalid_token/.test(error.message),
-    );
-    assert.equal(probe?.aborted, true, "the probe it already started was aborted");
-
-    await assert.rejects(
-        refreshToken({ refresh: "user_abc", access: "user_abc", expires: 0 }, AbortSignal.abort(), {
-            fetchImpl: answer(200, []),
-        }),
-        (error: unknown) => error instanceof Error && !/\b401\b|invalid_token/.test(error.message),
-    );
-});
-
-test("the callback refuses a local development origin", async () => {
-    const auth = await startAuthServer({ startPort: 0, expectedState: "state-1" });
-
-    auth.waitForCallback.catch(() => {});
-
-    try {
-        assert.equal(
-            await post(
-                auth.port,
-                { state: "state-1", error: "access_denied" },
-                "http://localhost:3000",
-            ),
-            403,
-        );
-    } finally {
-        close(auth);
-    }
-});
-
-test("only the callback that holds the state token settles the sign-in", async () => {
-    const auth = await startAuthServer({ startPort: 0, expectedState: "state-2" });
-    let settled = false;
-
-    auth.waitForCallback.then(
-        () => {
-            settled = true;
-        },
-        () => {
-            settled = true;
-        },
-    );
-
-    try {
-        assert.equal(
-            await post(auth.port, { state: "spoofed", error: "access_denied" }),
-            403,
-            "an error from another page is refused",
-        );
-        assert.equal(settled, false, "and leaves the sign-in waiting");
-
-        assert.equal(
-            await post(auth.port, {
-                state: "state-2",
-                apiKey: "user_key",
-                userId: "user-1",
-                userName: "Owner",
-                keyName: "laptop",
-            }),
-            200,
-        );
-
-        const callback = await auth.waitForCallback;
-
-        assert.deepEqual(callback, {
-            apiKey: "user_key",
-            state: "state-2",
-            userId: "user-1",
-            userName: "Owner",
-            keyName: "laptop",
-        });
-    } finally {
-        close(auth);
-    }
 });

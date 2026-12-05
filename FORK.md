@@ -16,8 +16,8 @@ describes the vendored provider.
 
 A built-in provider that needs no extra package and no hand-written `models.json`.
 
-- Open Menu, then Providers, and sign in with an API key. The browser flow needs a browser on the server's
-  machine.
+- Open Menu, then Providers, and paste an API key. There is no other sign-in: the fork removed the browser flow,
+  which needed a browser on the server's machine.
 - Pi Pocket caches Command Code's catalog at `~/.pi/agent/commandcode-models.json` and refreshes it with
   **Refresh models**. Each model carries its wire (Chat Completions, Responses, or Anthropic Messages), thinking
   levels, image input, context limits, and prices.
@@ -33,6 +33,7 @@ A built-in provider that needs no extra package and no hand-written `models.json
 
 The fork vendors it from [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider)
 (MIT). The Go plan needs the `/alpha/generate` client that `patlux/pi-commandcode-provider` dropped in 0.8.0.
+The fork also drops the provider's browser sign-in, so Providers takes an API key and nothing else.
 [The provider page](src/server/extensions/commandcode/vendor/README.md) says what the fork copies, what it
 adapts, and what a sync keeps.
 

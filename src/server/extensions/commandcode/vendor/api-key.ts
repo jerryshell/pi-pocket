@@ -11,6 +11,28 @@ function stringValue(value: unknown): string | undefined {
 }
 
 /**
+ * Remove common terminal paste wrappers and control characters, and the surrounding whitespace.
+ */
+export function sanitizeApiKey(input: string): string {
+    const esc = String.fromCharCode(27);
+
+    return Array.from(
+        input
+            .replaceAll(`${esc}[200~`, "")
+            .replaceAll(`${esc}[201~`, "")
+            .replaceAll("[200~", "")
+            .replaceAll("[201~", ""),
+    )
+        .filter((char) => {
+            const code = char.charCodeAt(0);
+
+            return code > 31 && code !== 127;
+        })
+        .join("")
+        .trim();
+}
+
+/**
  * Credential files consulted after the environment, in precedence order.
  *
  * pi honors `PI_CODING_AGENT_DIR` for its agent directory, so a profile started
