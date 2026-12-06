@@ -107,8 +107,9 @@ test("a loop shows in the status line, and its sheet stops it", real, async () =
         /^∞( #\d+)?$/,
     );
 
-    // The tab hears the loop's own news, not only the server's answer to a question.
-    await page.click({ selector: item });
+    // The tab hears the loop's own news, not only the server's answer to a question. Each round rewrites the item and
+    // moves it, so the tap goes through the element rather than the place it was a moment ago.
+    await page.evaluate(`document.querySelector(${JSON.stringify(item)}).click()`);
     await until(
         async () =>
             (await inPage<string>(
@@ -159,7 +160,16 @@ test("a budget shows in the status line and in the sheet", real, async () => {
         requestId: crypto.randomUUID(),
     });
 
-    await page.navigate(`${base}/s/${String(id)}`);
+    // The first test's sheet closes as its loop ends, and the history work that leaves behind can abort a navigation
+    // that starts at the same moment (net::ERR_ABORTED). Going again once it is done lands on the session asked for.
+    let nav = await page.navigate(`${base}/s/${String(id)}`);
+
+    for (let tries = 0; nav.error !== undefined && tries < 3; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        nav = await page.navigate(`${base}/s/${String(id)}`);
+    }
+
+    assert.equal(nav.error, undefined, "the session's page opens");
 
     const long = () =>
         inPage<string>(
@@ -173,7 +183,7 @@ test("a budget shows in the status line and in the sheet", real, async () => {
     );
     assert.match(await long(), /^∞ loop( #\d+)? · \d+[dhms]/);
 
-    await page.click({ selector: item });
+    await page.evaluate(`document.querySelector(${JSON.stringify(item)}).click()`);
     await until(
         async () =>
             (
