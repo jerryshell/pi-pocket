@@ -92,8 +92,8 @@ A session can work with other local folders besides its working folder.
 Code: `extensions/related-folders.ts` (the list's route, the picker's folders, and the module) with
 `extensions/related-folders/` (its sheet, picker, actions, and styles); core keeps the document
 (`docs.ts`: `ContextFoldersDoc`), the prompt section (`extensions/prompt.ts`), and the copy into a fork and a
-subagent (`commands/fork.ts`: `#fork`, `extensions/subagents.ts`). Tests: `test/context-folders.test.ts` and
-`test/related-folders.test.ts`.
+subagent (`commands/fork.ts`: `#fork`, `extensions/subagents.ts`). Tests: `test/context-folders.test.ts`,
+`test/related-folders.test.ts`, and `test/related-folders-ui.test.ts`.
 
 ### Changes across a folder of repositories, and History
 

@@ -312,8 +312,8 @@ test("an asset's bytes go once no artifact uses them, and no stored revision kee
     try {
         // What a delete drops is dropped from the revisions of its own documents too (`rebasedOnDelete`). The chat's
         // activity line is the one trace kept on purpose, as Pi's own messages keep what Pi sent (`artifacts.ts`).
-        // The stored kind is JSON, quotes and all.
-        const count = (gone: string, kind = `!= '"pocket.chat"'`) =>
+        // The stored kind is plain text.
+        const count = (gone: string, kind = `!= 'pocket.chat'`) =>
             (
                 db
                     .prepare(
@@ -333,7 +333,7 @@ test("an asset's bytes go once no artifact uses them, and no stored revision kee
             assert.equal(count(gone), 0, `${gone} is still stored`);
         }
 
-        assert.equal(count("removed the artifact “title-gone-1”", `= '"pocket.chat"'`), 1);
+        assert.equal(count("removed the artifact “title-gone-1”", `= 'pocket.chat'`), 1);
     } finally {
         db.close();
         app = await openApp(scriptedModel(), dataDir);
