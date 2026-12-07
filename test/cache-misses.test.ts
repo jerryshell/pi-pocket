@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { scanCacheMisses } from "../src/server/cache-misses.ts";
+import { freshScan, scanCacheMisses, scanOn } from "../src/server/cache-misses.ts";
 
 type Answer = {
     id: number;
@@ -162,4 +162,24 @@ test("an answer without usage is skipped, and the request before it still counts
     );
 
     assert.equal(scan.misses.get(3)?.missedTokens, 100_000);
+});
+
+test("a scan counted in parts counts what one scan does, and leaves its state as it was", () => {
+    const entries = [
+        entry({ id: 1, cacheWrite: 100_000, at: 1_000_000 }),
+        entry({ id: 2, input: 100_000, at: 1_420_000 }),
+        entry({ id: 3, cacheRead: 100_000, at: 1_500_000 }),
+        entry({ id: 4, at: 1_600_000 }, "pi.compaction"),
+        entry({ id: 5, cacheWrite: 60_000, at: 1_700_000 }),
+        entry({ id: 6, input: 60_000, at: 1_800_000 }),
+    ];
+    const whole = scanCacheMisses(entries, cacheReadPrice);
+    const start = freshScan();
+    const first = scanOn(start, entries.slice(0, 3), cacheReadPrice);
+    const second = scanOn(first.state, entries.slice(3), cacheReadPrice);
+    const misses = new Map([...first.misses, ...second.misses]);
+
+    assert.deepEqual(start, freshScan(), "the state given is not changed");
+    assert.deepEqual([...misses], [...whole.misses]);
+    assert.deepEqual(second.state.waste, whole.waste);
 });

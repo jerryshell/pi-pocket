@@ -61,7 +61,7 @@ type MessageLike = {
 };
 
 /** What the request before this one takes to compare against: its prompt, model, time, and whether it reported cache. */
-interface PreviousRequest {
+export interface PreviousRequest {
     promptTokens: number;
     modelKey: string;
     timestamp: number | undefined;
@@ -168,17 +168,31 @@ function previousOf(
 }
 
 /**
- * Count the misses across a conversation's entries. A compaction or a fresh start resets the comparison: the content
- * after it is new to the provider, not a rebill. `cacheReadPrice` is the model's cache-read price, in dollars for a
- * million tokens, for a request whose cost has no cache read to divide.
+ * Where a scan left off: what the next answer is compared against, and the totals it has counted so far. A room counts
+ * a long session's misses in parts -- at the transcript's start, then each append -- and this is what it carries across.
  */
-export function scanCacheMisses(
+export type ScanState = { previous: PreviousRequest | undefined; waste: CacheWaste };
+
+/** A scan that has counted nothing: the start of a conversation's transcript. */
+export function freshScan(): ScanState {
+    return {
+        previous: undefined,
+        waste: { missedTokens: 0, missedCost: 0, missCount: 0 },
+    };
+}
+
+/**
+ * Count the misses of `entries`, oldest first, on from `state`: each miss by the id of the answer that paid it, and the
+ * state to go on with. `state` is left as it was.
+ */
+export function scanOn(
+    state: ScanState,
     entries: readonly EntryRecord[],
     cacheReadPrice: (provider: string, model: string) => number | undefined = () => undefined,
-): CacheScan {
-    let previous: PreviousRequest | undefined;
+): { misses: Map<number, CacheMiss>; state: ScanState } {
+    let previous = state.previous;
+    let { missedTokens, missedCost, missCount } = state.waste;
     const misses = new Map<number, CacheMiss>();
-    const waste: CacheWaste = { missedTokens: 0, missedCost: 0, missCount: 0 };
 
     for (const entry of entries) {
         if (entry.kind === "pi.compaction" || entry.kind === "pi.reset") {
@@ -201,13 +215,27 @@ export function scanCacheMisses(
 
         if (miss !== undefined) {
             misses.set(Number(entry.id), miss);
-            waste.missedTokens += miss.missedTokens;
-            waste.missedCost += miss.missedCost;
-            waste.missCount += 1;
+            missedTokens += miss.missedTokens;
+            missedCost += miss.missedCost;
+            missCount += 1;
         }
 
         previous = previousOf(usage, message, previous?.reportedCache ?? false) ?? previous;
     }
 
-    return { misses, waste };
+    return { misses, state: { previous, waste: { missedTokens, missedCost, missCount } } };
+}
+
+/**
+ * Count the misses across a conversation's entries. A compaction or a fresh start resets the comparison: the content
+ * after it is new to the provider, not a rebill. `cacheReadPrice` is the model's cache-read price, in dollars for a
+ * million tokens, for a request whose cost has no cache read to divide.
+ */
+export function scanCacheMisses(
+    entries: readonly EntryRecord[],
+    cacheReadPrice: (provider: string, model: string) => number | undefined = () => undefined,
+): CacheScan {
+    const { misses, state } = scanOn(freshScan(), entries, cacheReadPrice);
+
+    return { misses, waste: state.waste };
 }

@@ -406,7 +406,7 @@ defineItem("status", {
 
         return waste === undefined
             ? line
-            : `${line}. ${waste.missCount === 1 ? "One cache miss" : `${waste.missCount} cache misses`} re-billed ${formatTokens(waste.missedTokens)} tokens (~$${waste.missedCost.toFixed(2)})`;
+            : `${line}. ${waste.missCount === 1 ? "One cache miss" : `${waste.missCount} cache misses`}, ${formatTokens(waste.missedTokens)} tokens re-billed in total (~$${waste.missedCost.toFixed(2)})`;
     },
 });
 

@@ -9,6 +9,7 @@ import type {
     ConversationId,
     ConversationView,
     ConversationWatch,
+    Cursor,
     EntryRecord,
     InboxItem,
     InboxState,
@@ -17,7 +18,13 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import type { Head } from "./branches.ts";
-import { type CacheMiss, type CacheWaste, scanCacheMisses } from "./cache-misses.ts";
+import {
+    type CacheMiss,
+    type CacheWaste,
+    freshScan,
+    type ScanState,
+    scanOn,
+} from "./cache-misses.ts";
 import type { User } from "./config.ts";
 import {
     type ArtifactMeta,
@@ -104,6 +111,8 @@ const TYPING_MS = 6000;
 const PEEK_MS = 1000;
 /** Entries read from the end of a session for its peek tile: enough to find the results of the calls it shows. */
 const PEEK_ENTRIES = PEEK_LINES * 3;
+/** Entries read from a session's history at a time, for the cache-waste scan that starts at its transcript's start. */
+const HISTORY_PAGE = 512;
 /** How often an open view looks at its folder's branch, for one switched outside the app while the session is quiet. */
 const HEAD_MS = 3000;
 /** How much of a waiting call's command and reason a tile gets: the tile allows only short commands anyway. */
@@ -377,9 +386,13 @@ export class Room {
     #peekTimer: NodeJS.Timeout | undefined;
     readonly #app: PocketApp;
     #view: ActiveView | undefined;
-    /** The prompt-cache misses of the entries the view holds, by the id of the answer that paid each. */
+    /** The prompt-cache misses of the answers this room counted, by the id of the answer that paid each. */
     #cacheMisses: Map<number, CacheMiss> = new Map();
+    /** The session's misses counted so far: every answer since the transcript's start, not only the loaded ones. */
     #cacheWaste: CacheWaste = { missedTokens: 0, missedCost: 0, missCount: 0 };
+    /** Where the waste scan goes on: the entry it counted through, and what the next answer compares against. */
+    #scanned = 0;
+    #scanState: ScanState = freshScan();
     #watch: ConversationWatch | undefined;
     #timer: NodeJS.Timeout | undefined;
     #closeTimer: NodeJS.Timeout | undefined;
@@ -448,7 +461,7 @@ export class Room {
             docs: watch.value.docs,
             entries: (await conversation.context(context)).entries,
         };
-        this.#scanCache();
+        await this.#scanHistory(conversation);
         watch.start(async (call) => {
             if (call.kind === "value") {
                 await this.#follow(conversation, call.value);
@@ -748,17 +761,58 @@ export class Room {
     }
 
     /**
-     * Count the prompt-cache misses of the entries the view holds. A completed answer's miss never changes, so this runs
-     * only when the view's entries change, not with every streaming commit.
+     * Count the session's prompt-cache misses from the transcript's start: a compaction hides old answers from the
+     * context, not from the bill, so the totals cover every answer the session ever paid for. Read once here, oldest
+     * first; the view's appends are counted as they come.
+     */
+    async #scanHistory(conversation: Conversation): Promise<void> {
+        const entries: EntryRecord[] = [];
+        let cursor: Cursor | undefined;
+
+        do {
+            const page = await conversation.entries(
+                { order: "ascending" },
+                HISTORY_PAGE,
+                cursor,
+                context,
+            );
+
+            entries.push(...page.items);
+            cursor = page.next;
+        } while (cursor !== undefined);
+
+        this.#countCache(entries);
+    }
+
+    /**
+     * Count the prompt-cache misses of the entries this room has not counted yet. A completed answer's miss never
+     * changes, so this runs only when the view's entries change, not with every streaming commit.
      */
     #scanCache(): void {
-        const scan = scanCacheMisses(
-            this.#view?.entries ?? [],
+        this.#countCache(this.#view?.entries ?? []);
+    }
+
+    /** Each miss rides on the answer that paid it, and the totals keep the whole session's. */
+    #countCache(entries: readonly EntryRecord[]): void {
+        const fresh = entries.filter((entry) => Number(entry.id) > this.#scanned);
+
+        if (fresh.length === 0) {
+            return;
+        }
+
+        const scan = scanOn(
+            this.#scanState,
+            fresh,
             (provider, model) => this.#app.models.getModel(provider, model)?.cost.cacheRead,
         );
 
-        this.#cacheMisses = scan.misses;
-        this.#cacheWaste = scan.waste;
+        for (const [id, miss] of scan.misses) {
+            this.#cacheMisses.set(id, miss);
+        }
+
+        this.#scanState = scan.state;
+        this.#cacheWaste = scan.state.waste;
+        this.#scanned = Number(fresh.at(-1)!.id);
     }
 
     #entry(entry: EntryRecord): ClientEntry | null {

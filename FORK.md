@@ -163,7 +163,9 @@ Pi's terminal app has its own notices (`showCacheMissNotices`). Its package expo
 - The scan skips the first request, the context after a compaction or a fresh start, and providers that
   report no cache use.
 - The line shows at 20,000 tokens or $0.10 and up; a tool call's miss shows with the answer that ends its run.
-- The status line's cache item adds the session total. Appearance, then Conversation, turns the line off.
+- The status line's cache item adds the session total: every answer from the transcript's start, counted
+  at the room's open and on each append, so a compaction that hides older answers from the context does
+  not remove them from the bill. Appearance, then Conversation, turns the line off.
 
 Code: `src/server/cache-misses.ts`, `entry-presentation.ts` (option), `room.ts` (scan), `projection.ts`
 (`cacheMiss`, `cacheWaste`), `web/turns.js`, `web/transcript.js`, `web/transcript-entries.js`,
