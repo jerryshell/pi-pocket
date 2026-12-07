@@ -60,7 +60,7 @@ test("a pasted key loses its terminal paste wrappers and control characters", ()
 });
 
 test("the prices carry the free tier's zero rates, the dated Ling preview's list rates, and the ultrafast model's single rate", () => {
-    assert.equal(PRICING_LAST_VERIFIED, "2026-11-23");
+    assert.equal(PRICING_LAST_VERIFIED, "2026-12-03");
     assert.deepEqual(MODEL_COSTS["recursive/flint-v1.0:free"], {
         input: 0,
         output: 0,
@@ -147,8 +147,8 @@ test("the prices carry the free tier's zero rates, the dated Ling preview's list
     });
 });
 
-test("the CLI 1.93.5 catalog gives Gemini 4 Neon its facts, and replaces Inkling 2 Small with Inkling 2 Mini", () => {
-    assert.equal(COMMAND_CODE_CLI_VERSION, "1.93.5");
+test("the CLI 1.94.0 catalog gives Gemini 4 Neon its facts, and replaces Inkling 2 Small with Inkling 2 Mini", () => {
+    assert.equal(COMMAND_CODE_CLI_VERSION, "1.94.0");
 
     const added = [
         {

@@ -20,7 +20,7 @@ export interface TemporaryPricing {
 }
 
 export const PRICING_SOURCE_URL = "https://commandcode.ai/docs/resources/pricing-limits";
-export const PRICING_LAST_VERIFIED = "2026-11-23";
+export const PRICING_LAST_VERIFIED = "2026-12-03";
 
 export const ZERO_MODEL_COST: CommandCodeModelCost = {
     input: 0,
@@ -45,6 +45,7 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
     "stealth/glyph-cluster:free": { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 
     // Open and open-weight models
+    "amazon/ergo-1.0": { input: 1, output: 3, cacheRead: 0.03, cacheWrite: 1.25 },
     "inclusionai/ling-3.1-flash-1019": { input: 0.3, output: 0.9, cacheRead: 0.06, cacheWrite: 0 },
     "ornith/ornith-1.5-122b": { input: 0.16, output: 0.64, cacheRead: 0.02, cacheWrite: 0 },
     "inclusionai/ling-3.1-flash": { input: 0.3, output: 0.9, cacheRead: 0.06, cacheWrite: 0 },
@@ -66,11 +67,13 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
     "moonshotai/Kimi-K2.5": { input: 0.6, output: 3, cacheRead: 0.1, cacheWrite: 0 },
     "z-ai/glm-5.3-flash": { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 },
     "z-ai/glm-5.3-flashx": { input: 0.37, output: 1.25, cacheRead: 0.075, cacheWrite: 0 },
+    "zai-org/GLM-5.4": { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
     "zai-org/GLM-5.3": { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
     "zai-org/GLM-5.2": { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
     "zai-org/GLM-5.2-Fast": { input: 3, output: 10.25, cacheRead: 0.5, cacheWrite: 0 },
     "zai-org/GLM-5.1": { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
     "zai-org/GLM-5": { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 },
+    "minimax/minimax-m4": { input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: 0 },
     "minimax/minimax-m3.1-flash": { input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0 },
     "MiniMaxAI/MiniMax-M3": { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0 },
     "MiniMaxAI/MiniMax-M2.7": { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0 },
@@ -179,7 +182,7 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
         tiers: [{ inputTokensAbove: 256_000, input: 2, output: 6, cacheRead: 0.2, cacheWrite: 0 }],
     },
     "meituan/LongCat-2.0": { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 },
-    "stepfun/Step-5-Preview": { input: 1, output: 2.7, cacheRead: 0.05, cacheWrite: 0 },
+    "stepfun/Step-5": { input: 1, output: 2.7, cacheRead: 0.1, cacheWrite: 0 },
     "stepfun/Step-3.7-Flash": { input: 0.2, output: 1.15, cacheRead: 0.04, cacheWrite: 0 },
     "stepfun/Step-3.5-Flash": { input: 0.09, output: 0.3, cacheRead: 0.02, cacheWrite: 0 },
     // Permanent discounted rates.
