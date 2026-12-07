@@ -134,6 +134,7 @@ import { setComponentSource } from "./surfaces/components.ts";
 import { PendingActions } from "./surfaces/pending.ts";
 import type { Surface } from "./surfaces/types.ts";
 import { PipCompaction } from "./pip-compact.ts";
+import { SessionCompaction } from "./session-compact.ts";
 import { RepoWatches } from "./repo-watches.ts";
 import { snippet } from "./projection.ts";
 import type { PromptTemplate, SkillCommand } from "./prompts.ts";
@@ -542,6 +543,8 @@ export class PocketApp {
     readonly assistantTurns = new AssistantTurns(this);
     /** PiP's context kept small: compacted sooner than a session's, with summaries of its own (`pip-compact.ts`). */
     readonly pipCompaction = new PipCompaction(this);
+    /** Ordinary sessions' compactions: bounded, tail-preserving, tool-labeled serialization (`session-compact.ts`). */
+    readonly sessionCompaction = new SessionCompaction(this);
     /** Sessions' watches of their pull requests (`watches.ts`). */
     readonly watches = new Watches(this);
     /** PiP's standing orders on GitHub repositories: what happens there goes to PiP or a session (`repo-watches.ts`). */
@@ -1105,6 +1108,8 @@ export class PocketApp {
         this.limits.install(this.models);
         // Outermost: it sees each real request finish, and replays it through the wrappers below.
         this.cacheKeeper.install(this.models);
+        // Shapes Pi Durable's ordinary-session `CompactionTask.summarize` input without altering its lifecycle.
+        this.sessionCompaction.install(this.models);
         // Outside that: what the keeper replays is a warm, not the conversation's next request to repeat.
         this.compactCache.install(this.models);
         await this.models.getAvailable().catch(() => []);
@@ -1265,6 +1270,7 @@ export class PocketApp {
                 models: this.models,
                 registry,
                 settings: this.#harnessSettings(),
+                telemetry: this.sessionCompaction.telemetry,
                 now: this.now,
                 env: ({ conversationId, cwd }) =>
                     this.#wrapped(conversationId, cwd ?? this.defaultCwd),
