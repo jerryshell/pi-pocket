@@ -170,6 +170,32 @@ Code: `src/server/cache-misses.ts`, `entry-presentation.ts` (option), `room.ts` 
 `web/status-line.js`, and `web/theme.js`. Tests:
 `test/cache-misses.test.ts`, `test/cache-waste.test.ts`, and `test/cache-waste-ui.test.ts`.
 
+### Cache-friendly compaction
+
+Pi Durable's own summary sends the conversation as one serialized user message with `cacheRetention: "none"`
+(`harness/compaction.js`), so no prompt cache can serve it: no breakpoint is written, and the text differs from
+the conversation at its first token. The fork writes a session's summary itself, through `beforeCompact`, as a
+next turn is asked:
+
+- The conversation's last real request is remembered as its message count, a hash of the messages, its prompt
+  tokens, whether the provider reported a cache, and its options. No message is kept.
+- The summary request is the conversation's current messages, then one user instruction; it goes out on the
+  conversation's model, provider session, and cache tier. The current messages must still start with the
+  recorded ones.
+- It runs only inside the model's cache lifetime, on the same model, with an answer last, and with room for the
+  summary. Anything else answers nothing, and Pi Durable writes its own transcript summary as before, so a cold
+  cache never pays a cache write on an untruncated prompt.
+- The kept tail (about `keepRecentTokens`) is in the summary too, then kept after it.
+- What is remembered lives in memory, so a restart forgets it: a compaction right after a restart writes
+  Pi Durable's summary, even while the provider's cache entry is still warm.
+- Its usage counts in `pi.usage` and in the payer's spend, once per request; a restart reuses the task's memo.
+- PiP keeps its own summary, which leaves outside text out.
+- `PI_POCKET_COMPACT_CACHE=off` turns it off. A merge keeps that switch, and keeps
+  `test/extension-compaction.test.ts` turning it off: that test reads compactions through Pi Durable's summary.
+
+Code: `src/server/compact-cache.ts`, and its wiring in `src/server/app.ts` (the recorder outside the cache
+keeper, the `CompactionTask` hook in `pocket-core`, and the close). Tests: `test/compact-cache.test.ts`.
+
 ### A browser page that closes after use
 
 - The end of Pi's run closes the page it opened, unless a tab watches it or a person used it in the panel.

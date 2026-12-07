@@ -101,6 +101,9 @@ const route: FauxResponseStep = async (request) => {
 let app: App;
 
 before(async () => {
+    // What an extension's compaction does is read here through Pi Durable's own summary (`context summarization
+    // assistant`), so the cache-friendly summary (`compact-cache.ts`) is turned off for this file.
+    process.env.PI_POCKET_COMPACT_CACHE = "off";
     mkdirSync(join(dataDir, "extensions"), { recursive: true });
     writeFileSync(join(dataDir, "extensions", "compact-now.ts"), COMPACT_NOW);
     app = await openApp(scriptedModel(route), dataDir);
@@ -111,6 +114,7 @@ before(async () => {
 
 after(async () => {
     await app?.close();
+    delete process.env.PI_POCKET_COMPACT_CACHE;
     cleanUp();
 });
 

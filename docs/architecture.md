@@ -181,6 +181,18 @@ Only people choose models; Pi, PiP, and Pi Pocket itself never pick one on the s
 - **Spend.** A warm request's usage counts in `pi.usage` and in the spend of the person and session captured when it started. `Spend` checks their limits before each warm.
 - **Restart.** A restart discards the warm timers. It replays no warm request.
 
+## Cache-friendly compaction
+
+`CompactCache` (`compact-cache.ts`, `app.compactCache`) answers `beforeCompact` on `CompactionTask` for every conversation but PiP's, and asks for the summary the way a next turn is asked, so a provider that caches prefixes serves most of its prompt from the cache. Pi Durable's own summary (`harness/compaction.js`) sends one user message, the conversation serialized to text, with `cacheRetention` none: no breakpoint is written, and the text differs from the conversation at its first token, so no entry can serve it.
+
+- **Record.** `install()` wraps `models.streamSimple` outside the keeper, whose warm replays call below it and are therefore never recorded. Per provider session it keeps the number of messages a real request carried, a hash of them, the prompt tokens it paid for, whether the provider reported a cache, and its options. No message is kept. A request with `cacheRetention` none (a title, PiP's summary, this module's own) and one with no session id are left out. Nothing is stored: a restart forgets it, so a compaction right after one writes Pi Durable's summary, even while the provider's entry is still warm.
+- **Repeat.** The hook appends one user instruction to the conversation's current messages (from `Conversation.context()`) and sends it on the conversation's model, provider session, and cache tier. Appending is what a cache read needs: a breakpoint serves only what a cached entry ends at or before it, so a request cut before the cached end would pay full input for every message it carries. The current messages must still start with the recorded ones, and a hash says so.
+- **When.** Only inside the model's cache lifetime (`Model.promptCache`, or five minutes for a provider that reported a cache and declares none), only on the conversation's current model, only with an answer as the last message, and only with room for the summary in the window. Otherwise the hook answers `undefined` and Pi Durable writes its own summary. A cold entry is one of those cases on purpose: repeating a prompt then writes a cache at the write price, on a prompt nothing truncated.
+- **Kept tail.** The summary covers the messages Pi Durable keeps as they are (about `keepRecentTokens`), so the tail is described and then kept. That is the price of ending the request where the cache is.
+- **PiP.** Its summary leaves outside text out, so its prompt cannot be the conversation's: PiP's extension hook writes it, as before.
+- **Spend.** A summary's usage is added to `pi.usage` and to the spend of the person who pays for the conversation (`Spend.recordModelUsage`), once for the request. A restart reuses the task's memo, so it does not pay for the same summary twice.
+- **Off.** `PI_POCKET_COMPACT_CACHE=off`.
+
 ## Memory
 
 Lessons Pi keeps across sessions are one document for the whole app, `MemoryDoc` (`pocket.memory`), by id. Each is for a project, for everywhere, or for one session. A project is keyed by the real path of its git common folder (`git rev-parse --git-common-dir`), so a repository and all its worktrees share lessons; outside a repository, by the folder itself. `Memory` (`memory.ts`) works out a folder's project (kept a minute per folder) and keeps the rules:

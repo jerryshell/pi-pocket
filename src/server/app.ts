@@ -24,6 +24,7 @@ import {
     AgentDoc,
     type AgentState,
     type CommitPublication,
+    CompactionTask,
     type Conversation,
     type ConversationId,
     type Cursor,
@@ -63,6 +64,7 @@ import { Attribution, type Missing } from "./attribution.ts";
 import { Browsers } from "./browser.ts";
 import type { BrowserState } from "./browser/page.ts";
 import { Collab, REACTIONS } from "./collab.ts";
+import { CompactCache } from "./compact-cache.ts";
 import { Commands } from "./commands.ts";
 import { ExtensionCompaction } from "./extension-compaction.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
@@ -517,6 +519,9 @@ export class PocketApp {
     readonly usageRefresher: UsageRefresher;
     /** Keeps the prompt cache warm while a run waits on a tool call (`cache-keeper.ts`). */
     readonly cacheKeeper: CacheKeeper;
+    /** Summaries written from the conversation the way a next turn is asked, so a provider's cache serves them
+     * (`compact-cache.ts`). */
+    readonly compactCache: CompactCache;
     readonly schedules = new Schedules(this);
     /** Commands Pi runs in the background, watched until they end (`background.ts`). */
     readonly background = new BackgroundTasks(this);
@@ -743,6 +748,7 @@ export class PocketApp {
                 };
             },
         });
+        this.compactCache = new CompactCache(this, { log: (line) => this.#log(line) });
         this.usage = new UsageStore({
             changed: () => this.#usageChanged(),
             file: join(options.dataDir, "provider-usage.json"),
@@ -1099,6 +1105,8 @@ export class PocketApp {
         this.limits.install(this.models);
         // Outermost: it sees each real request finish, and replays it through the wrappers below.
         this.cacheKeeper.install(this.models);
+        // Outside that: what the keeper replays is a warm, not the conversation's next request to repeat.
+        this.compactCache.install(this.models);
         await this.models.getAvailable().catch(() => []);
 
         const registry = createRegistry();
@@ -1117,6 +1125,12 @@ export class PocketApp {
                 ],
                 // Core security hooks: isolate untrusted workspaces before tool execution, and hide secrets on results.
                 hooks: [
+                    // Before PiP's extension hook: a session's summary repeats its own prompt, which PiP's never
+                    // could, so PiP's is left to that hook (`compact-cache.ts`).
+                    hook(CompactionTask, {
+                        beforeCompact: (compaction, api, context) =>
+                            this.compactCache.summarize(compaction, api, context),
+                    }),
                     hook(ToolTask, {
                         beforeTool: async (call, api, context) => {
                             const agent = await api.snapshot(AgentDoc, api.conversationId, context);
@@ -4859,6 +4873,7 @@ export class PocketApp {
             this.surfacePending.close();
             this.themes.close();
             await this.cacheKeeper.close();
+            this.compactCache.close();
             this.spend.close();
             this.limits.close();
             this.background.close();
