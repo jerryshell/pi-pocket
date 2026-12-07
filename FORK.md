@@ -191,10 +191,17 @@ next turn is asked:
 - Its usage counts in `pi.usage` and in the payer's spend, once per request; a restart reuses the task's memo.
 - PiP keeps its own summary, which leaves outside text out.
 - `PI_POCKET_COMPACT_CACHE=off` turns it off. A merge keeps that switch, and keeps
-  `test/extension-compaction.test.ts` turning it off: that test reads compactions through Pi Durable's summary.
+  `test/extension-compaction.test.ts` and `test/context-integrity.test.ts` turning it off: they read compactions
+  through Pi Durable's summary.
 
 Code: `src/server/compact-cache.ts`, and its wiring in `src/server/app.ts` (the recorder outside the cache
 keeper, the `CompactionTask` hook in `pocket-core`, and the close). Tests: `test/compact-cache.test.ts`.
+
+Upstream 0.33.1 adds `session-compact.ts`, which replaces what Pi Durable's `CompactionTask.summarize` sends,
+not where the summary comes from: it still asks with `cacheRetention: "none"`, so the two live together. It
+installs on `completeSimple`, inside the cache keeper and outside this module's recorder; this module installs
+last on `streamSimple` and marks its own request, so neither sees the other's summaries as a conversation's turn.
+Its telemetry rides in through `Harness.open`'s `telemetry` (`app.ts`).
 
 ### A browser page that closes after use
 
