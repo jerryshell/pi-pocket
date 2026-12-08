@@ -2,7 +2,7 @@
 
 The full tour. For setup, see the [README](../README.md).
 
-FORK.md describes the fork's own features: Command Code models, Loop, deleting an archived session from the
+FORK.md describes the fork's own features: Command Code models, Loop (with its `/loop-llm` judge), deleting an archived session from the
 list, Changes across a folder of repositories, History, version-level artifact deletion, cache miss notices,
 and a browser page that closes when Pi's run ends.
 

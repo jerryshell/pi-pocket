@@ -13,6 +13,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { Browsers } from "./browser.ts";
 import type { ClassifyRequest } from "./classify.ts";
+import type { CompleteRequest, CompleteResult } from "./complete.ts";
 import type { Gallery } from "./gallery.ts";
 import type { Role, User } from "./config.ts";
 import type { Goals } from "./goals.ts";
@@ -676,6 +677,15 @@ export interface PocketHost {
      * @experimental @since 0.31.0
      */
     classify(request: ClassifyRequest): Promise<Record<string, ClassifierAnswer>>;
+    /**
+     * One chat-model call outside any session (`complete.ts`): `request.prompt` in, the answer's words out, with the
+     * owner's stored provider sign-ins and keys. It has no tools and no session history, and it never wakes a session.
+     * It throws when the model is not a chat model here, when its provider has no stored sign-in or key, when the call
+     * fails, or when it runs past its time. A server started before 0.34 has no such member: check for it first.
+     *
+     * @experimental @since 0.34.0
+     */
+    complete(request: CompleteRequest, signal?: AbortSignal): Promise<CompleteResult>;
     /**
      * Register a model provider with Pi's model runtime, as a Pi extension does: `config` is Pi's own provider
      * configuration, including the models it starts with and how it refreshes them. The last registration of a name

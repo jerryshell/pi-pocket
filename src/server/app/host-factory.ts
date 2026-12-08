@@ -6,6 +6,7 @@ import { getAgentDir, type ProviderConfig } from "@earendil-works/pi-coding-agen
 import type { ConversationId, Registry } from "@earendil-works/pi-durable";
 import type { PocketApp } from "../app.ts";
 import { classifyThrough } from "../classify.ts";
+import { completeThrough } from "../complete.ts";
 import { ask, browserFor } from "../extension-points.ts";
 import { defang, quoted } from "../fence.ts";
 import type { ModelRequestShaper, PocketHost } from "../host.ts";
@@ -70,6 +71,8 @@ export function createPocketHost(
                 app.localClassifier,
                 signal,
             )) as PocketHost["classify"],
+        complete: ((request: Parameters<PocketHost["complete"]>[0], signal?: AbortSignal) =>
+            completeThrough(app.models, request, signal)) as PocketHost["complete"],
         registerModelProvider: (provider, config) =>
             internal.registerModelProvider(provider, config),
         registerWorkspaceProvider: (scheme, provider) =>

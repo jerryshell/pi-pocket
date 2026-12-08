@@ -21,6 +21,7 @@ import type {
     ImageContent,
     Model,
     ModelThinkingLevel,
+    Usage,
 } from "@earendil-works/pi-ai";
 import type { ProviderConfig, Skill } from "@earendil-works/pi-coding-agent";
 import type {
@@ -157,6 +158,88 @@ export interface WorkspaceProvider {
 }
 
 /**
+ * What one `host.complete` call takes: the model to ask, what to ask it, and the small limits of a one-off call.
+ * @since 0.34.0
+ * @experimental
+ */
+export interface CompleteRequest {
+    /**
+     * The chat model, `provider/modelId`; the id may hold more slashes. A classifier or image model is refused.
+     * @since 0.34.0
+     * @experimental
+     */
+    model: string;
+    /**
+     * What the model reads: one prompt, and optionally a system prompt to set its place.
+     * @since 0.34.0
+     * @experimental
+     */
+    prompt: string;
+    /**
+     * The system prompt, when the question needs one.
+     * @since 0.34.0
+     * @experimental
+     */
+    system?: string;
+    /**
+     * The most tokens the answer may take, 1 to 32,768. 4,096 by default.
+     * @since 0.34.0
+     * @experimental
+     */
+    maxTokens?: number;
+    /**
+     * How long the whole call may take, 1,000 to 600,000 ms. 120,000 by default.
+     * @since 0.34.0
+     * @experimental
+     */
+    timeoutMs?: number;
+}
+
+/**
+ * What one `host.complete` call gives back: the answer's words, and what the call used.
+ * @since 0.34.0
+ * @experimental
+ */
+export interface CompleteResult {
+    /**
+     * The answer's text: each text block, in order, with no other blocks. Empty when the model wrote none.
+     * @since 0.34.0
+     * @experimental
+     */
+    text: string;
+    /**
+     * Why the model stopped. `length` means the answer was cut at `maxTokens`.
+     * @since 0.34.0
+     * @experimental
+     */
+    stopReason: "stop" | "length" | "toolUse" | "error" | "aborted";
+    /**
+     * The provider's own reason, when it gave one.
+     * @since 0.34.0
+     * @experimental
+     */
+    rawStopReason?: string;
+    /**
+     * The provider's error, when `stopReason` is `error`.
+     * @since 0.34.0
+     * @experimental
+     */
+    errorMessage?: string;
+    /**
+     * The model that answered.
+     * @since 0.34.0
+     * @experimental
+     */
+    model: { provider: string; modelId: string };
+    /**
+     * The tokens the call used, as the provider counted them.
+     * @since 0.34.0
+     * @experimental
+     */
+    usage: Usage;
+}
+
+/**
  * What one `host.classify` call takes: what the model judges, and what it answers.
  * @since 0.31.0
  * @experimental
@@ -271,6 +354,15 @@ export interface Host {
      * @experimental
      */
     classify(request: ClassifyRequest): Promise<Record<string, ClassifierAnswer>>;
+    /**
+     * One chat-model call outside any session: `request.prompt` in, the answer's words out, through the owner's stored
+     * provider sign-ins and keys. It has no tools and no session history, and it never wakes a session. It throws when
+     * the model is not a chat model here, when its provider has no stored sign-in or key, when the call fails, or when
+     * it runs past its time. A server started before 0.34 has no such member: check for it first.
+     * @since 0.34.0
+     * @experimental
+     */
+    complete(request: CompleteRequest, signal?: AbortSignal): Promise<CompleteResult>;
     /**
      * Registers a model provider with Pi's model runtime, as a Pi extension does. `config` is Pi's own provider
      * configuration, including the models it starts with and how it refreshes them. The last registration of a name

@@ -147,6 +147,46 @@ One classifier-model call: typed questions about JSON state, answered by the mod
 
 A module that runs on a server older than 0.31.0 checks `typeof host.classify === "function"` first and works without it.
 
+### `complete`
+
+```ts
+complete(request: CompleteRequest, signal?: AbortSignal): Promise<CompleteResult>;
+```
+
+Since 0.34.0 · Experimental
+
+One chat-model call outside any session: `request.prompt` in, the answer's words out. It runs through Pi's model runtime with the owner's stored provider sign-ins and keys, exactly as a session's own model calls do. It has no tools and no session history, and it never wakes a session.
+
+- `model` is `provider/modelId` of a chat model. A classifier or image model is refused.
+- Calls run outside a session, so they have no tools, no folder, and no skills. Put what the model needs into `prompt` and `system`.
+- It resolves to `CompleteResult`: `text` (the text blocks joined, with no thinking or tool calls), `stopReason`, `rawStopReason`, `errorMessage`, `model`, and `usage`. `stopReason: "length"` means the answer was cut at `maxTokens`.
+- It throws when the model is not a chat model here, when its provider has no stored sign-in or key, when the call fails, and when it runs past `timeoutMs`.
+- What you put in `prompt` goes to that provider, and the owner pays for it as for any model call. Say so in your module's settings.
+- `signal` cancels the call with the caller's work.
+- A server started before 0.34 has no `complete`: check `typeof host.complete === "function"` first.
+
+A module that decides something with such a call should keep the text short and cap the tokens: a one-off call has no session to compact.
+
+### `CompleteRequest`
+
+Since 0.34.0 · Experimental
+
+- `model`: the chat model, `provider/modelId`.
+- `prompt`: what the model reads. It cannot be empty.
+- `system`: a system prompt, when the question needs one.
+- `maxTokens`: the most tokens the answer may take, 1 to 32,768. 4,096 by default.
+- `timeoutMs`: how long the whole call may take, 1,000 to 600,000 ms. 120,000 by default.
+
+### `CompleteResult`
+
+Since 0.34.0 · Experimental
+
+- `text`: the answer's text.
+- `stopReason`: `"stop"`, `"length"`, `"toolUse"`, `"error"`, or `"aborted"`.
+- `rawStopReason`, `errorMessage`: the provider's own words, when it gave them.
+- `model`: the `provider` and `modelId` that answered.
+- `usage`: the tokens the call used, as the provider counted them.
+
 ### `ClassifyRequest`
 
 Since 0.31.0 · Experimental

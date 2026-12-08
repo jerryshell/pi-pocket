@@ -58,9 +58,22 @@ Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode
   count in the session, across the loops started in it.
 - The status line shows **∞ loop**, with the round and the budget left once they exist. Its sheet shows the
   aim and the budget first, then **Stop the loop**, with how the loop works and ends below.
+- `/loop-llm on|off|ask|chat [budget] [aim]` starts the loop with a judge: after each answer a model reads
+  the aim and the session's last entries and says whether Pi goes on. `ask` uses a classifier model (the
+  Loop module's own setting, or the owner's choice in Providers) through `host.classify`; `chat` uses
+  `host.complete` (the session's model, or one the mode word names). A no ends the loop with the judge's
+  reason; a judge that answers nothing lets it go on, and one that reaches no verdict 3 rounds in a row ends
+  it, with a notice. `off` is the plain loop. The choice is kept in `pocket.loop`, so a later `/loop-on`
+  starts with it.
+- `host.complete(request, signal?)` (`src/server/complete.ts`) is one chat-model call outside any session:
+  `{ model, prompt, system?, maxTokens?, timeoutMs? }` in, `{ text, stopReason, model, usage }` out, through
+  the owner's stored sign-ins. Experimental, since 0.34.0, in `src/server/host.ts`, `types/pocket.d.ts`,
+  `docs/extensions/reference/host.md`, and `docs/extensions/policies/api-stability.md`.
 
 Code: `src/server/extensions/loop.ts` and `src/server/extensions/loop/`, with `loop.ts` in `reload.ts`
-(`ORDER`). Tests: `test/loop.test.ts` and `test/loop-ui.test.ts`.
+(`ORDER`); `src/server/complete.ts` and `src/server/app/host-factory.ts` for `host.complete`;
+`src/server/classifier-activity.ts` (the `loop` source). Tests: `test/loop.test.ts`,
+`test/loop-llm.test.ts`, `test/complete.test.ts`, and `test/loop-ui.test.ts`.
 
 ### Session removal's links
 

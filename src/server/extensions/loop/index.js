@@ -208,7 +208,16 @@ export default function setup(pocket) {
                 ${loop.round ? `Round ${loop.round}. ` : ""}Running since ${began(loop.at)}.
             </p>
             <p class="loop-sheet-budget muted small">${budgetLine()}</p>
-            <p class="loop-sheet-meta muted small">Every round is a message and model calls.</p>
+            ${
+                loop.judge && loop.judge !== "off"
+                    ? html`<p class="loop-sheet-meta muted small">
+                          A judge model reads the aim and the session after each answer, and decides
+                          whether Pi goes on. A judge that cannot answer lets the loop go on.
+                      </p>`
+                    : html`<p class="loop-sheet-meta muted small">
+                          Every round is a message and model calls.
+                      </p>`
+            }
             ${problem === "" ? null : html`<p class="loop-sheet-problem">${problem}</p>`}
             ${
                 pocket.me()?.role === "viewer"

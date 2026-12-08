@@ -46,6 +46,8 @@ export const PAGES = {
         "Compaction",
         "InboxApi",
         "ClassifyRequest",
+        "CompleteRequest",
+        "CompleteResult",
         "AskRequest",
         "AskField",
         "AskAnswer",
