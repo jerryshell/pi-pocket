@@ -1345,6 +1345,8 @@ const ICONS = {
     sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
     chat: "M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z",
     fork: "M6 3v12M18 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM18 9a9 9 0 01-9 9",
+    // Handing a task to a worker: an arrow out of this session's box.
+    handoff: "M3 5h7v14H3zM9 12h11M16 8l4 4-4 4",
     command: "M9 6a3 3 0 10-3 3h12a3 3 0 10-3-3v12a3 3 0 103-3H6a3 3 0 103 3z",
     sidebar: "M4 4h16v16H4zM9 4v16",
     tiles: "M3 5h12v14H3zM17 5h4v6h-4zM17 13h4v6h-4z",

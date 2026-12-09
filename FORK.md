@@ -79,7 +79,8 @@ Code: `src/server/extensions/loop.ts` and `src/server/extensions/loop/`, with `l
 
 A session can give its task to a background worker and go on with something else.
 
-- `/handoff [note]`, a session's actions (**Hand off this task**), or `POST /api/c/:id/handoff`: the run stops
+- `/handoff [note]`, a session's actions (**Hand off this task**), the top bar while the session is at work, or
+  `POST /api/c/:id/handoff`: the run stops
   as a person's Stop stops it, a brief written from the conversation goes to a new linked session, and this
   session's context starts again with a note that names the worker. **Keep this context** starts the worker
   without the reset.
@@ -103,7 +104,8 @@ Code: `src/server/handoff.ts` (the task and `Commands.handoff`), `compact-cache.
 `session-compact.ts` (`summarySourceChars`), `linked-sessions.ts` (`start` for a person),
 `docs.ts` (`HandoffsDoc`), `commands.ts`, `commands/queue.ts`, `http/conversation-routes.ts`, `app.ts` (the
 task registered), `web/actions.js`, `web/commands.js`, `web/sheets.js`, `web/sheets/handoff.js`,
-`web/sheets/session.js`, and `web/style.css`. Tests: `test/handoff.test.ts` and `test/handoff-ui.test.ts`.
+`web/sheets/session.js`, `web/app.js` (the top bar's button), `web/ui.js` (its icon), and `web/style.css`.
+Tests: `test/handoff.test.ts` and `test/handoff-ui.test.ts`.
 
 ### Session removal's links
 

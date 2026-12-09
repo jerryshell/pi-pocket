@@ -6,6 +6,7 @@ import {
     modelTexts,
     newSession,
     openApp,
+    owner,
     root,
     scriptedModel,
     until,
@@ -16,6 +17,8 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import type { FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { Browsers } from "../src/server/browser.ts";
 import { findBrowser } from "../src/server/browser/discovery.ts";
@@ -27,6 +30,23 @@ const real = {
     skip: findBrowser() === undefined ? "no Chromium-based browser on this machine" : false,
 } as const;
 const NOTE = "Finish the last two webhooks, then run pnpm test:unit.";
+const BRIEF = "## Goal\nFinish the migration of the webhooks.";
+
+/** A request the test holds open: the run it belongs to stays busy until it is released. */
+let gate: Promise<void> | undefined;
+
+let open = () => {};
+
+const route: FauxResponseStep = async () => {
+    if (gate !== undefined) {
+        const waiting = gate;
+
+        gate = undefined;
+        await waiting;
+    }
+
+    return fauxAssistantMessage([fauxText(BRIEF)]);
+};
 
 let app: App;
 let server: Server;
@@ -58,7 +78,7 @@ before(async () => {
         return;
     }
 
-    app = await openApp(scriptedModel());
+    app = await openApp(scriptedModel(route));
     session = await newSession(app, work);
     server = createServer(
         createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }),
@@ -175,4 +195,45 @@ test("a session's actions open the handoff sheet, and it hands the task over", r
 
     assert.match(brief, /<linked-session-message>/);
     assert.ok(brief.includes(NOTE), "the note, word for word");
+});
+
+test("the top bar hands the running task off", real, async () => {
+    const id = await newSession(app, work);
+
+    gate = new Promise((release) => {
+        open = release;
+    });
+    void app.commands.submit(id, owner(app), {
+        text: "keep the run busy",
+        requestId: crypto.randomUUID(),
+    });
+
+    await page.navigate(`${base}/s/${id}`);
+    await see(
+        `return JSON.stringify(document.querySelector('.topbar [aria-label="Hand off this task"]') !== null)`,
+        "the top bar's handoff button",
+    );
+    await page.evaluate(`
+        document.querySelector('.topbar [aria-label="Hand off this task"]').click();
+
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify(document.querySelector('[aria-label="What the worker should know"]') !== null)`,
+        "the handoff sheet",
+    );
+
+    // The run comes back as the stop lands on it.
+    open();
+    await settle();
+    await page.evaluate(`
+        [...document.querySelectorAll('.sheet-actions .button')]
+            .find((each) => each.textContent.trim() === 'Hand off').click();
+
+        return 'null';
+    `);
+
+    await until(() => workerOf(id) !== undefined, "the worker", 20_000);
+    await until(() => !app.isBusy(id), "the stopped run");
+    assert.equal(workerOf(id)!.cwd, work);
 });

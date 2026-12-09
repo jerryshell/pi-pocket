@@ -174,6 +174,34 @@ defineItem("topbar", {
         );
     },
 });
+// A task at work can go to a worker (`handoff.ts`): the session's own actions offer the same when it is idle.
+defineItem("topbar", {
+    id: "core:handoff",
+    label: "Hand off this task",
+    order: 150,
+    render() {
+        const { view } = store.state;
+        const conversation = view.conversation;
+        const open =
+            view.live?.busy === true &&
+            conversation?.kind === "session" &&
+            conversation.pip === undefined &&
+            canSteer() &&
+            !scoped();
+
+        return (
+            open &&
+            html`<button
+                class="icon-button quiet-phone"
+                aria-label="Hand off this task"
+                title="Hand off this task to a worker"
+                onClick=${() => openSheet({ type: "handoff", id: conversation.id })}
+            >
+                <${Icon} name="handoff" />
+            </button>`
+        );
+    },
+});
 defineItem("topbar", {
     id: "core:changes",
     label: "Changes",
