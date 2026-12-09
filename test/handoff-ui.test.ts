@@ -237,3 +237,36 @@ test("the top bar hands the running task off", real, async () => {
     await until(() => !app.isBusy(id), "the stopped run");
     assert.equal(workerOf(id)!.cwd, work);
 });
+
+test("the top bar and the menu's places offer the handoff", real, async () => {
+    const id = await newSession(app, work);
+
+    await page.navigate(`${base}/s/${id}`);
+    await see(
+        `return JSON.stringify(document.querySelector('.topbar [aria-label="Hand off this task"]') !== null)`,
+        "the top bar's button while idle",
+    );
+
+    await page.evaluate(`
+        const { openSheet } = await import('/store.js');
+
+        openSheet({ type: 'menu' });
+
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify([...document.querySelectorAll('.place')].some((each) =>
+            each.dataset.place === 'handoff'))`,
+        "the Hand off place",
+    );
+    await page.evaluate(`
+        [...document.querySelectorAll('.place')]
+            .find((each) => each.dataset.place === 'handoff').click();
+
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify(document.querySelector('[aria-label="What the worker should know"]') !== null)`,
+        "the sheet from the places",
+    );
+});

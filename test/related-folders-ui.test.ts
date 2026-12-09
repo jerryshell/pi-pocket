@@ -195,3 +195,33 @@ test("the related folders sheet lists a folder, adds one, and removes it", real,
         "the empty list on the server",
     );
 });
+
+test("its top bar button stays with no folders, and the menu's places open it", real, async () => {
+    await page.navigate(`${base}/s/${session}`);
+    await see(
+        `return JSON.stringify(document.querySelector('.topbar [data-module="related-folders"]') !== null)`,
+        "the top bar's button with none",
+    );
+    await page.evaluate(`
+        const { openSheet } = await import('/store.js');
+
+        openSheet({ type: 'menu' });
+
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify([...document.querySelectorAll('.place')].some((each) =>
+            each.dataset.place === 'related'))`,
+        "the Related folders place",
+    );
+    await page.evaluate(`
+        [...document.querySelectorAll('.place')]
+            .find((each) => each.dataset.place === 'related').click();
+
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify(document.querySelector('.related-working') !== null)`,
+        "the sheet from the places",
+    );
+});

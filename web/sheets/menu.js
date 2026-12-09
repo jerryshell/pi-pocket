@@ -5,7 +5,12 @@ import { recordKey, shortcutKeys, shortcutText } from "../assistant-shortcut.js"
 import { browserAvailable, displayUrl, setBrowserOpen } from "../browser.js";
 import { chatUnread } from "../chat.js";
 import { schedulesAvailable, triggersOn, watchAvailable, watchPr } from "../commands.js";
-import { extensionMenuItems, safeMode } from "../extension-ui.js";
+import {
+    extensionMenuItems,
+    moduleSheetReady,
+    openModuleSheet,
+    safeMode,
+} from "../extension-ui.js";
 import { hostMenu } from "../embedder.js";
 import { useChanges } from "../diff.js";
 import { filesAvailable, setFilesOpen } from "../files-panel.js";
@@ -127,6 +132,31 @@ const PLACES = [
         },
     },
     {
+        id: "core:handoff",
+        label: "Hand off",
+        place: () =>
+            canSteer() &&
+            !scoped() &&
+            !store.state.view.conversation?.pip && {
+                icon: "handoff",
+                run: () => openSheet({ type: "handoff", id: store.state.conversationId }),
+            },
+    },
+    {
+        // The module's own sheet, which a built-in module adds while it is on (`related-folders/index.js`).
+        id: "core:related",
+        label: "Related folders",
+        place: () =>
+            canSteer() &&
+            moduleSheetReady("related-folders", "related") && {
+                icon: "folder",
+                run: () =>
+                    openModuleSheet("related-folders", "related", {
+                        id: store.state.conversationId,
+                    }),
+            },
+    },
+    {
         id: "core:browser",
         label: "Browser",
         place() {
@@ -235,7 +265,8 @@ PLACES.forEach(({ id, label, place }, index) =>
     }),
 );
 
-const COMMON = new Set(["core:files", "core:changes", "core:find"]);
+// What the menu's Places group and the phone's places sheet show: the session's own places, with the handoff.
+const COMMON = new Set(["core:files", "core:changes", "core:handoff", "core:related", "core:find"]);
 
 function PlacesGrid({ changes = null, common }) {
     const places = slotItems("places", { changes });

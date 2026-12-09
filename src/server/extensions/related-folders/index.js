@@ -1,5 +1,6 @@
 // Related folders' browser module: a sheet that lists the folders Pi may work with besides the session's own, a folder
-// picker to add one, a hold-menu action, a launcher item, and a top bar button while the open session has some. It uses
+// picker to add one, a hold-menu action, a launcher item, and a top bar button while a session is open (the menu's places
+// have one too, from core). It uses
 // only `pocket`. The list itself is core's: the prompt, a fork, and a subagent read it on the server.
 export const pocketApi = 2;
 
@@ -46,23 +47,26 @@ export default function setup(pocket) {
     let topbar = null;
     let launcher = null;
 
+    /** The button is there while a session is open, as the menu's place is: its badge says how many it has, if any. */
     const syncTopbar = (id, count) => {
-        if (id === null || count === 0) {
+        if (id === null) {
             topbar?.remove();
             topbar = null;
 
             return;
         }
 
+        const title = count === 0 ? "Related folders" : `${String(count)} related folders`;
+
         if (topbar !== null) {
-            topbar.update({ badge: count, title: `${String(count)} related folders` });
+            topbar.update({ badge: count, title });
 
             return;
         }
 
         topbar = pocket.topbar({
             id: "related",
-            title: `${String(count)} related folders`,
+            title,
             icon: "folder",
             badge: count,
             run: () => openFor(pocket.conversationId()),

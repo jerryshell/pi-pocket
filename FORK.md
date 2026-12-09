@@ -79,8 +79,8 @@ Code: `src/server/extensions/loop.ts` and `src/server/extensions/loop/`, with `l
 
 A session can give its task to a background worker and go on with something else.
 
-- `/handoff [note]`, a session's actions (**Hand off this task**), the top bar while the session is at work, or
-  `POST /api/c/:id/handoff`: the run stops
+- `/handoff [note]`, a session's actions (**Hand off this task**), the top bar (always, for a session), the
+  menu's places, or `POST /api/c/:id/handoff`: the run stops
   as a person's Stop stops it, a brief written from the conversation goes to a new linked session, and this
   session's context starts again with a note that names the worker. **Keep this context** starts the worker
   without the reset.
@@ -122,8 +122,9 @@ Code: `session-cleanup.ts` (`#removeOne`), `commands/fork.ts` (`#fork`). Tests: 
 
 A session can work with other local folders besides its working folder.
 
-- A session's hold menu, the launcher, and a top bar button open **Related folders**. Up to 12 per session,
-  stored in `pocket.context-folders`. The top bar button shows their count while the open session has some.
+- A session's hold menu, the launcher, a top bar button, and the menu's places open **Related folders**. Up to
+  12 per session, stored in `pocket.context-folders`. The top bar button is there while a session is open,
+  with their count when it has some.
 - Pi's prompt lists the paths and one rule: read each project's `AGENTS.md` or README before changing it, use absolute
   paths, and treat its branch, tests, and dependencies as independent. The working folder's project settings, skills,
   and worktree apply to it only.
