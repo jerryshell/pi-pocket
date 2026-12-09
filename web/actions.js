@@ -80,6 +80,17 @@ export const actions = {
     /** Undo the uncommitted changes to one file. */
     revert: (path, repo) => api(`c/${current()}/changes/revert`, repo ? { path, repo } : { path }),
     abort: () => api(`c/${current()}/abort`, {}),
+    /**
+     * Hand this session's work to a worker (`handoff.ts`): a Stop, a brief from the conversation, and a fresh context
+     * here unless `keep`. The answer names the task, which runs on.
+     */
+    handoff: (id, note, worktree, keep, requestId = uid()) =>
+        api(`c/${id ?? current()}/handoff`, {
+            ...(note ? { note } : {}),
+            ...(worktree ? { worktree: true } : {}),
+            ...(keep ? { keep: true } : {}),
+            requestId,
+        }),
     /** Send the request of a run that waits for its provider's limit now, not at its time. */
     retryLimit: (id = current()) => api(`c/${id}/limit/retry`, {}),
     chat: (text, quote) =>

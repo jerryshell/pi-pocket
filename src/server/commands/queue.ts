@@ -52,7 +52,7 @@ export class RunQueue {
     async abort(
         id: ConversationId,
         user: User,
-        cause?: { by: "lead" | "deadline"; note?: string },
+        cause?: { by: "person" | "lead" | "deadline"; note?: string },
     ): Promise<{ withdrawn: number }> {
         const app = this.#app;
 
@@ -83,7 +83,7 @@ export class RunQueue {
 
         if (busy || held > 0) {
             const what =
-                cause === undefined
+                cause === undefined || cause.by === "person"
                     ? "stopped the run"
                     : `stopped the run, through ${cause.by === "lead" ? "Pi in the lead session" : "the stall watch of its lead"}`;
 

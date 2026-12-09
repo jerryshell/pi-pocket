@@ -246,6 +246,18 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // Hand this session's work to a worker (`handoff.ts`): a Stop, a brief, and a fresh context here.
+    if (third === "handoff" && method === "POST") {
+        const body = await readJson<{
+            requestId?: unknown;
+            note?: unknown;
+            worktree?: unknown;
+            keep?: unknown;
+        }>(request);
+
+        return json(response, 200, await app.commands.handoff(id, user, body));
+    }
+
     if (third === "instructions" && method === "POST") {
         const body = await readJson<{ text?: unknown }>(request);
 

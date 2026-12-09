@@ -81,6 +81,11 @@ function sessionItems(session) {
                 run: () => store.set({ sheet: { type: "rename", id } }),
             },
             starts && { label: "Fork", run: () => fork(id) },
+            starts && {
+                label: "Hand off this task",
+                opens: true,
+                run: () => store.set({ sheet: { type: "handoff", id } }),
+            },
             starts && { label: "New session in this folder", run: () => newIn(session.cwd) },
             starts &&
                 collab() && {

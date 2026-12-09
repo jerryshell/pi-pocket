@@ -3,6 +3,7 @@ import { browserAvailable, openInBrowser, toggleBrowser } from "./browser.js";
 import { filesAvailable, toggleFiles } from "./files-panel.js";
 import { branchAvailable } from "./sheets/branch.js";
 import { memoryAvailable, remember } from "./sheets/memory.js";
+import { handOff } from "./sheets/handoff.js";
 import { togglePeeks } from "./peeks.js";
 import { askPip, openPip, pipAvailable } from "./pip.js";
 import { actions, collab, navigate, notify, openSheet, scoped, store } from "./store.js";
@@ -241,6 +242,16 @@ const COMMANDS = [
         args: "[handoff note]",
         description: "Start a new context: Pi starts fresh, history stays",
         run: (arg) => actions.reset(arg || undefined),
+    },
+    {
+        name: "handoff",
+        args: "[note]",
+        description: "Hand this task to a background worker and start a fresh context here",
+        available: () => isSession() && !scoped() && !store.state.view.conversation?.pip,
+        run: (arg) =>
+            arg === ""
+                ? openSheet({ type: "handoff" })
+                : handOff(store.state.conversationId, { note: arg, worktree: false, keep: false }),
     },
     {
         name: "instructions",

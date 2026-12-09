@@ -1852,13 +1852,15 @@ export class LinkedSessions implements LinkedSessionsApi {
         source: ConversationId,
         request: StartRequest,
         key: string,
+        /** The person to act for, from core code (`handoff.ts`); the actor's, or the session's requester, when left out. */
+        as?: User,
     ): Promise<{
         session: ConversationId;
         address: string;
         answers: boolean;
         worktree?: { path: string; branch: string };
     }> {
-        return this.#start(source, request, key);
+        return this.#start(source, request, key, undefined, as);
     }
 
     async #start(
@@ -1866,6 +1868,7 @@ export class LinkedSessions implements LinkedSessionsApi {
         request: StartRequest,
         key: string,
         actor?: RequestActor,
+        as?: User,
     ): Promise<{
         session: ConversationId;
         address: string;
@@ -1893,9 +1896,13 @@ export class LinkedSessions implements LinkedSessionsApi {
         const previous = (
             await app.harness.snapshot(LinkedSessionCallsDoc, source, actor?.context ?? context)
         )?.items[token];
-        const user = actor?.current() ?? this.#caller(source, previous);
+        const user = as ?? actor?.current() ?? this.#caller(source, previous);
 
         if (actor !== undefined && previous !== undefined && previous.by !== user.id) {
+            throw new HttpError(409, "This start key belongs to another person.");
+        }
+
+        if (as !== undefined && previous?.by !== undefined && previous.by !== as.id) {
             throw new HttpError(409, "This start key belongs to another person.");
         }
 

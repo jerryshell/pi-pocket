@@ -75,6 +75,36 @@ Code: `src/server/extensions/loop.ts` and `src/server/extensions/loop/`, with `l
 `src/server/classifier-activity.ts` (the `loop` source). Tests: `test/loop.test.ts`,
 `test/loop-llm.test.ts`, `test/complete.test.ts`, and `test/loop-ui.test.ts`.
 
+### Handing a task to a worker
+
+A session can give its task to a background worker and go on with something else.
+
+- `/handoff [note]`, a session's actions (**Hand off this task**), or `POST /api/c/:id/handoff`: the run stops
+  as a person's Stop stops it, a brief written from the conversation goes to a new linked session, and this
+  session's context starts again with a note that names the worker. **Keep this context** starts the worker
+  without the reset.
+- The worker is an ordinary linked session (`linked-sessions.ts`), so its final answer comes back here by
+  itself and wakes an idle session, as a team's does. The work bar, the session tree, and Stop work as for any
+  worker. **Own git worktree** gives it a branch of its own.
+- The brief is the compaction summary the provider's cache can still serve, asked through
+  `CompactCache.draft`: the conversation's own messages plus one instruction while its last request is on
+  record, else one serialized message with `cacheRetention: "none"` and no cache written. The person's note
+  goes into the request and after the summary word for word. A summary that cannot be written falls back to
+  what Pi said last and the note, and says so.
+- One durable task (`pocket.handoff`) runs stop, brief, start, reset: the brief waits in a memo, the worker
+  starts under the request id (its first message goes once), and the reset goes as a write submission under
+  its own request id. A worker that cannot start ends the task before the reset, so the context is as it was.
+- Checks a person's Stop and send make: who drives, plan mode, the owner's subagent-model list, an invited
+  viewer, an archived session, PiP, and a worker (a linked session cannot hand work on). The model list is
+  checked before the run stops.
+- A handoff adds no `RunStop` reason: the stop is `by: "person"` with a `note` (`commands/queue.ts`).
+
+Code: `src/server/handoff.ts` (the task and `Commands.handoff`), `compact-cache.ts` (`draft`),
+`session-compact.ts` (`summarySourceChars`), `linked-sessions.ts` (`start` for a person),
+`docs.ts` (`HandoffsDoc`), `commands.ts`, `commands/queue.ts`, `http/conversation-routes.ts`, `app.ts` (the
+task registered), `web/actions.js`, `web/commands.js`, `web/sheets.js`, `web/sheets/handoff.js`,
+`web/sheets/session.js`, and `web/style.css`. Tests: `test/handoff.test.ts` and `test/handoff-ui.test.ts`.
+
 ### Session removal's links
 
 Sessions leave through Session cleanup, as upstream has it. The fork fixes two edges of a removal:
@@ -249,19 +279,20 @@ upstream behavior around it. For `package.json`, resolve dependencies and run `n
 `package-lock.json`.
 Merge docs by hand, keeping both sides' facts. [docs/map.md](docs/map.md) owns file descriptions.
 
-| Area                      | Shared files                                                                                                                                                                                             |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command Code              | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`)                                                                                                                                                 |
-| Loop                      | `reload.ts` (`ORDER`)                                                                                                                                                                                    |
-| Session removal's links   | `session-cleanup.ts` (`linkedFrom`), `commands/fork.ts` (`#fork`'s `DeletedDoc` check)                                                                                                                   |
-| Related folders           | `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extensions/prompt.ts`, `extensions/subagents.ts`, `reload.ts` (`ORDER`)                                                                  |
-| Changes, History, remote  | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/actions.js`, `web/style.css`, `web/sheets/branch.js`                     |
-| Artifacts                 | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                    |
-| Cache miss notices        | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/transcript-entries.js`, `web/status-line.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css` |
-| Browser                   | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                                 |
-| Where the node comes from | `src/launcher/main.ts`, `npm-install.ts`, `onnx-runtime.ts`, `extensions/local-models/local-model.ts`                                                                                                    |
-| Formatting and build      | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                                 |
-| Workflow and docs         | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                |
+| Area                      | Shared files                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Command Code              | `reload.ts` (`ORDER`), `limit-gate.ts` (`RECORDS_FETCH`)                                                                                                                                                                                                                                                                                                                                                           |
+| Loop                      | `reload.ts` (`ORDER`)                                                                                                                                                                                                                                                                                                                                                                                              |
+| Handoff                   | `commands.ts` (`abort`'s cause, `handoff`), `commands/queue.ts` (`abort`), `linked-sessions.ts` (`start`), `compact-cache.ts` (`draft`), `session-compact.ts` (`summarySourceChars`), `docs.ts` (`HandoffsDoc`), `app.ts` (the task list), `http/conversation-routes.ts`, `extension-web.ts` (`BUILT_IN_COMMANDS`), `web/actions.js`, `web/commands.js`, `web/sheets.js`, `web/sheets/session.js`, `web/style.css` |
+| Session removal's links   | `session-cleanup.ts` (`linkedFrom`), `commands/fork.ts` (`#fork`'s `DeletedDoc` check)                                                                                                                                                                                                                                                                                                                             |
+| Related folders           | `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extensions/prompt.ts`, `extensions/subagents.ts`, `reload.ts` (`ORDER`)                                                                                                                                                                                                                                                                            |
+| Changes, History, remote  | `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts`, `web/app.js`, `web/diff.js`, `web/actions.js`, `web/style.css`, `web/sheets/branch.js`                                                                                                                                                                                                                               |
+| Artifacts                 | `artifacts.ts`, `http/conversation-routes.ts`, `web/sheets/viewers.js`, `web/sheets/all-artifacts.js`, `web/rich.js`, `web/style.css`                                                                                                                                                                                                                                                                              |
+| Cache miss notices        | `projection.ts`, `room.ts`, `entry-presentation.ts`, `web/turns.js`, `web/transcript.js`, `web/transcript-entries.js`, `web/status-line.js`, `web/theme.js`, `web/sheets/appearance.js`, `web/style.css`                                                                                                                                                                                                           |
+| Browser                   | `browser.ts`, `browser/page.ts`, `extensions/browser.ts`                                                                                                                                                                                                                                                                                                                                                           |
+| Where the node comes from | `src/launcher/main.ts`, `npm-install.ts`, `onnx-runtime.ts`, `extensions/local-models/local-model.ts`                                                                                                                                                                                                                                                                                                              |
+| Formatting and build      | `package.json`, `package-lock.json`, `.oxfmtrc.json`, `.oxlintrc.json`, `nix/package.nix`; Oxfmt's line breaks elsewhere                                                                                                                                                                                                                                                                                           |
+| Workflow and docs         | `AGENTS.md`, `CONTRIBUTING.md`, `docs/self-editing.md`, `docs/architecture.md`, `README.md`, `FORK.md`, `docs/features.md`, `docs/map.md`                                                                                                                                                                                                                                                                          |
 
 A merge deletes `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and `eslint.config.js` if upstream
 brings them back.

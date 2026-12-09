@@ -53,6 +53,14 @@ import {
     type Hiding,
     SubagentFailures,
 } from "./commands/subagent-failures.ts";
+import {
+    type HandoffRequest,
+    type HandoffResult,
+    type HandoffStep,
+    Handoffs,
+    handoffTask,
+    type Handoff,
+} from "./handoff.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -100,6 +108,8 @@ export class Commands {
     readonly interruptTask: Task<Interrupt, { phase: "send" }, null, object>;
 
     readonly resendTask: ReturnType<typeof resendTask>;
+    /** A handoff (`handoff.ts`): a Stop, a brief, the worker, and a new context, in one task. */
+    readonly handoffTask: Task<Handoff, HandoffStep, HandoffResult, object>;
     readonly #canSteer: CanSteer;
     readonly #sessions: SessionCommands;
     readonly #prep: MessagePrep;
@@ -107,6 +117,7 @@ export class Commands {
     readonly #queue: RunQueue;
     readonly #automations: Automations;
     readonly #forks: Forks;
+    readonly #handoffs: Handoffs;
 
     constructor(app: PocketApp) {
         this.#app = app;
@@ -133,6 +144,8 @@ export class Commands {
         this.#queue = new RunQueue(app, this.#canSteer, this.interruptTask);
         this.#automations = new Automations(app);
         this.#forks = new Forks(app, this.#sessions, this.#prep, this.#queue, this.resendTask);
+        this.handoffTask = handoffTask(app);
+        this.#handoffs = new Handoffs(app, this.handoffTask);
     }
 
     /** Start a session in a folder; with `worktree`, in a git worktree of its own made from that folder. */
@@ -556,14 +569,26 @@ export class Commands {
 
     /**
      * Stop the run. Anyone who can steer may, even while someone else drives: stopping is the safe direction. With
-     * `cause`, its lead session or the stall watch stops it (`RunQueue.abort`).
+     * `cause`, its lead session or the stall watch stops it (`RunQueue.abort`); a handoff stops it as its person's Stop.
      */
     abort(
         id: ConversationId,
         user: User,
-        cause?: { by: "lead" | "deadline"; note?: string },
+        cause?: { by: "person" | "lead" | "deadline"; note?: string },
     ): Promise<{ withdrawn: number }> {
         return this.#queue.abort(id, user, cause);
+    }
+
+    /**
+     * Hand this session's work to a linked worker: a Stop, a brief written from the conversation, and a fresh context
+     * here (`handoff.ts`). The worker's final answer comes back as a report.
+     */
+    handoff(
+        id: ConversationId,
+        user: User,
+        request: HandoffRequest,
+    ): Promise<{ taskId: number; requestId: string }> {
+        return this.#handoffs.handoff(id, user, request);
     }
 
     /** Drop revoked people's queued and held inputs before recovery resumes or revoked runs stop. */

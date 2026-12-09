@@ -49,11 +49,18 @@ import type { PocketApp } from "./app.ts";
 import { describe } from "./errors.ts";
 import { clip, defang } from "./fence.ts";
 import { noWait } from "./limit-gate.ts";
+import {
+    SESSION_SUMMARIZATION_SYSTEM_PROMPT,
+    sessionSummaryPrompt,
+    summarySourceChars,
+} from "./session-compact.ts";
 
 /** Tokens of summary the model may write, before Pi's settings' own room for it. */
 const SUMMARY_TOKENS = 8192;
 /** The longest summary kept, in characters. */
 const SUMMARY_CHARS = 16_000;
+/** The longest handoff brief kept, in characters: a linked session's first message allows 20,000 (`linked-sessions.ts`). */
+const BRIEF_CHARS = 14_000;
 /** The memo a compaction's summary waits in, so a restart does not pay for it again. */
 const SUMMARY_MEMO = "pocket.compact-summary";
 /** What a cached prefix is assumed to live for when a provider reports caching but declares no lifetime (OpenAI). */
@@ -236,6 +243,20 @@ function instructionFor(focus: string | undefined): string {
     return asked === undefined || asked === ""
         ? INSTRUCTION
         : `${INSTRUCTION}\n\nAdditional focus: ${asked}`;
+}
+
+/**
+ * What a handoff brief asks for: the same checkpoint summary, written for the agent that takes the work over, with
+ * the person's note as its focus.
+ */
+function briefInstruction(note: string | undefined): string {
+    const asked = note?.trim();
+    const forAnother =
+        "Another agent continues this work in a new session and sees only this summary: make the next steps concrete, and keep every file path, branch, command, and error message it needs.";
+
+    return asked === undefined || asked === ""
+        ? `${INSTRUCTION}\n\n${forAnother}`
+        : `${INSTRUCTION}\n\n${forAnother}\n\nThe person handing it over adds: ${asked}`;
 }
 
 /** The summary of a clean stop with text and no tool call; anything else is not a summary. */
@@ -451,6 +472,106 @@ export class CompactCache {
         );
 
         return { kind: "summary", summary: kept.summary };
+    }
+
+    /**
+     * A handoff brief (`handoff.ts`): the conversation summarized for a linked session that goes on with the work, with
+     * the person's note when there is one. A compaction's own request cannot be reused as it is, since a handoff comes
+     * after a run ended: the conversation's own prompt is repeated when the cache still serves it, and otherwise one
+     * serialized message asks for the summary with no cache written. Either way the request is marked, so it is never a
+     * turn of the conversation. Throws when no summary comes back; the caller falls back to a shorter brief.
+     */
+    async draft(
+        id: ConversationId,
+        note: string | undefined,
+        context: Context,
+    ): Promise<{ text: string; cached: boolean }> {
+        const agent = await this.#app.agentState(id);
+        const ref = agent?.model;
+        const model =
+            ref === undefined ? undefined : this.#app.models.getModel(ref.provider, ref.modelId);
+
+        if (model === undefined) {
+            throw new Error("the session has no model to write a brief with");
+        }
+
+        const now = this.#deps.now();
+        const focus = note?.trim() === "" ? undefined : note?.trim();
+        const messages = (await (await this.#app.conversation(id)).context(context)).messages;
+        const sessionId = (await this.#app.harness.snapshot(ProviderDoc, id, context))?.sessionId;
+        const last = sessionId === undefined ? undefined : this.#last.get(sessionId);
+        const maxTokens = this.#room(model);
+        const asked: Message = {
+            role: "user",
+            content: [{ type: "text", text: briefInstruction(focus) }],
+            timestamp: now,
+        };
+        let added = 0;
+
+        for (const message of messages.slice(last?.count ?? messages.length)) {
+            added += estimateMessageTokens(message);
+        }
+
+        const warm =
+            last !== undefined &&
+            whyNot({
+                last,
+                model,
+                prefix: prefixHash(messages.slice(0, last.count)),
+                answer: followsAnswer(messages),
+                added,
+                instruction: estimateMessageTokens(asked),
+                maxTokens,
+                now,
+            }) === undefined;
+        const system: Message = {
+            role: "system",
+            content: SESSION_SUMMARIZATION_SYSTEM_PROMPT,
+            timestamp: now,
+        };
+        const source: Message = {
+            role: "user",
+            content: [
+                {
+                    type: "text",
+                    text: sessionSummaryPrompt(
+                        messages,
+                        focus,
+                        summarySourceChars(model.contextWindow, maxTokens),
+                    ),
+                },
+            ],
+            timestamp: now,
+        };
+        const request = warm ? { messages: [...messages, asked] } : { messages: [system, source] };
+        // A brief is never worth a wait for a limit, as Pi Durable's own summary is not.
+        const options: Marked = noWait({
+            ...(warm ? last!.options : {}),
+            maxTokens,
+            ...(warm ? {} : { cacheRetention: "none" as const }),
+            ...(warm || sessionId === undefined ? {} : { sessionId }),
+            [SUMMARY_REQUEST]: true,
+            ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
+        });
+        const message = await this.#app.models.completeSimple(model, request, options);
+        const usage = message.usage;
+        const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
+
+        this.#deps.log(
+            `Wrote a handoff brief: ${String(prompt)} prompt tokens, ${String(usage.cacheRead)} read from the cache.`,
+        );
+
+        await this.#count(id, message);
+
+        const summary = summaryOf(message);
+
+        if (summary === undefined) {
+            throw new Error(
+                `the brief came back without a summary: ${message.errorMessage ?? (message.stopReason === "length" ? "it ran out of room" : message.stopReason)}`,
+            );
+        }
+
+        return { text: clip(defang(summary), BRIEF_CHARS), cached: warm };
     }
 
     /** The tokens the model may write as a summary: Pi's room for one, its own output cap, and this module's ceiling. */

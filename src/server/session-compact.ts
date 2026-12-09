@@ -52,6 +52,16 @@ const MIN_USER_TRIM_CAP = 400;
 const PROTECTED_TAIL_PARTS = 6;
 const MISSING_RESULT_TEXT = "Tool result unavailable: history ends before this call completed.";
 
+/** The chars of a conversation a summary sends, for a model with this window and this room for the summary itself. */
+export function summarySourceChars(contextWindow: number, maxTokens: number): number {
+    const windowChars =
+        contextWindow > 0
+            ? Math.max(MIN_SOURCE_CHARS, Math.floor((contextWindow - maxTokens - 4_096) * 2.5))
+            : DEFAULT_MAX_SOURCE_CHARS;
+
+    return Math.min(MAX_SOURCE_CHARS_CAP, windowChars);
+}
+
 /** Tool argument keys that carry paths, commands, targets, or constraints. */
 const IDENTIFIER_ARG_KEYS = new Set([
     "path",
@@ -1036,14 +1046,7 @@ export class SessionCompaction {
             }
         }
 
-        const windowChars =
-            model.contextWindow > 0
-                ? Math.max(
-                      MIN_SOURCE_CHARS,
-                      Math.floor((model.contextWindow - effectiveMaxTokens - 4_096) * 2.5),
-                  )
-                : DEFAULT_MAX_SOURCE_CHARS;
-        const budget = Math.min(MAX_SOURCE_CHARS_CAP, windowChars);
+        const budget = summarySourceChars(model.contextWindow, effectiveMaxTokens);
         const timestamp = requestContext.messages[0]?.timestamp ?? this.#app.now();
 
         const buildContext = (maxChars: number): TranscriptContext => ({

@@ -1127,6 +1127,7 @@ export class PocketApp {
                     this.commands.interruptTask,
                     this.shell.task,
                     this.commands.followTask,
+                    this.commands.handoffTask,
                     this.extensionCommands.task,
                 ],
                 // Core security hooks: isolate untrusted workspaces before tool execution, and hide secrets on results.

@@ -11,6 +11,7 @@
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Command Code**              | A built-in provider: live catalog, an API key, zero data retention, the Go plan's fallback, and a quota sheet.                                  |
 | **Loop**                      | `/loop-on [budget] [aim]` keeps Pi working, answer after answer, until someone stops it or its budget runs out.                                 |
+| **Handoff**                   | `/handoff` gives the current task to a background worker and starts a fresh context here. Its answer comes back as a report.                    |
 | **Cache-friendly compaction** | A session compacts while its prompt cache still holds it: the provider reads the last prompt at the cache price, and bills only what was added. |
 | **Changes and History**       | One review for a folder that holds several checkouts. History lists a repository's commits, each with its diff.                                 |
 | **Related folders**           | A session can name other local folders for Pi, from its hold menu, the launcher, or a top bar button.                                           |

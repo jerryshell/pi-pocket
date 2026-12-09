@@ -181,6 +181,34 @@ export const InterruptsDoc = defineDoc<{ pending: Record<string, number> }>({
     initial: () => ({ pending: {} }),
 });
 
+/**
+ * A handoff (`handoff.ts`): the request a person made, and the task it started, so a retry joins that task instead of
+ * starting a second worker. The worker, once one runs, and why it did not, when it did not.
+ */
+export type HandoffRecord = {
+    task: number;
+    by: string;
+    at: number;
+    /** The linked session that took the work. */
+    worker?: number;
+    /** The worker's title, as the person saw it. */
+    title?: string;
+    /** Why no worker runs: the person was told. */
+    failed?: string;
+};
+
+/** Handoffs, by request id (`pocket.handoff`), kept while they are few (`handoff.ts`). */
+export const HandoffsDoc = defineDoc<{ requests: Record<string, HandoffRecord> }>({
+    kind: "pocket.handoffs",
+    version: 1,
+    ...rebased,
+    scope: "conversation",
+    history: "latest",
+    // A fork starts without handoffs: each request belongs to the conversation it was made in.
+    fork: "initial",
+    initial: () => ({ requests: {} }),
+});
+
 /** A message that Stop took out of the queue: it waits, and goes to Pi only when someone sends it. */
 export type HeldMessage = {
     /** The id of the queued message it was. */

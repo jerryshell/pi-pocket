@@ -8996,6 +8996,14 @@ button.branch-track.go {
     cursor: default;
 }
 
+/* A sheet's own options, one per line: a checkbox and what it does. */
+.handoff-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0.15rem 0 0.35rem;
+}
+
 .row {
     display: flex;
     gap: 0.45rem;
