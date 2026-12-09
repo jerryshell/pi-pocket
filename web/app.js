@@ -188,13 +188,15 @@ defineItem("topbar", {
             conversation.pip === undefined &&
             canSteer() &&
             !scoped();
+        const handingOff = Boolean(view.handoff);
 
         return (
             open &&
             html`<button
                 class="icon-button"
                 aria-label="Hand off this task"
-                title="Hand off this task to a worker"
+                title=${handingOff ? "Handing off to a worker…" : "Hand off this task to a worker"}
+                disabled=${handingOff}
                 onClick=${() => openSheet({ type: "handoff", id: conversation.id })}
             >
                 <${Icon} name="handoff" />

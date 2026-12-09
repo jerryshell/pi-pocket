@@ -36,6 +36,8 @@ import {
     DecisionsDoc,
     type Goal,
     GoalDoc,
+    type HandoffPending,
+    HandoffsDoc,
     HeldDoc,
     type HeldMessage,
     LinkedSessionPeersDoc,
@@ -103,6 +105,7 @@ export const ROOM_DOCS = new Set(
         LinkedSessionPeersDoc,
         HeldDoc,
         SurfacesDoc,
+        HandoffsDoc,
     ].map((doc) => doc.definition.kind),
 );
 /** A typing indicator lasts this long unless the browser renews it. */
@@ -234,6 +237,18 @@ export type Person = {
     typing?: TypingPlace;
     away?: boolean;
 };
+
+/** The handoff running for this session, as the message box shows it (`handoff.ts`): what it is doing, and the worker. */
+function handoffView(
+    pending: HandoffPending | undefined,
+): { phase: HandoffPending["phase"]; title?: string } | null {
+    return pending === undefined
+        ? null
+        : {
+              phase: pending.phase,
+              ...(pending.title === undefined ? {} : { title: pending.title }),
+          };
+}
 
 /** The subagents with a report on its way: waiting in the outbox, or in the batch sent and still queued. */
 export function reportingOf(
@@ -426,6 +441,8 @@ export class Room {
     /** The messages a Stop held out of the queue, in their order. */
     held: HeldMessage[] = [];
     goal: Goal | undefined;
+    /** The handoff running for this session, while its message box waits (`handoff.ts`). */
+    handoff: HandoffPending | undefined;
     watch: PrWatch | undefined;
     /** The sessions this one knows by an address (`linked-sessions.ts`): whom each linked session's message is from. */
     peers: Record<string, number> = {};
@@ -512,6 +529,7 @@ export class Room {
         };
         this.held = [...((await harness.snapshot(HeldDoc, this.id, context))?.items ?? [])];
         this.goal = (await harness.snapshot(GoalDoc, this.id, context))?.goal;
+        this.handoff = (await harness.snapshot(HandoffsDoc, this.id, context))?.pending;
         this.watch = (await harness.snapshot(WatchDoc, this.id, context))?.watch;
         this.peers = {
             ...((await harness.snapshot(LinkedSessionPeersDoc, this.id, context))?.peers ?? {}),
@@ -587,6 +605,8 @@ export class Room {
             this.held = [...((value?.items as HeldMessage[] | undefined) ?? [])];
         } else if (kind === GoalDoc.definition.kind) {
             this.goal = (value?.goal as Goal | undefined) ?? undefined;
+        } else if (kind === HandoffsDoc.definition.kind) {
+            this.handoff = (value?.pending as HandoffPending | undefined) ?? undefined;
         } else if (kind === WatchDoc.definition.kind) {
             this.watch = (value?.watch as PrWatch | undefined) ?? undefined;
         } else if (kind === LinkedSessionPeersDoc.definition.kind) {
@@ -1019,6 +1039,8 @@ export class Room {
                         ...(compactBefore === true ? { compactBefore } : {}),
                     };
                 }),
+            // The handoff running here, while the session takes no new message (`handoff.ts`).
+            handoff: handoffView(this.handoff),
             // What a Stop held: each message's start and who wrote it, as the queue shows them.
             held: this.held.map((item) => ({
                 key: item.key,

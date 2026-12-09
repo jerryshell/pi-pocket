@@ -61,6 +61,11 @@ const SUMMARY_TOKENS = 8192;
 const SUMMARY_CHARS = 16_000;
 /** The longest handoff brief kept, in characters: a linked session's first message allows 20,000 (`linked-sessions.ts`). */
 const BRIEF_CHARS = 14_000;
+/**
+ * The most source a handoff brief sends, in characters. A worker's brief needs the goal, the constraints, and the recent
+ * work, not a whole long session: without this, a 150k-token conversation was sent whole (57k tokens) and waited for.
+ */
+const BRIEF_SOURCE_CHARS = 60_000;
 /** The memo a compaction's summary waits in, so a restart does not pay for it again. */
 const SUMMARY_MEMO = "pocket.compact-summary";
 /** What a cached prefix is assumed to live for when a provider reports caching but declares no lifetime (OpenAI). */
@@ -537,7 +542,10 @@ export class CompactCache {
                     text: sessionSummaryPrompt(
                         messages,
                         focus,
-                        summarySourceChars(model.contextWindow, maxTokens),
+                        Math.min(
+                            summarySourceChars(model.contextWindow, maxTokens),
+                            BRIEF_SOURCE_CHARS,
+                        ),
                     ),
                 },
             ],

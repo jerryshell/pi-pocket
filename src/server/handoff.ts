@@ -14,13 +14,14 @@ import type { Message } from "@earendil-works/pi-ai";
 import {
     type ConversationId,
     defineTask,
+    LiveDoc,
     ResetEntry,
     type Task,
     type TaskRuntime,
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
-import { HandoffsDoc, PlanDoc } from "./docs.ts";
+import { type HandoffPending, HandoffsDoc, PlanDoc } from "./docs.ts";
 import { describe, HttpError, optionalText } from "./errors.ts";
 import { clip } from "./fence.ts";
 import { clientKey, ownRequest } from "./requests.ts";
@@ -217,16 +218,17 @@ async function writeBrief(
     }
 }
 
-/** End the task: the worker did not start, and the person is told why. */
+/** End the task: the worker did not start, and the person is told why. The session takes its messages again. */
 function failed(
     runtime: TaskRuntime<Handoff, HandoffStep, HandoffResult, object>,
     context: Context,
     message: string,
 ) {
-    return runtime.commit(
-        () => ({ status: "terminal", outcome: { status: "failed", error: { message } } }),
-        context,
-    );
+    return runtime.commit(async (tx) => {
+        delete (await tx.doc(HandoffsDoc, runtime.conversationId)).pending;
+
+        return { status: "terminal", outcome: { status: "failed", error: { message } } } as const;
+    }, context);
 }
 
 /**
@@ -260,10 +262,15 @@ export const handoffTask = (app: PocketApp) =>
                     return;
                 }
 
-                return runtime.commit(
-                    () => ({ status: "running", checkpoint: { phase: "brief" } }),
-                    request,
-                );
+                return runtime.commit(async (tx) => {
+                    const doc = await tx.doc(HandoffsDoc, id);
+
+                    if (doc.pending !== undefined) {
+                        doc.pending.phase = "brief";
+                    }
+
+                    return { status: "running", checkpoint: { phase: "brief" } } as const;
+                }, request);
             },
             /** Write the brief, once: the memo carries it through a restart, and it is never paid for twice. */
             brief: async (task, runtime, request) => {
@@ -280,10 +287,15 @@ export const handoffTask = (app: PocketApp) =>
                     await runtime.memo(BRIEF_MEMO, brief, request);
                 }
 
-                return runtime.commit(
-                    () => ({ status: "running", checkpoint: { phase: "start" } }),
-                    request,
-                );
+                return runtime.commit(async (tx) => {
+                    const doc = await tx.doc(HandoffsDoc, runtime.conversationId);
+
+                    if (doc.pending !== undefined) {
+                        doc.pending.phase = "starting";
+                    }
+
+                    return { status: "running", checkpoint: { phase: "start" } } as const;
+                }, request);
             },
             /** Start the worker, under the request id: a repeat finds it, and its first message goes once. */
             start: async (task, runtime, request) => {
@@ -345,11 +357,16 @@ export const handoffTask = (app: PocketApp) =>
                 app.refreshViews();
 
                 await runtime.commit(async (tx) => {
-                    const record = (await tx.doc(HandoffsDoc, id)).requests[task.input.request];
+                    const doc = await tx.doc(HandoffsDoc, id);
+                    const record = doc.requests[task.input.request];
 
                     if (record !== undefined) {
                         record.worker = Number(worker);
                         record.title = title;
+                    }
+
+                    if (doc.pending !== undefined && task.input.keep !== true) {
+                        doc.pending.phase = "resetting";
                     }
                 }, request);
 
@@ -371,6 +388,24 @@ export const handoffTask = (app: PocketApp) =>
                 const brief = await runtime.memo<Brief>(BRIEF_MEMO, request);
                 const note = handoffNote(title, brief === undefined ? "" : noteDigest(brief.text));
                 const conversation = await runtime.conversation(id, request);
+                // A run started while the brief was written (a message from a client older than the gate, a schedule, a
+                // loop round): its work is in this context, and the reset would hide it. Keep it, and say so.
+                const live = await runtime.snapshot(LiveDoc, id, request);
+
+                if (live?.run !== undefined) {
+                    await failed(
+                        runtime,
+                        request,
+                        "a new run started while the handoff was writing",
+                    );
+                    app.notice(
+                        "warning",
+                        `${title} has the task, but this session took new work during the handoff: its context was kept. Start a new context with /new when you are ready.`,
+                        id,
+                    );
+
+                    return;
+                }
 
                 await runtime.commit(async (tx) => {
                     await conversation?.admit(tx, {
@@ -420,8 +455,10 @@ export const handoffTask = (app: PocketApp) =>
                     id,
                 );
 
-                return runtime.commit(
-                    () => ({
+                return runtime.commit(async (tx) => {
+                    delete (await tx.doc(HandoffsDoc, id)).pending;
+
+                    return {
                         status: "terminal",
                         outcome: {
                             status: "completed",
@@ -430,13 +467,16 @@ export const handoffTask = (app: PocketApp) =>
                                 title,
                             },
                         },
-                    }),
-                    request,
-                );
+                    } as const;
+                }, request);
             },
         },
         abort: (_task, runtime, request) =>
-            runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), request),
+            runtime.commit(async (tx) => {
+                delete (await tx.doc(HandoffsDoc, runtime.conversationId)).pending;
+
+                return { status: "terminal", outcome: { status: "aborted" } } as const;
+            }, request),
     });
 
 /**
@@ -453,6 +493,29 @@ export class Handoffs {
     ) {
         this.#app = app;
         this.#task = task;
+    }
+
+    /** The handoff running for `id`: while it does, the session takes no new message (`Commands.submit`). */
+    async pending(id: ConversationId): Promise<HandoffPending | undefined> {
+        const pending = (await this.#app.harness.snapshot(HandoffsDoc, id, context))?.pending;
+
+        if (pending === undefined) {
+            return undefined;
+        }
+
+        // A task that ended without clearing it (an older build, one whose definition is gone) must not keep the
+        // session closed to every message: the entry goes, and the message box with it.
+        const task = await this.#app.harness.getTask(pending.task as never, context);
+
+        if (task !== undefined && task.state.status !== "terminal") {
+            return pending;
+        }
+
+        await this.#app.harness.commit(async (tx) => {
+            delete (await tx.doc(HandoffsDoc, id)).pending;
+        }, context);
+
+        return undefined;
     }
 
     /**
@@ -557,6 +620,13 @@ export class Handoffs {
             );
 
             doc.requests[requestId] = { task: Number(task), by: user.id, at: app.now() };
+            doc.pending = {
+                task: Number(task),
+                by: user.id,
+                at: app.now(),
+                ...(meta.title === undefined ? {} : { title: meta.title }),
+                phase: "stopping",
+            };
 
             // The newest are kept: an old request id is never asked for again.
             const keys = Object.keys(doc.requests).sort(

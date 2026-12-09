@@ -263,6 +263,33 @@ export function DriverBar() {
  * What a Stop held out of the queue: it waits until someone sends it. Send sends them all, in their order; Show lists
  * them, each with Edit (its sender's) and a × to withdraw it.
  */
+/** What each step of a handoff is doing, as the bar says it (`handoff.ts`). */
+const HANDOFF_STEPS = {
+    stopping: "Stopping the run",
+    brief: "Writing the brief",
+    starting: "Starting the worker",
+    resetting: "Starting a new context",
+};
+
+/**
+ * A handoff running for this session: its context is about to start again, so the message box waits until it does
+ * (`handoff.ts`). The send button is off meanwhile, and the server refuses a message that a client lets through.
+ */
+export function HandoffBar() {
+    const handoff = store.state.view.handoff;
+
+    if (!handoff) {
+        return null;
+    }
+
+    return html`<div class="handoff-bar" data-part="handoff">
+        <span class="grow">
+            <strong>Handing off to a worker.</strong>
+            ${HANDOFF_STEPS[handoff.phase] ?? "Working"}… messages wait until this context starts again.
+        </span>
+    </div>`;
+}
+
 export function HeldBar({ blocked, onEdit }) {
     const { view, me, users } = store.state;
     const held = view.held ?? [];

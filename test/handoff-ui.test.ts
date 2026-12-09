@@ -270,3 +270,46 @@ test("the top bar and the menu's places offer the handoff", real, async () => {
         "the sheet from the places",
     );
 });
+
+test("the message box waits while the task is handed off", real, async () => {
+    const id = await newSession(app, work);
+
+    await page.navigate(`${base}/s/${id}`);
+    await see(
+        `return JSON.stringify(document.querySelector('.composer textarea') !== null)`,
+        "the session",
+    );
+    await page.evaluate(`
+        const box = document.querySelector('.composer textarea');
+
+        box.value = 'a message for after the handoff';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+
+        return 'null';
+    `);
+    await see(
+        `return JSON.stringify(document.querySelector('[data-part="send-button"]')?.disabled === false)`,
+        "the send button, ready",
+    );
+
+    gate = new Promise((release) => {
+        open = release;
+    });
+    void app.commands.handoff(id, owner(app), { requestId: "ui-waits" });
+
+    await see(
+        `return JSON.stringify(document.querySelector('.handoff-bar') !== null)`,
+        "the handoff bar",
+    );
+    await see(
+        `return JSON.stringify(document.querySelector('[data-part="send-button"]')?.disabled === true)`,
+        "the send button, off while handing off",
+    );
+
+    open();
+    await see(
+        `return JSON.stringify(document.querySelector('.handoff-bar') === null)`,
+        "the bar gone, its context started",
+    );
+    await until(() => workerOf(id) !== undefined, "the worker", 20_000);
+});

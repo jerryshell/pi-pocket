@@ -208,7 +208,7 @@ test("a prepared input requires current steering access at admission", async () 
         agentState: () => ({ model: {} }),
         models: { getModel: () => ({ input: ["text"] }) },
         config: { users: [requester] },
-        harness: { commit: (fn: (t: typeof tx) => unknown) => fn(tx) },
+        harness: { snapshot: () => undefined, commit: (fn: (t: typeof tx) => unknown) => fn(tx) },
         now: () => 0,
         turnNotes: {
             submit: () => {

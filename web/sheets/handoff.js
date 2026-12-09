@@ -32,8 +32,10 @@ export function HandoffSheet({ id }) {
     const queued = here ? (view.inbox?.length ?? 0) + (view.held?.length ?? 0) : 0;
     const jobs = sessions?.find((each) => each.id === target)?.background ?? 0;
 
+    const running = Boolean(here && store.state.view.handoff);
+
     const go = () => {
-        if (busy) {
+        if (busy || running) {
             return;
         }
 
@@ -93,8 +95,13 @@ export function HandoffSheet({ id }) {
             <button type="button" class="button" disabled=${busy} onClick=${closeSheet}>
                 Cancel
             </button>
-            <button type="button" class="button primary" disabled=${busy} onClick=${go}>
-                ${busy ? "Handing off…" : "Hand off"}
+            <button
+                type="button"
+                class="button primary"
+                disabled=${busy || running}
+                onClick=${go}
+            >
+                ${busy || running ? "Handing off…" : "Hand off"}
             </button>
         </div>
     <//>`;

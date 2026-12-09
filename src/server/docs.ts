@@ -198,7 +198,25 @@ export type HandoffRecord = {
 };
 
 /** Handoffs, by request id (`pocket.handoff`), kept while they are few (`handoff.ts`). */
-export const HandoffsDoc = defineDoc<{ requests: Record<string, HandoffRecord> }>({
+/** Where a handoff is: what it is doing, as the message box says while it waits. */
+export type HandoffPhase = "stopping" | "brief" | "starting" | "resetting";
+
+/** The handoff running for a session: its context is about to start again, so a new message would go to the old one. */
+export type HandoffPending = {
+    task: number;
+    by: string;
+    at: number;
+    /** The session's title when it was handed off, for the worker's. */
+    title?: string;
+    phase: HandoffPhase;
+};
+
+/** Handoffs, by request id (`pocket.handoff`), and the one running now (`handoff.ts`). */
+export const HandoffsDoc = defineDoc<{
+    requests: Record<string, HandoffRecord>;
+    /** The handoff running now: while it does, the session takes no new message, which would run in the old context. */
+    pending?: HandoffPending;
+}>({
     kind: "pocket.handoffs",
     version: 1,
     ...rebased,

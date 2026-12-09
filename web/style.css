@@ -4059,11 +4059,11 @@ pre.diff .del {
 }
 
 /* Little room for the conversation: each bar keeps one line, its words cut short, its buttons whole. */
-.dock[data-compact] > :is(.plan-bar, .goal-bar, .watch-bar, .trust-bar) {
+.dock[data-compact] > :is(.plan-bar, .handoff-bar, .goal-bar, .watch-bar, .trust-bar) {
     flex-wrap: nowrap;
 }
 
-.dock[data-compact] > :is(.plan-bar, .goal-bar, .watch-bar, .trust-bar) > .grow {
+.dock[data-compact] > :is(.plan-bar, .handoff-bar, .goal-bar, .watch-bar, .trust-bar) > .grow {
     flex: 1 1 0;
     min-width: 0;
     white-space: nowrap;
@@ -11357,6 +11357,7 @@ textarea.notes {
 .driver-bar,
 .plan-bar,
 .held-bar,
+.handoff-bar,
 .goal-bar,
 .watch-bar,
 .trust-bar,
@@ -11378,6 +11379,7 @@ textarea.notes {
 .driver-bar::before,
 .plan-bar::before,
 .held-bar::before,
+.handoff-bar::before,
 .goal-bar::before,
 .watch-bar::before,
 .trust-bar::before,
@@ -11415,7 +11417,8 @@ textarea.notes {
 }
 
 /* Messages a Stop held: their words, then Show and Send; the list under them scrolls past a few rows. */
-.held-bar {
+.held-bar,
+.handoff-bar {
     --tone: var(--accent);
 }
 

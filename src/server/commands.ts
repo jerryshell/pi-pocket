@@ -92,6 +92,9 @@ const PLAN_EXTENSION = "pocket-plan";
 const PLAN_APPROVED = "The plan is approved. Go ahead and carry it out.";
 /** Longest handoff note for a new context, and longest instructions for Pi. */
 const MAX_HANDOFF = 20_000;
+/** What a person hears who writes while a handoff runs: its context is about to start again (`handoff.ts`). */
+const HANDOFF_BUSY =
+    "A worker is taking this task over: this session's context starts again when the handoff ends. Send the message after that.";
 const MAX_INSTRUCTIONS = 8000;
 
 export class Commands {
@@ -215,6 +218,12 @@ export class Commands {
         app.requireSteer(user);
         user = this.#queue.requireRequester(id, user.id);
         await app.requireDriver(id, user);
+
+        // A person's own message while a handoff runs: the context it would run in is about to start again. Programs
+        // (a schedule, a linked session's report, a loop round) go on: the handoff keeps the context if one runs.
+        if (via === undefined && (await this.#handoffs.pending(id)) !== undefined) {
+            throw new HttpError(409, HANDOFF_BUSY);
+        }
 
         // PiP turned off takes nothing, from its person either: it would run without its rules, and be compacted without
         // its own summary (`pip-compact.ts`). What else goes to it (reports, schedules, watches) waits meanwhile.
@@ -596,8 +605,12 @@ export class Commands {
         return this.#queue.pruneQueued(ids, personId);
     }
 
-    /** Send the messages a Stop held, in their order, each as it was queued. */
-    sendHeld(id: ConversationId, user: User): Promise<number> {
+    /** Send the messages a Stop held, in their order, each as it was queued. Not while a handoff runs. */
+    async sendHeld(id: ConversationId, user: User): Promise<number> {
+        if ((await this.#handoffs.pending(id)) !== undefined) {
+            throw new HttpError(409, HANDOFF_BUSY);
+        }
+
         return this.#queue.sendHeld(id, user);
     }
 

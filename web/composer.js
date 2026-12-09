@@ -55,6 +55,7 @@ import {
     DriverBar,
     FROM,
     GoalBar,
+    HandoffBar,
     HeldBar,
     ModePick,
     modeHint,
@@ -682,9 +683,12 @@ export function Composer() {
     // Something in the box: on a phone while Pi works, Send takes the mic's place (style.css).
     const filled = text.trim() !== "" || strips.length > 0 || files.length > 0;
     const uploading = files.some((file) => file.state === "uploading");
+    // A handoff is running: the context this would run in is about to start again (`handoff.ts`).
+    const handingOff = Boolean(view.handoff);
     const canSend =
         store.state.me != null &&
         !sending &&
+        !handingOff &&
         !uploading &&
         (text.trim() !== "" || strips.length > 0 || files.some((file) => file.state === "done"));
 
@@ -1445,6 +1449,7 @@ export function Composer() {
     return html`<footer class="composer-wrap" data-part="composer">
         <div class="dock" data-part="dock" ref=${dock}>
             <${TypingLine} where="pi" />
+            <${HandoffBar} />
             <${HeldBar} blocked=${blocked} onEdit=${editHeld} />
             ${
                 // How many wait: shown when the queue does not show them all (`dock.js`).

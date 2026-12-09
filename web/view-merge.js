@@ -115,6 +115,8 @@ export function mergeView(current, data) {
         schedules: data.schedules ?? base.schedules,
         // What a Stop held out of the queue: it waits until someone sends it.
         held: data.held ?? base.held,
+        // The handoff running here, or null: the message box waits while it does (`handoff.ts`).
+        handoff: data.handoff === undefined ? base.handoff : data.handoff,
         // No goal is null, which the server sends too: only a missing field keeps the last value.
         goal: data.goal === undefined ? base.goal : data.goal,
         // The session's PR watch, or null: the same.
