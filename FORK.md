@@ -124,21 +124,6 @@ Code: `src/server/handoff.ts` (the task and `Commands.handoff`), `compact-cache.
 dock's bar), `web/view-merge.js`, `web/store-state.js`, and `web/style.css`. Tests: `test/handoff.test.ts`
 and `test/handoff-ui.test.ts`.
 
-### The message box's font
-
-The message box is set in the theme's monospace (`--mono`), which suits prompts naming files, commands, and code.
-
-- A message with Chinese, Japanese, Korean, or the fullwidth forms is set in the theme's text font (`--sans`)
-  instead (`WIDE_SCRIPT` in `web/composer.js`). A Latin monospace has none of those glyphs, and the browser draws
-  them from a fallback at the fallback's own size and weight; in the same line they read as another font, which is
-  what looked off once the box went monospace.
-- Appearance → Conversation → **Message box font** chooses per browser: **Auto** (the rule above), **Mono**, or
-  **Text** (`composerFont` in this browser's Appearance settings).
-- PiP's own box keeps the text font, as it was.
-
-Code: `web/composer.js` (`boxFont`), `web/theme.js` (`composerFont`), `web/sheets/appearance.js`, and
-`web/style.css` (`.composer textarea.text-font`). Tests: `test/mobile-ui.test.ts`.
-
 ### Session removal's links
 
 Sessions leave through Session cleanup, as upstream has it. The fork fixes two edges of a removal:

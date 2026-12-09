@@ -104,23 +104,6 @@ import {
 
 export { StatusLine };
 
-/**
- * Scripts a Latin monospace draws from a fallback font, at its own size and weight: Chinese, Japanese, Korean, and the
- * fullwidth forms. A message with one is set in the theme's text font instead (`composerFont`).
- */
-const WIDE_SCRIPT = /[\u2E80-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
-
-/** The message box's font: "mono" or "text", from Appearance (`composerFont`) and, on auto, from what is written. */
-function boxFont(text) {
-    const choice = prefs().composerFont ?? "auto";
-
-    if (choice === "mono" || choice === "text") {
-        return choice;
-    }
-
-    return WIDE_SCRIPT.test(text) ? "text" : "mono";
-}
-
 const coarse = matchMedia("(pointer: coarse)").matches;
 /** A session opened by Alt+Up/Down on an Apple keyboard does not automatically focus its message box. */
 let openedByAlt = null;
@@ -1908,7 +1891,6 @@ export function Composer() {
                     <textarea
                         ref=${setBox}
                         rows="1"
-                        class=${boxFont(text) === "text" ? "text-font" : undefined}
                         value=${text}
                         readonly=${sending}
                         placeholder=${placeholder}
