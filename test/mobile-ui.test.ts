@@ -910,3 +910,68 @@ test("the message box types in the app's monospace font", real, async () => {
 
     assert.equal(flatten(fonts.box), flatten(fonts.mono));
 });
+
+test("the message box sets Chinese in the theme's text font", real, async () => {
+    await fresh();
+    await tap(row(first));
+    await reach({ path: `/s/${first}` }, "the session");
+    await until(
+        async () =>
+            (await inPage<boolean>(
+                `return JSON.stringify(document.querySelector(".composer textarea") !== null)`,
+            )) === true,
+        "the message box",
+    );
+
+    // Appearance's Auto: what is written in Latin script keeps the monospace; a message with Chinese does not.
+    await page.evaluate(`
+        const box = document.querySelector('.composer textarea');
+
+        box.value = '中文和 English 混排';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+
+        return 'null';
+    `);
+    await until(
+        async () =>
+            (await inPage<boolean>(
+                `return JSON.stringify(document.querySelector('.composer textarea')?.classList.contains('text-font') === true)`,
+            )) === true,
+        "the text font",
+    );
+
+    // The same stack, however each is written: the box may name a family with quotes the token does not.
+    const flatten = (value: string) => value.replace(/["']/g, "").replace(/\s+/g, " ").trim();
+    const fonts = await inPage<{ box: string; sans: string }>(`
+        const box = getComputedStyle(document.querySelector(".composer textarea"));
+        const root = getComputedStyle(document.documentElement);
+
+        return JSON.stringify({ box: box.fontFamily, sans: root.getPropertyValue("--sans") });
+    `);
+
+    assert.equal(flatten(fonts.box), flatten(fonts.sans));
+
+    // Appearance's Mono: the monospace for Chinese too.
+    await page.evaluate(`
+        const { setPrefs } = await import('/theme.js');
+
+        setPrefs({ composerFont: 'mono' });
+
+        return 'null';
+    `);
+    await until(
+        async () =>
+            (await inPage<boolean>(
+                `return JSON.stringify(document.querySelector('.composer textarea')?.classList.contains('text-font') === false)`,
+            )) === true,
+        "the monospace font",
+    );
+
+    await page.evaluate(`
+        const { setPrefs } = await import('/theme.js');
+
+        setPrefs({ composerFont: 'auto' });
+
+        return 'null';
+    `);
+});

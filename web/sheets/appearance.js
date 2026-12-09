@@ -798,6 +798,27 @@ export function AppearanceSheet() {
         <div class="label">Conversation</div>
         <div class="sheet-list">
             <${SettingRow}
+                title="Message box font"
+                detail="Auto: the theme's monospace for Latin text and code, its text font once a message has Chinese, Japanese, or Korean"
+            >
+                <div class="segmented">
+                    ${[
+                        ["auto", "Auto"],
+                        ["mono", "Mono"],
+                        ["text", "Text"],
+                    ].map(
+                        ([value, label]) =>
+                            html`<button
+                                class=${(p.composerFont ?? "auto") === value ? "on" : ""}
+                                aria-pressed=${(p.composerFont ?? "auto") === value}
+                                onClick=${() => setPrefs({ composerFont: value })}
+                            >
+                                ${label}
+                            </button>`,
+                    )}
+                </div>
+            <//>
+            <${SettingRow}
                 title="Show thinking"
                 detail=${`Live and finished thoughts${touch ? "" : " · Alt+T"}`}
             >

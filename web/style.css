@@ -4353,6 +4353,11 @@ pre.diff .del {
     /* As tall as what is written, to the most above; browsers without this measure it in script (`fitBox`). */
     field-sizing: content;
 }
+/* A message with Chinese, Japanese, or Korean in it, or Appearance's Text font: the theme's own words, not its code. */
+.composer textarea.text-font {
+    font-family: var(--sans);
+}
+
 /* A message on its way: what it says and sends stays, dimmed and still, until the server takes it. */
 .composer.sending textarea,
 .composer.sending .files {

@@ -58,6 +58,12 @@ const DEFAULTS = {
     motion: "auto",
     /** The conversation's text in pixels, MIN_TEXT to MAX_TEXT; the rest of the app keeps its own sizes. */
     text: 15,
+    /**
+     * The message box's font: "auto" is the theme's monospace for what is written in Latin script, and the theme's text
+     * font once it has Chinese, Japanese, or Korean, which a Latin monospace draws from a fallback at another size and
+     * weight; "mono" and "text" choose one for every message.
+     */
+    composerFont: "auto",
     /** How much room the spacing takes: "comfortable", "compact", or "tight". Font sizes stay. */
     density: "comfortable",
     /**
