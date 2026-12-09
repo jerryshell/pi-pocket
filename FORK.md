@@ -216,7 +216,9 @@ Upstream 0.33.1 adds `session-compact.ts`, which replaces what Pi Durable's `Com
 not where the summary comes from: it still asks with `cacheRetention: "none"`, so the two live together. It
 installs on `completeSimple`, inside the cache keeper and outside this module's recorder; this module installs
 last on `streamSimple` and marks its own request, so neither sees the other's summaries as a conversation's turn.
-Its telemetry rides in through `Harness.open`'s `telemetry` (`app.ts`).
+Its telemetry rides in through `Harness.open`'s `telemetry` (`app.ts`). 0.33.2 caps that summary's room at 80% of the
+model's normal reserve when the owner set a per-model auto-compact threshold; this module's own summary is
+already under that cap, since `#room` reads the reserve from Pi's settings, where no threshold is stored.
 
 ### A browser page that closes after use
 
