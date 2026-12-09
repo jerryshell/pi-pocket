@@ -4347,6 +4347,7 @@ pre.diff .del {
     resize: none;
     padding: calc(14px * var(--space-y)) calc(16px * var(--space-x)) 2px;
     max-height: 40vh;
+    font-family: var(--mono);
     font-size: 15px;
     line-height: 1.5;
     /* As tall as what is written, to the most above; browsers without this measure it in script (`fitBox`). */

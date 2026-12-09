@@ -884,3 +884,29 @@ test("a sent HEIC photo shows the JPEG the model got", real, async () => {
     assert.match(thumbnail.path, /\/image\/\d+\/0$/, "the image stored in the message");
     assert.ok(thumbnail.width > 0);
 });
+
+test("the message box types in the app's monospace font", real, async () => {
+    await fresh();
+    await tap(row(first));
+    await reach({ path: `/s/${first}` }, "the session");
+    await until(
+        async () =>
+            (await inPage<boolean>(
+                `return JSON.stringify(document.querySelector(".composer textarea") !== null)`,
+            )) === true,
+        "the message box",
+    );
+
+    const fonts = await inPage<{ box: string; mono: string }>(`
+        const box = getComputedStyle(document.querySelector(".composer textarea"));
+        const root = getComputedStyle(document.documentElement);
+
+        return JSON.stringify({
+            box: box.fontFamily,
+            mono: root.getPropertyValue("--mono"),
+        });
+    `);
+    const flatten = (value: string) => value.replace(/\s+/g, " ").trim();
+
+    assert.equal(flatten(fonts.box), flatten(fonts.mono));
+});
