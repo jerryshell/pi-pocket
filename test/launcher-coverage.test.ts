@@ -1,5 +1,5 @@
 // The launcher (Mod+K) finds what the menu has: each sheet the menu opens, and each of its rows by name. The two lists
-// are written apart, and the launcher fell behind (Webhooks and watches, Memory, Notifications, and others).
+// are written apart, and the launcher fell behind (Webhooks and watches, Notifications, and others).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

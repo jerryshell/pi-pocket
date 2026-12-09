@@ -139,7 +139,6 @@ export function createPocketHost(
         pipCompaction: app.pipCompaction,
         watches: app.watches,
         repoWatches: app.repoWatches,
-        memory: app.memory,
         surfaces: Object.freeze({
             prepare: (id: ConversationId, surface: string, where: SurfaceWhere) =>
                 prepareRelay(app, id, surface, where),

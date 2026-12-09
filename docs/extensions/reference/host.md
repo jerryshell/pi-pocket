@@ -260,7 +260,7 @@ Registers the execution environment for a URI scheme such as `ssh`. `resolveCwd`
 
 `WorkspaceProvider` has `env(cwd: string): ExecutionEnv` and `resolveCwd(cwd: string, signal?: AbortSignal): Promise<string>`. `env` returns promptly. It receives the canonical workspace address. `resolveCwd` can check and canonicalize the address. `signal` is optional: in 0.28, session creation and settings do not pass one yet.
 
-Since 0.31.0 · Experimental: `WorkspaceProvider` also accepts `isolated?: boolean`, `disposeWorkspace?(cwd: string): Promise<void> | void`, and `unavailable?(cwd: string): string | undefined`. Setting `isolated: true` tells core to enforce sandbox boundaries on sessions using that scheme: host-reaching tools (host browser, MCP, host-only extension tools, project/global memory writes, and cross-boundary linked sessions) are blocked, host `commandEnv` variables are not injected, and sessions cannot be moved across the isolation boundary. An unregistered URI scheme fails closed as isolated. `disposeWorkspace` is called when no active session remains on `cwd` (after archive or removal). `unavailable` returns a human-readable reason when a workspace is gone (for example, a deleted sandbox) so Pi Pocket locks the session read-only and refuses new messages.
+Since 0.31.0 · Experimental: `WorkspaceProvider` also accepts `isolated?: boolean`, `disposeWorkspace?(cwd: string): Promise<void> | void`, and `unavailable?(cwd: string): string | undefined`. Setting `isolated: true` tells core to enforce sandbox boundaries on sessions using that scheme: host-reaching tools (host browser, MCP, host-only extension tools, and cross-boundary linked sessions) are blocked, host `commandEnv` variables are not injected, and sessions cannot be moved across the isolation boundary. An unregistered URI scheme fails closed as isolated. `disposeWorkspace` is called when no active session remains on `cwd` (after archive or removal). `unavailable` returns a human-readable reason when a workspace is gone (for example, a deleted sandbox) so Pi Pocket locks the session read-only and refuses new messages.
 
 ### `requesterOf`
 
@@ -1112,7 +1112,6 @@ The host has more members, for Pi Pocket's built-in modules only. They are not i
 - `background`: commands Pi runs in the background, for the background tool: `start`, `read`, `head` (the first whole lines of a task's output, moving nothing), `lines` (since 0.32.0: whole lines from a byte on, for a reader that goes through all of the output in order, and how much a sweep removed before them; moving nothing), `stop`, `list`, and `limits` (`running`, which the background module copies from the owner's setting). A server from before 0.24.0 has none.
 - `goals`: Done when, for the goals module.
 - `browsers`: the built-in browser, for the browser tool.
-- `memory`: the lessons that Pi keeps across sessions, for the memory tool.
 - `watches`: the pull request watches of sessions, for the `watch_pr` tool.
 - `repoWatches`: the task of repository watches, for the triggers module.
 - `pip`: what the tools of PiP, the owner's assistant, do.

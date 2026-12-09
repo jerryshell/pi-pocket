@@ -457,8 +457,6 @@ async function stage() {
 
     // Lancet Guard is off in tests. Turn its module on, make it "on", and make it ask about a push.
     await app.setExtensionEnabled(riley, "guard.ts", true);
-    // PiP's panel would show a "Pending memories" row.
-    await app.setExtensionEnabled(riley, "memory.ts", false);
 
     app.guard.status = async () => ({
         available: true,

@@ -252,7 +252,7 @@ wraps: string[];
 
 Since 0.14.0 · Stable
 
-The tools and sections that it wraps, as `tool bash` or `section memory`.
+The tools and sections that it wraps, as `tool bash` or `section artifacts`.
 
 ### `routes`
 

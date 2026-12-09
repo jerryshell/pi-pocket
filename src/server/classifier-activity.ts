@@ -12,7 +12,6 @@ const choices = {
     subagents: ["progressing", "looping", "stuck"],
     "pip-search": [],
     "browser-screenshots": ["content", "loading", "error", "broken-layout"],
-    "memory-suggestions": ["yes", "no"],
     "run-outcomes": ["completed", "needs_input", "blocked", "unclear"],
     loop: ["go", "stop"],
 } as const satisfies Record<string, readonly string[]>;

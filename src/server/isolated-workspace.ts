@@ -9,7 +9,7 @@ export const ISOLATED_ENV_TOOLS: ReadonlySet<string> = new Set(["read", "write",
 /**
  * Pure Pi Pocket tools that do not execute host commands or read/write host files outside Pi Durable's own storage.
  * `codemode` scripts re-enter the same `beforeTool` gate for every inner tool call.
- * `artifact` and `memory` carry additional argument checks below.
+ * `artifact` carries an additional argument check below.
  */
 export const ISOLATED_SAFE_TOOLS: ReadonlySet<string> = new Set([
     "ask",
@@ -21,7 +21,6 @@ export const ISOLATED_SAFE_TOOLS: ReadonlySet<string> = new Set([
     "goal",
     "plan",
     "artifact",
-    "memory",
 ]);
 
 function hasArtifactPath(args: Record<string, unknown>): boolean {
@@ -57,18 +56,6 @@ export function isolatedToolBlock(toolName: string, args: unknown): string | und
         args !== null && typeof args === "object" && !Array.isArray(args)
             ? (args as Record<string, unknown>)
             : {};
-
-    if (toolName === "memory") {
-        if (record.action === "list") {
-            return undefined;
-        }
-
-        if (record.action === "add" && record.scope === "session") {
-            return undefined;
-        }
-
-        return "Isolated sandbox workspaces can only list memory or save session-scoped lessons, not change project or global memory.";
-    }
 
     if (toolName === "artifact") {
         if (hasArtifactPath(record)) {

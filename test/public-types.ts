@@ -84,7 +84,6 @@ type Internal =
     | "jobSupervision"
     | "goals"
     | "browsers"
-    | "memory"
     | "surfaces"
     | "canSteer"
     | "toolNames"

@@ -14,7 +14,6 @@ const SOURCES = {
     subagents: "Subagents",
     "pip-search": "PiP search",
     "browser-screenshots": "Browser screenshots",
-    "memory-suggestions": "Memory suggestions",
     "run-outcomes": "Run outcomes",
 };
 

@@ -26,7 +26,6 @@ import {
     withoutNotes,
 } from "./turns.js";
 import { copyText, formatDuration, html, Icon, openFile, Spinner } from "./ui.js";
-import { FoldedLessons, LessonCall, memoryAvailable } from "./sheets/memory.js";
 import { agentsKey, keep, Memo, settledFor, unrolling } from "./transcript-shared.js";
 import { EntryImages } from "./transcript-messages.js";
 import { AskAnswers, decided } from "./transcript-approvals.js";
@@ -64,14 +63,6 @@ function StepMark({ status, kind }) {
     </span>`;
 }
 
-/** What Pi did with its memory tool, as a step's label. */
-const MEMORY_WORDS = {
-    add: "saved a lesson",
-    update: "changed a lesson",
-    remove: "forgot a lesson",
-    list: "read its lessons",
-};
-
 /** A call's line: its label (the tool, or a subagent's name) and what it acts on. */
 function stepWords(call) {
     const args = call.args ?? {};
@@ -92,11 +83,6 @@ function stepWords(call) {
             return {
                 label: "browser",
                 subject: `${args.action ?? ""} ${describeCall(call).subject}`.trim(),
-            };
-        case "memory":
-            return {
-                label: MEMORY_WORDS[args.action] ?? "memory",
-                subject: args.text ? short(args.text) : (args.id ?? ""),
             };
         case "watch_pr":
             return { label: "watch PR", subject: [args.action, args.pr].filter(Boolean).join(" ") };
@@ -713,14 +699,6 @@ function ToolStep({
     });
     const watch = call.name === "browser" && browserAvailable() && !store.state.browserOpen;
     // What a call made shows under its line, as on today's cards: what it returned as images, an artifact, the browser.
-    // A lesson Pi saved, changed, or forgot: its state, and approving it where it happened.
-    const lesson =
-        call.name === "memory" &&
-        typeof details?.lesson === "string" &&
-        lessonCardAt(details.lesson, call.id) &&
-        memoryAvailable(conversationId)
-            ? details.lesson
-            : null;
     const imagesUnder = result?.images > 0 && !imagesInside;
     const answers =
         call.name === "ask" && !result?.isError && Array.isArray(details?.answers)
@@ -731,7 +709,7 @@ function ToolStep({
         status === "done" && !result?.isError && agyViewer()
             ? agyRunOfCall(call, resultText)
             : undefined;
-    const extras = imagesUnder || artifact || watch || lesson || answers || agyRun;
+    const extras = imagesUnder || artifact || watch || answers || agyRun;
 
     return html`<div
         class=${`step ${open ? "open" : ""} ${settled ? "settled" : ""}`}
@@ -792,10 +770,6 @@ function ToolStep({
             html`<div class="step-extras" data-part="step-detail">
                 ${answers && html`<${AskAnswers} answers=${answers} />`}
                 ${
-                    lesson &&
-                    html`<${LessonCall} lessonId=${lesson} conversationId=${conversationId} />`
-                }
-                ${
                     imagesUnder &&
                     html`<${EntryImages}
                         entryId=${result.id}
@@ -848,24 +822,6 @@ function ToolStep({
         ${body}
     </div>`;
 }
-
-/**
- * Which memory calls show a lesson's card. Pi can name one lesson in several calls (it saves it, then changes it), and
- * each call shows the lesson as it is now: by default (`newestOnly` false) every one does, and any of them approves it.
- * Set `newestOnly` to true to show it at the newest call that names it alone, folded or open.
- */
-export const LESSON_CARDS = { newestOnly: false };
-/** Each lesson's newest call in the transcript shown, by the lesson's id: `Transcript` fills it from the results. */
-let newestLessonCall = new Map();
-
-/** Set `newestLessonCall`, which only this module can write: `Transcript` fills it from the results. */
-export function setNewestLessonCall(map) {
-    newestLessonCall = map;
-}
-
-/** Whether call `callId` shows the card of `lesson`. */
-const lessonCardAt = (lesson, callId) =>
-    !LESSON_CARDS.newestOnly || newestLessonCall.get(lesson) === callId;
 
 /** Groups opened or closed by hand, per conversation and group, for as long as the page is open. */
 const openedGroups = new Map();
@@ -993,24 +949,6 @@ export function ActivityGroup({
     };
 
     const failed = all.filter(isFailedStep).length;
-    // The lessons Pi saved, changed, or forgot in the steps it draws, by step: folded, those that still wait show on or
-    // under its line, as opened they show at their steps. `item.before`'s are in rows not shown, as opened.
-    const lessonAt =
-        open || lone || !memoryAvailable(conversationId)
-            ? []
-            : item.steps.flatMap((step, index) => {
-                  const lesson =
-                      step.block.type === "toolCall" && step.block.name === "memory"
-                          ? (results.get(step.block.id)?.details?.lesson ??
-                            slots.get(step.block.id)?.details?.lesson)
-                          : undefined;
-
-                  return typeof lesson === "string" && lessonCardAt(lesson, step.block.id)
-                      ? [{ lesson, index }]
-                      : [];
-              });
-    const lessons = lessonAt.map((each) => each.lesson);
-    const lessonBadge = prefs().foldedLessons === "badge";
     const first = all[0];
     let start = first.entry?.at === undefined ? undefined : fromServer(first.entry.at);
 
@@ -1081,11 +1019,10 @@ export function ActivityGroup({
                 unrolled.current = open ? -Infinity : performance.now();
                 keep(openedGroups, id, !open);
 
-                // A waiting lesson or a failed step shows right away, even when hidden above the fold.
+                // A failed step shows right away, even when hidden above the fold.
                 if (
                     !open &&
-                    (lessonAt.some((each) => each.index < hidden) ||
-                        item.steps.some((step, index) => index < hidden && isFailedStep(step)))
+                    item.steps.some((step, index) => index < hidden && isFailedStep(step))
                 ) {
                     keep(wholeGroups, id, true);
                 }
@@ -1096,22 +1033,8 @@ export function ActivityGroup({
             <${Icon} name="chevron" size=${14} class="chev" part="activity-chevron" />
             <span class="activity-summary">${summarize(all, thinking)}</span>
             ${failed > 0 && html`<span class="activity-failed">${failed} failed</span>`}
-            ${
-                lessons.length > 0 &&
-                lessonBadge &&
-                html`<${FoldedLessons}
-                    lessonIds=${lessons}
-                    conversationId=${conversationId}
-                    badge=${true}
-                />`
-            }
             <${GroupTime} id=${id} start=${start} end=${end} live=${live} />
         </button>
-        ${
-            lessons.length > 0 &&
-            !lessonBadge &&
-            html`<${FoldedLessons} lessonIds=${lessons} conversationId=${conversationId} />`
-        }
         ${
             open &&
             lone &&
@@ -1315,14 +1238,6 @@ export function callDeps(block, results, slots, approvals) {
     // The link to an Antigravity run's viewer shows once the antigravity module has loaded.
     if (block.name === "antigravity") {
         deps.push(agyViewer());
-    }
-
-    // With `LESSON_CARDS.newestOnly`, a later call that names the same lesson takes its card away.
-    if (block.name === "memory") {
-        deps.push(
-            LESSON_CARDS.newestOnly,
-            LESSON_CARDS.newestOnly && newestLessonCall.get(results.get(block.id)?.details?.lesson),
-        );
     }
 
     // Whether the browser is there to watch (`browserAvailable`), and open already.

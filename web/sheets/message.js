@@ -31,7 +31,6 @@ import {
     resendable,
 } from "../entry-presentation.js";
 import { parseAgentMessage } from "../agent-messages.js";
-import { memoryAvailable } from "./memory.js";
 
 /** What each mode is called where a person chooses it. */
 const MODE_NAMES = { open: "Show", folded: "Fold", hidden: "Hide" };
@@ -74,13 +73,6 @@ function PresentationChoice({ presentation }) {
             )}
         </div>
     </div>`;
-}
-
-/** A message as the start of a lesson: one line, cut to a lesson's length. */
-function lessonFrom(text) {
-    const flat = text.replace(/\s+/g, " ").trim();
-
-    return flat.length > 300 ? `${flat.slice(0, 299)}…` : flat;
 }
 
 /** A fork or send-again row that disables while a branch request is in flight. */
@@ -357,18 +349,6 @@ export function MessageSheet({ entryId }) {
             ${canBranch && !toPi && actionItem("Fork from here", () => openBranch(() => actions.fork(entry.id, { worktree })), undefined, branching)}
             ${canBranch && toPi && again && !waiting && actionItem("Edit and send again…", () => setDraft(text), undefined, branching)}
             ${canBranch && again && prompt && html`<${SendAgain} prompt=${prompt} worktree=${worktree} branching=${branching} onBranch=${openBranch} />`}
-            ${
-                memoryAvailable() &&
-                canSteer() &&
-                !filesAlone &&
-                !waiting &&
-                actionItem(
-                    "Remember…",
-                    () => openSheet({ type: "memory", draft: lessonFrom(text) }),
-                    undefined,
-                    branching,
-                )
-            }
             ${!filesAlone && !waiting && actionItem("Copy text", copy, undefined, branching)}
         </div>
     <//>`;

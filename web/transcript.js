@@ -22,16 +22,9 @@ import { itemsOf, rowsBefore, STOPPED } from "./turns.js";
 import { Boot, html, Icon, Spinner } from "./ui.js";
 import { agentsKey, COARSE, Memo, settle } from "./transcript-shared.js";
 import { ApprovalCard } from "./transcript-approvals.js";
-import {
-    ActivityGroup,
-    callDeps,
-    InlineRow,
-    setNewestLessonCall,
-    stepLive,
-} from "./transcript-activity.js";
+import { ActivityGroup, callDeps, InlineRow, stepLive } from "./transcript-activity.js";
 import { EntryView, PENDING_MS, PendingShells, Reply, TurnRecovery } from "./transcript-entries.js";
 import { LiveLine, runStart } from "./transcript-live.js";
-export { LESSON_CARDS } from "./transcript-activity.js";
 
 function History({ firstId, results, keepPlace, conversationId }) {
     const history = store.state.history;
@@ -297,8 +290,6 @@ function Items({ items, results, slots, approvals, busy, past = false, conversat
             prefs().showThinking === true,
             // Keep activity folded: a group drawn before the switch moved opens or folds with it.
             prefs().foldActivity === true,
-            // Lessons in folded activity: cards under the line, or a badge on it.
-            prefs().foldedLessons === "badge",
         ];
 
         // The calls before the rows shown count in the group's line: their results, for its time.
@@ -577,20 +568,6 @@ export function Transcript() {
         [view.live.tools],
     );
 
-    // Each lesson's newest call, oldest results first: the steps read it as they draw (`lessonCardAt`).
-    setNewestLessonCall(
-        useMemo(() => {
-            const map = new Map();
-
-            for (const [callId, entry] of results) {
-                if (entry.name === "memory" && typeof entry.details?.lesson === "string") {
-                    map.set(entry.details.lesson, callId);
-                }
-            }
-
-            return map;
-        }, [results]),
-    );
     const [fetching, setFetching] = useState(false);
     // Rows of the catch-up about to be drawn: where the reader looks, before Preact changes the page (it does after this
     // function returns), to keep it there after.

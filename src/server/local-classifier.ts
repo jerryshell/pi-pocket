@@ -1220,7 +1220,7 @@ export class LocalClassifier {
 
         if (matched === undefined) {
             throw new Error(
-                `host.classify: ${LOCAL_CLASSIFIER_SPEC} (experimental) supports run outcomes, stall verdicts, memory suggestions, PiP search, and relay inbound/outbound screening; images and custom schemas need a cloud classifier.`,
+                `host.classify: ${LOCAL_CLASSIFIER_SPEC} (experimental) supports run outcomes, stall verdicts, PiP search, and relay inbound/outbound screening; images and custom schemas need a cloud classifier.`,
             );
         }
 

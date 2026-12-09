@@ -17,7 +17,6 @@ import {
     ArtifactSharesDoc,
     DeletedDoc,
     HooksDoc,
-    MemoryDoc,
     PublicLinksDoc,
     type RemovedSession,
     RepoWatchesDoc,
@@ -27,7 +26,6 @@ import {
 import { describe, HttpError } from "./errors.ts";
 import { git } from "./git.ts";
 import type { ManagedFolderProof } from "./managed-storage.ts";
-import { sessionKey } from "./memory.ts";
 import { isEnvFile } from "./secrets.ts";
 import {
     checkCompactSpace,
@@ -73,7 +71,6 @@ export type SessionPlan = {
         repoWatches: number;
         shares: number;
         links: number;
-        lessons: number;
     };
 };
 
@@ -555,7 +552,6 @@ export class SessionCleanup {
             watches: { target: number }[];
             shares: { conversation: string }[];
             links: { conversation?: number }[];
-            lessons: { project?: string }[];
         },
         options: { fast?: boolean; dbBytesByConversation?: ReadonlyMap<number, number> } = {},
     ): Promise<SessionPlan | undefined> {
@@ -656,10 +652,6 @@ export class SessionCleanup {
                               (link) =>
                                   link.conversation !== undefined && numbers.has(link.conversation),
                           ).length,
-                lessons:
-                    options.fast === true
-                        ? 0
-                        : docs.lessons.filter((lesson) => lesson.project === sessionKey(id)).length,
             },
         };
     }
@@ -672,7 +664,6 @@ export class SessionCleanup {
             watches: Object.values((await snapshot(RepoWatchesDoc, context))?.items ?? {}),
             shares: Object.values((await snapshot(ArtifactSharesDoc, context))?.items ?? {}),
             links: Object.values((await snapshot(PublicLinksDoc, context))?.items ?? {}),
-            lessons: Object.values((await snapshot(MemoryDoc, context))?.items ?? {}),
         };
     }
 
@@ -855,7 +846,7 @@ export class SessionCleanup {
         const chosen = [...named].sort((a, b) => depth(b) - depth(a));
         const removed = new Set<number>();
         const outcomes = new Map<number, CleanupOutcome>();
-        const emptyDocs = { hooks: [], watches: [], shares: [], links: [], lessons: [] };
+        const emptyDocs = { hooks: [], watches: [], shares: [], links: [] };
 
         for (let index = 0; index < chosen.length; index++) {
             const id = chosen[index]!;
@@ -1072,7 +1063,6 @@ export class SessionCleanup {
             watches: { target: number }[];
             shares: { conversation: string }[];
             links: { conversation?: number }[];
-            lessons: { project?: string }[];
         },
     ): Promise<CleanupOutcome> {
         const app = this.#app;
@@ -1182,14 +1172,6 @@ export class SessionCleanup {
             for (const [key, link] of Object.entries(links.items)) {
                 if (link.conversation !== undefined && numbers.has(link.conversation)) {
                     delete links.items[key];
-                }
-            }
-
-            const memory = await tx.doc(MemoryDoc);
-
-            for (const [key, lesson] of Object.entries(memory.items)) {
-                if (lesson.project === sessionKey(id)) {
-                    delete memory.items[key];
                 }
             }
         }, context);

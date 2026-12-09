@@ -500,8 +500,6 @@ export class Forks {
                 (await tx.doc(ContextFoldersDoc, forked)).folders = contextFolders;
             }
 
-            await app.memory.forked(tx, id, forked, title);
-
             if (fork.resend !== undefined) {
                 await tx.createTask(this.#resendTask, fork.resend, {
                     ownership: { kind: "conversation" },

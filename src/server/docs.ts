@@ -925,12 +925,12 @@ export const SpendDoc = defineDoc<{
 });
 
 export type Lesson = {
-    /** Short and stable: what Pi and people use to change or remove it. */
+    /** Short and stable: how a lesson was changed or removed. */
     id: string;
     text: string;
     /**
-     * The project it is for (`memory.ts`: the repository's shared git folder, or the folder); absent: everywhere.
-     * `pocket-session:<root id>` (`sessionKey`): that session's own lessons, a key no folder has.
+     * The project it was for (a repository's shared git folder, or the folder); absent: everywhere.
+     * `pocket-session:<root id>`: that session's own lessons, a key no folder has.
      */
     project?: string;
     /** The project's folder name, or the session's title, for people to read. */
@@ -954,8 +954,8 @@ export type Lesson = {
 };
 
 /**
- * Memory: short lessons Pi keeps across sessions, by id, for one project, everywhere, or one session. Pi gets those
- * that apply in its system prompt (`extensions/memory.ts`).
+ * Stored data from the memory feature, which Pi Pocket no longer writes or reads: short lessons Pi kept across
+ * sessions, by id, for one project, everywhere, or one session. The kind stays because stored data is not deleted.
  */
 export const MemoryDoc = defineDoc<{ items: Record<string, Lesson> }>({
     kind: "pocket.memory",

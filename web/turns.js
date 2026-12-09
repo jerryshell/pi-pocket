@@ -158,7 +158,6 @@ const DID = {
     session_schedule: { verb: "scheduled", noun: "message" },
     schedule: { verb: "scheduled", noun: "reminder" },
     approvals: { verb: "checked approvals" },
-    memory: { verb: "saved", noun: "lesson" },
     watch_pr: { verb: "watched", noun: "pull request" },
     session_watch_pr: { verb: "watched", noun: "pull request", by: "session" },
     repo_watch: { verb: "set up", noun: "repository watch", by: "repo" },
@@ -174,7 +173,6 @@ const ONE = {
     message: "a message",
     reminder: "a reminder",
     call: "a call",
-    lesson: "a lesson",
     "pull request": "a pull request",
     "repository watch": "a repository watch",
 };
@@ -219,12 +217,6 @@ function byAction(name, args) {
 
     if (name === "approvals" && args.action === "deny") {
         return { verb: "denied", noun: "call", by: "id" };
-    }
-
-    if (name === "memory" && args.action !== "add") {
-        return args.action === "list"
-            ? { verb: "read its lessons" }
-            : { verb: args.action === "update" ? "changed" : "forgot", noun: "lesson", by: "id" };
     }
 
     if ((name === "watch_pr" || name === "session_watch_pr") && args.action !== "start") {

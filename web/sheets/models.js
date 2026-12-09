@@ -56,7 +56,7 @@ const NOT_HERE_INSECURE = "Microphone access requires HTTPS or localhost.";
 const HIDDEN_WORDS =
     "Hush is for the owner and the people who can send messages here; you can view only.";
 const PULSE_DOES =
-    "Local classifier: run outcomes, stall checks, memory, PiP search, relay screening. Images and custom schemas still need a cloud classifier.";
+    "Local classifier: run outcomes, stall checks, PiP search, relay screening. Images and custom schemas still need a cloud classifier.";
 const PI_OFF =
     "Off in Pi's own settings (~/.pi/lancet-guard.json), so it does not run here either.";
 

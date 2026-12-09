@@ -40,7 +40,6 @@ import { speechAvailable, speechProvider, unlockSpeech } from "../speech.js";
 import { isPinned, lookLabel, prefs, setPrefs, togglePin } from "../theme.js";
 import { currentTrust, trustAvailable } from "../trust.js";
 import { branchAvailable } from "./branch.js";
-import { memoryAvailable, memoryHint, useMemory } from "./memory.js";
 import { defaultLabel, defaultsKept } from "./model.js";
 import { copyText, html, Icon, item, PlaceTile, Sheet, shortPath, Switch } from "../ui.js";
 
@@ -611,7 +610,7 @@ function workspaceGroups() {
     ];
 }
 
-function contextGroups(memory) {
+function contextGroups() {
     const { view } = store.state;
     const { conversation, steer, driving, session } = sessionAccess();
 
@@ -641,9 +640,6 @@ function contextGroups(memory) {
                     () => openSheet({ type: "reset" }),
                     "Pi starts fresh; history stays",
                 ),
-            conversation &&
-                memoryAvailable() &&
-                item("Memory", () => openSheet({ type: "memory" }), memoryHint(memory)),
         ]),
         menuGroup("Automation", [
             schedulesAvailable() &&
@@ -668,7 +664,7 @@ function contextGroups(memory) {
 }
 
 function ContextPage() {
-    return contextGroups(useMemory());
+    return contextGroups();
 }
 
 function commands() {

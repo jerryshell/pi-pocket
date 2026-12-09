@@ -83,7 +83,6 @@ import {
     DecisionsDoc,
     DeletedDoc,
     FolderFavoritesDoc,
-    MemoryDoc,
     RunFailureDoc,
     type RunStop,
     type RemovedSession,
@@ -115,7 +114,6 @@ import {
     type LocalClassifierStatus,
 } from "./local-classifier.ts";
 import { takeLock } from "./lock.ts";
-import { Memory } from "./memory.ts";
 import type { RunOutcomes } from "./extensions/run-outcomes.ts";
 import { modelList } from "./models.ts";
 import { readPending as readPendingUpdate } from "./update-state.ts";
@@ -554,8 +552,6 @@ export class PocketApp {
     readonly hooks = new Hooks(this);
     /** Outside data delivered to a session as a person's message: webhooks, and extensions (`inbox.ts`). */
     readonly inbox = new Inbox(this);
-    /** Lessons Pi keeps across sessions, for a project or everywhere. */
-    readonly memory = new Memory(this);
     /** Each person's favorite working folders, shared by their devices. */
     readonly folderFavorites = new FolderFavorites(this);
     /** When each person last looked at each session, shared by their devices, in memory (`seen.ts`). */
@@ -1887,8 +1883,6 @@ export class PocketApp {
             }
         } else if (kind === FolderFavoritesDoc.definition.kind) {
             this.folderFavorites.committed(value as { users: Record<string, string[]> } | null);
-        } else if (kind === MemoryDoc.definition.kind) {
-            this.memory.committed();
         } else if (ROOM_DOCS.has(kind) && id !== undefined) {
             if (kind === ChatDoc.definition.kind) {
                 if (this.#noteChat(id, (value as { messages?: ChatMessage[] } | null)?.messages)) {

@@ -28,7 +28,7 @@ When a provider is missing or unloaded, Pi Pocket refuses execution. A module th
 
 Since 0.31.0 (experimental), a provider can set `isolated: true` to mark its scheme as an untrusted sandbox boundary (for example `gondolin://`). Core then enforces isolation regardless of which extensions are enabled:
 
-- Only `ExecutionEnv` tools (`read`, `write`, `edit`, `bash`) and pure Pocket tools (`ask`, `ui`, `tool_search`, `subagent`, `codemode`, `schedule`, `goal`, `plan`, inline `artifact`, and session-scoped `memory`) may run. The host browser, host MCP tools, project/global memory writes, and arbitrary host tools are blocked.
+- Only `ExecutionEnv` tools (`read`, `write`, `edit`, `bash`) and pure Pocket tools (`ask`, `ui`, `tool_search`, `subagent`, `codemode`, `schedule`, `goal`, `plan`, inline `artifact`) may run. The host browser, host MCP tools, and arbitrary host tools are blocked.
 - Host `commandEnv` variables are never injected into the workspace's `ExecutionEnv` (output secret redaction still runs).
 - Sessions cannot be moved into or out of an isolated workspace, and isolated sessions cannot start or message non-isolated linked sessions.
 - If a workspace URI's provider is disabled or unloaded, core treats it as isolated and fails closed until the provider returns.

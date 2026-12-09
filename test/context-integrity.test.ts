@@ -491,14 +491,14 @@ test("CE-01 property: compactSystemReplays preserves exact ordered Object.entrie
         "guidelines",
         "browser",
         "plan_mode",
-        "memory",
+        "surfaces",
         "dropin_a",
         "dropin_b",
         "instructions",
         "0",
         "2",
     ];
-    const toolPool = ["read", "bash", "browser", "memory", "subagent"].map((name) => ({
+    const toolPool = ["read", "bash", "browser", "ask", "subagent"].map((name) => ({
         name,
         description: `tool ${name}`,
         parameters: { type: "object" } as never,
@@ -692,16 +692,7 @@ export default () =>
         await app.commands.setPlan(nativeId, me, true);
         await say(app, nativeId, "plan on");
 
-        step = "n3_memory";
-        await app.memory.add(
-            nativeId,
-            app.cwdOf(nativeId),
-            { userId: me.id, byPi: false, name: me.name },
-            { text: "Run lint before commit.", scope: "session" },
-        );
-        await say(app, nativeId, "memory added");
-
-        step = "n4_load_browser";
+        step = "n3_load_browser";
         await say(app, nativeId, "load browser");
 
         step = "n5_plan_off";
@@ -750,8 +741,7 @@ export default () =>
         // Exact v0.33.0 canonical precedence MUST hold on native adapter too!
         assert.ok(nativeKeys.indexOf("artifacts") < nativeKeys.indexOf("browser"));
         assert.ok(nativeKeys.indexOf("browser") < nativeKeys.indexOf("plan_mode"));
-        assert.ok(nativeKeys.indexOf("plan_mode") < nativeKeys.indexOf("memory"));
-        assert.ok(nativeKeys.indexOf("memory") < nativeKeys.indexOf("z_dropin"));
+        assert.ok(nativeKeys.indexOf("plan_mode") < nativeKeys.indexOf("z_dropin"));
         assert.equal(nativeKeys.at(-1), "instructions", "instructions MUST remain strictly last");
         assert.equal(
             nativeKeys.at(-2),
@@ -759,7 +749,6 @@ export default () =>
             "drop-in section sits right before instructions",
         );
         assert.ok(effective?.sections?.browser?.includes("Chromium"));
-        assert.ok(effective?.sections?.memory?.includes("Run lint before commit."));
         assert.ok(effective?.sections?.plan_mode?.includes("Plan mode is on."));
         assert.ok(effective?.sections?.z_dropin?.includes("DROPIN-SECTION-BODY"));
         assert.ok(effective?.sections?.instructions?.includes("OWNER-SESSION-RULE"));
@@ -1840,8 +1829,6 @@ test("CE-08 unit: browser dev-server guidance, LEAD same-turn delegation, plan-m
         blockedInPlanMode("team", { action: "start", title: "x", message: "y" }) !== undefined,
     );
     assert.ok(blockedInPlanMode("team", { action: "send", to: "s1", message: "y" }) !== undefined);
-    assert.equal(blockedInPlanMode("memory", { action: "list" }), undefined);
-    assert.ok(blockedInPlanMode("memory", { action: "add", text: "x" }) !== undefined);
     assert.equal(blockedInPlanMode("schedule", { action: "list" }), undefined);
     assert.ok(
         blockedInPlanMode("schedule", { action: "add", when: "in 5m", message: "x" }) !== undefined,

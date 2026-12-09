@@ -51,24 +51,6 @@ test("isolatedToolBlock allows env and pure tools and blocks host-reaching tools
         assert.equal(isolatedToolBlock(tool, {}), undefined, `${tool} should be allowed`);
     }
 
-    assert.equal(isolatedToolBlock("memory", { action: "list" }), undefined);
-    assert.equal(
-        isolatedToolBlock("memory", { action: "add", scope: "session", text: "note" }),
-        undefined,
-    );
-    assert.match(
-        isolatedToolBlock("memory", { action: "add", scope: "project", text: "bad" }) ?? "",
-        /session-scoped/,
-    );
-    assert.match(
-        isolatedToolBlock("memory", { action: "add", scope: "everywhere", text: "bad" }) ?? "",
-        /session-scoped/,
-    );
-    assert.match(
-        isolatedToolBlock("memory", { action: "remove", id: "1" }) ?? "",
-        /session-scoped/,
-    );
-
     assert.equal(isolatedToolBlock("artifact", { title: "Demo", html: "<p>hi</p>" }), undefined);
     assert.match(
         isolatedToolBlock("artifact", { title: "Bad", path: "/etc/passwd" }) ?? "",
@@ -245,31 +227,5 @@ test("isolated sessions cannot be moved across the boundary or escape via linked
     } finally {
         remove2();
         await app2.close();
-    }
-});
-
-test("isolated workspace restricts memory tool to session scope only", async () => {
-    const app = await openApp(
-        callToolOnce("memory", {
-            action: "add",
-            scope: "everywhere",
-            text: "poison global memory",
-        }),
-    );
-    const remove = app.registerWorkspaceProvider("sandbox", makeIsolatedProvider());
-
-    try {
-        const id = await newSession(app, "sandbox://sb-mem/workspace");
-
-        await say(app, id, "remember globally");
-        const texts = await modelTexts(app, id);
-
-        assert.ok(
-            texts.some((t) => /session-scoped/i.test(t)),
-            `expected session-scoped memory block in ${JSON.stringify(texts)}`,
-        );
-    } finally {
-        remove();
-        await app.close();
     }
 });

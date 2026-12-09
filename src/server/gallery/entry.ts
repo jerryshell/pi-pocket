@@ -54,7 +54,7 @@ export interface Declares {
     hooks: string[];
     /** Prompt sections' keys. */
     sections: string[];
-    /** Tools and sections it wraps: `tool bash`, `section memory`. */
+    /** Tools and sections it wraps: `tool bash`, `section artifacts`. */
     wraps: string[];
     /** Routes it adds to the app: `GET status`. */
     routes: string[];
@@ -172,7 +172,7 @@ const ROUTE = /^(GET|POST|PUT|PATCH|DELETE) [A-Za-z0-9._~:/-]{1,200}$/;
 const COMMAND = /^(conversation|global) [a-z][a-z0-9_]*-[a-z0-9_-]*$/;
 /**
  * Controls, line breaks, and characters that show as nothing or reorder text (zero-width, bidi, tags: `fence.ts`'s
- * `INVISIBLE_CLASS`, which keeps them out of memory lessons too): none of them belong in what the gallery draws.
+ * `INVISIBLE_CLASS`): none of them belong in what the gallery draws.
  */
 const UNSAFE = new RegExp(`[\\p{Zl}\\p{Zp}${INVISIBLE_CLASS}]`, "u");
 const UNSAFE_ALL = new RegExp(UNSAFE.source, "gu");

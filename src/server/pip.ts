@@ -75,7 +75,6 @@ export const PIP_EXTENSIONS = [
     "pocket-schedules",
     "pocket-guard",
     "pocket-codemode",
-    "pocket-memory",
 ];
 /**
  * The tools PiP goes without: Pi Durable's coding tools (it reads files, and changes nothing itself). Its `artifact`
