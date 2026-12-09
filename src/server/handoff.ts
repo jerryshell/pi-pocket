@@ -31,6 +31,17 @@ const context = BACKGROUND_CONTEXT;
 export const MAX_HANDOFF_NOTE = 4_000;
 /** A linked session's first message allows 20,000 characters (`linked-sessions.ts`): the brief stays under it. */
 const MAX_BRIEF = 19_000;
+/** What the note that starts this context again keeps of the brief: its goal, constraints, decisions, and next steps. */
+const NOTE_SECTIONS: readonly string[] = [
+    "## Goal",
+    "## Constraints & Preferences",
+    "## Key Decisions",
+    "## Next Steps",
+];
+/** The longest digest the note carries: the reviewer's copy, not the brief. */
+const MAX_NOTE_DIGEST = 3_000;
+/** The longest brief the note quotes when it has none of the sections above (a summary that could not be written). */
+const MAX_NOTE_WHOLE = 1_500;
 /** The longest worker title: linked sessions allow 120, and the suffix stays. */
 const MAX_WORKER_TITLE = 120;
 /** How many handoffs one session's document keeps, by request id. */
@@ -94,6 +105,46 @@ function withNote(summary: string, note: string | undefined): string {
             : `${summary}\n\n## Handover note\nThe person handing this over wrote:\n\n${asked}`,
         MAX_BRIEF,
     );
+}
+
+/**
+ * What the note that starts this context again carries of the worker's brief: the sections the report is checked
+ * against, so the person's assistant can tell whether the work matches what was asked. The worker's steps, its window
+ * of files, and the rest of the conversation stay with the worker.
+ */
+function noteDigest(brief: string): string {
+    const sections: { head: string; body: string[] }[] = [];
+    let open: { head: string; body: string[] } | undefined;
+
+    for (const line of brief.split("\n")) {
+        if (/^##\s/.test(line)) {
+            open = { head: line.trim(), body: [] };
+            sections.push(open);
+        } else if (open !== undefined) {
+            open.body.push(line);
+        }
+    }
+
+    // A brief that is not the checkpoint summary (one written from what Pi said last, when the summary failed) is
+    // quoted whole, under a shorter cap: its sections are the fallback's, not the format's.
+    if (sections[0] === undefined || !NOTE_SECTIONS.includes(sections[0].head)) {
+        return brief.trim() === "" ? "" : clip(brief, MAX_NOTE_WHOLE);
+    }
+
+    const kept = sections
+        .filter((section) => NOTE_SECTIONS.includes(section.head))
+        .map((section) =>
+            [section.head, section.body.join("\n").trim()].filter((part) => part !== "").join("\n"),
+        );
+
+    return kept.length === 0 ? "" : clip(kept.join("\n\n"), MAX_NOTE_DIGEST);
+}
+
+/** The note that starts this context again: who has the task, what to do with its report, and what to check it against. */
+function handoffNote(title: string, digest: string): string {
+    const head = `This context starts fresh. The task is with the worker “${title}”, which has the full brief; its final answer comes back here by itself. Read that as a report and check it against the goal and constraints below: do not redo the work.`;
+
+    return digest === "" ? head : `${head}\n\n${digest}`;
 }
 
 /** The last thing Pi said, for a brief that could not be written as a summary. */
@@ -317,6 +368,8 @@ export const handoffTask = (app: PocketApp) =>
                     task.input.request
                 ];
                 const title = record?.title ?? workerTitle(task.input.title);
+                const brief = await runtime.memo<Brief>(BRIEF_MEMO, request);
+                const note = handoffNote(title, brief === undefined ? "" : noteDigest(brief.text));
                 const conversation = await runtime.conversation(id, request);
 
                 await runtime.commit(async (tx) => {
@@ -329,7 +382,7 @@ export const handoffTask = (app: PocketApp) =>
                             model: [
                                 {
                                     role: "user" as const,
-                                    content: `The task was handed to the worker “${title}”. Its final answer comes back here by itself: read it as a report, and do not redo that work. This context starts fresh.`,
+                                    content: note,
                                     timestamp: app.now(),
                                 },
                             ],

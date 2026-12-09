@@ -87,6 +87,11 @@ A session can give its task to a background worker and go on with something else
 - The worker is an ordinary linked session (`linked-sessions.ts`), so its final answer comes back here by
   itself and wakes an idle session, as a team's does. The work bar, the session tree, and Stop work as for any
   worker. **Own git worktree** gives it a branch of its own.
+- The note that starts this context again names the worker and carries the brief's `Goal`,
+  `Constraints & Preferences`, `Key Decisions`, and `Next Steps` (3,000 characters at most), so the assistant
+  here can check the report against what was asked: it is the reviewer, not the worker. The brief's
+  `Progress`, `Critical Context`, and the worker's own steps stay with the worker. A brief written from what Pi
+  said last (a summary that could not be written) is quoted whole, at 1,500 characters at most.
 - The brief is the compaction summary the provider's cache can still serve, asked through
   `CompactCache.draft`: the conversation's own messages plus one instruction while its last request is on
   record, else one serialized message with `cacheRetention: "none"` and no cache written. The person's note

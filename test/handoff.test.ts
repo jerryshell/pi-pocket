@@ -20,7 +20,23 @@ import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { RunFailureDoc } from "../src/server/docs.ts";
 
-const BRIEF = "## Goal\nFinish the migration of the webhooks.";
+const BRIEF = [
+    "## Goal",
+    "Finish the migration of the webhooks.",
+    "",
+    "## Constraints & Preferences",
+    "- Do not push.",
+    "",
+    "## Progress",
+    "### Done",
+    "- [x] Three call sites.",
+    "",
+    "## Next Steps",
+    "1. Migrate the last two webhooks.",
+    "",
+    "## Critical Context",
+    "- A marker that stays with the worker.",
+].join("\n");
 const NOTE = "The new API names are at the top of src/billing/api.ts. Do not push.";
 
 /** A request the test holds open: the run it belongs to stays busy until it is released. */
@@ -116,11 +132,22 @@ test("a handoff stops the run, gives a worker the brief, and starts a fresh cont
     const view = (await (await app.conversation(id)).context(context)).messages;
 
     assert.equal(view.length, 1, "the task itself is no longer in this context");
-    assert.match(JSON.stringify(view[0]!.content), /The task was handed to the worker/);
+    const note = JSON.stringify(view[0]!.content);
+
+    assert.match(note, /This context starts fresh/);
+    assert.ok(note.includes(worker.title!), "the note names the worker");
     assert.match(
-        JSON.stringify(view[0]!.content),
-        new RegExp(worker.title!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+        note,
+        /Finish the migration of the webhooks/,
+        "the goal, to check the report against",
     );
+    assert.match(note, /Do not push/, "its constraints");
+    assert.match(note, /Migrate the last two webhooks/, "its next steps");
+    assert.ok(
+        !note.includes("marker that stays with the worker"),
+        "the worker's own context stays there",
+    );
+    assert.ok(note.length < 4_000, `the note is ${String(note.length)} characters`);
     assert.ok(
         (await (await app.conversation(id)).entries({}, 100, undefined, context)).items.some(
             (entry) => entry.kind === "pi.reset",
@@ -245,6 +272,11 @@ test("a summary that cannot be written leaves a shorter brief: the last answer a
     assert.match(brief, /## Recent work/, "the shorter brief says what it is");
     assert.match(brief, /Finish the migration of the webhooks/, "what Pi said last");
     assert.ok(brief.includes(NOTE), "the note is still the person's");
+
+    const parent = (await modelTexts(app, id)).join("\n");
+
+    assert.match(parent, /This context starts fresh/);
+    assert.ok(parent.includes(NOTE), "the shorter brief rides in the new context");
 });
 
 test("the worker's answer comes back to the fresh context", async () => {
