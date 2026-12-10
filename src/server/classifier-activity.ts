@@ -91,15 +91,22 @@ export function trackClassifier(classify: Classify) {
     };
 }
 
-/** Classify with the integration's existing deadline. Record only the status that the caller received. */
-export async function classifyFor(
+/** What one classifier call gave: its answers, or why it gave none. */
+export type ClassifyOutcome = { answers: Answers } | { failed: string };
+
+/**
+ * Classify with the integration's existing deadline. Record only the status that the caller received. The reason a
+ * call gave nothing is kept: a module that shows it to a person says what went wrong, not only that nothing came.
+ */
+export async function classifyOutcome(
     classify: Classify,
     source: Source,
     request: ClassifyRequest,
     timeoutMs: number,
-): Promise<Answers | undefined> {
+): Promise<ClassifyOutcome> {
     const activity = active.get(classify);
     const started = performance.now();
+    let reason = "the classifier failed without a message";
     const result = await withDeadline(async (signal) => {
         try {
             return {
@@ -107,7 +114,9 @@ export async function classifyFor(
                     classify as (req: ClassifyRequest, signal?: AbortSignal) => Promise<Answers>
                 )(request, signal),
             };
-        } catch {
+        } catch (error) {
+            reason = error instanceof Error ? error.message : String(error);
+
             return { answers: undefined };
         }
     }, timeoutMs);
@@ -120,5 +129,26 @@ export async function classifyFor(
         result?.answers,
     );
 
-    return result?.answers;
+    if (result?.answers !== undefined) {
+        return { answers: result.answers };
+    }
+
+    return {
+        failed:
+            result === undefined
+                ? `the classifier did not answer within ${String(Math.round(timeoutMs / 1_000))} s`
+                : reason,
+    };
+}
+
+/** Classify with the integration's existing deadline: the answers, or undefined when the call gave none. */
+export async function classifyFor(
+    classify: Classify,
+    source: Source,
+    request: ClassifyRequest,
+    timeoutMs: number,
+): Promise<Answers | undefined> {
+    const outcome = await classifyOutcome(classify, source, request, timeoutMs);
+
+    return "answers" in outcome ? outcome.answers : undefined;
 }

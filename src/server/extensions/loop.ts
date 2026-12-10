@@ -18,14 +18,15 @@ import {
     section,
     ToolTask,
 } from "@earendil-works/pi-durable";
-import { classifyFor } from "../classifier-activity.ts";
-import { classifierFor, withDeadline } from "../classify.ts";
+import { classifyOutcome } from "../classifier-activity.ts";
+import { classifierFor, classifierLimitation, withDeadline } from "../classify.ts";
 import { PlanDoc } from "../docs.ts";
 import { describe } from "../errors.ts";
 import type { ExtensionWeb, PocketHost, WebRequest } from "../host.ts";
 import { requestFor } from "../requests.ts";
 import { AgentDoc } from "@earendil-works/pi-durable";
 import type { ConversationId, Tx } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
 import type { CommandContext, CommandResult } from "../host.ts";
 
 /** The extension that runs a session's loop; while it is off, a loop waits. */
@@ -40,6 +41,8 @@ const MAX_GOAL = 2_000;
 const POLL_MS = 5_000;
 /** How often a loop that waits for the answer to a plan looks: it waits long, and nobody works there. */
 const PLAN_POLL_MS = 60_000;
+/** How many looks a round may wait to be taken before the loop ends: ten minutes of a queue that does not move. */
+const WAIT_LOOKS = 120;
 
 /** A time budget runs from a second to a year. */
 const MIN_BUDGET_MS = 1_000;
@@ -66,6 +69,12 @@ const JUDGE_ANSWER_CHARS = 2_400;
 const JUDGE_MIN_WORDS = 2;
 /** Verdicts in a row that say nothing and fail to reach a judge end the loop: no judge, no loop to spend on. */
 const JUDGE_FAILURES = 3;
+
+/** A judge's outcome as the loop acts on it: a verdict, why it gave none, or that it said nothing usable. */
+type JudgeOutcome =
+    | { kind: "verdict"; verdict: Verdict }
+    | { kind: "failed"; why: string }
+    | { kind: "silent" };
 
 /** What a judge sees of the session. */
 type JudgeView = {
@@ -100,6 +109,15 @@ type LoopOn = {
     judgeModel?: string;
     /** Verdicts in a row that reached no judge: at `JUDGE_FAILURES`, the loop ends instead of spinning. */
     judgeDown?: number;
+    /**
+     * The request id of the last message the watcher sent for this loop. What became of it is read from Pi Durable's
+     * own record, so a restart still knows whether that round failed rather than reading it as the loop's end.
+     */
+    sent?: string;
+    /** Rounds in a row that failed: the wait before the next try grows with it. */
+    fails?: number;
+    /** A failed round that waits to be tried again: when it was seen, and why it failed. */
+    failed?: { at: number; why: string };
 };
 
 /** A session's choice for `/loop-llm`, kept when no loop is on: the next `/loop-on` starts with it. */
@@ -437,33 +455,80 @@ export const JUDGE_QUESTIONS: Record<
     },
 };
 
+/** What became of the round a loop sent last, as Pi Durable settled it: waiting, answered, or failed and why. */
+type RoundFate =
+    | { kind: "waiting" }
+    | { kind: "answered" }
+    | { kind: "stopped" }
+    | { kind: "failed"; why: string };
+
+/** Why a round's run did not answer, in one line for the next round and for a notice. */
+export function failureWords(reason: string, detail: unknown): string {
+    if (reason === "no_model") {
+        return "its model is not available here";
+    }
+
+    const text = typeof detail === "string" && detail.trim() !== "" ? detail : reason;
+
+    return text.replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
 export default function createLoop(host: PocketHost, web: ExtensionWeb) {
     /** Each session's tool calls since its round began: a round without one changed nothing. */
     const tools = new Map<number, number>();
-    /** Why each session's last run failed, and how many failed in a row: the watch tries again, longer each time. */
-    const failures = new Map<
-        number,
-        { at: number; why: string; count: number; handled: boolean }
-    >();
 
-    web.onDispose(
-        host.on("run.ended", ({ conversationId, outcome, failure }) => {
-            if (outcome !== "failed") {
-                failures.delete(conversationId);
+    /**
+     * What became of the last message the loop sent: read from Pi Durable's own record of it, so the same answer comes
+     * after a restart. `waiting` is a message still queued or placed, and `answered` one the run took and answered.
+     */
+    async function fateOf(
+        tx: { submissionByRequest: Tx["submissionByRequest"] },
+        conversationId: ConversationId,
+        requestId: string | undefined,
+    ): Promise<RoundFate> {
+        if (requestId === undefined) {
+            return { kind: "waiting" };
+        }
 
-                return;
+        try {
+            const record = await tx.submissionByRequest(conversationId, requestId);
+
+            if (record === undefined || record.status === "queued" || record.status === "placed") {
+                return { kind: "waiting" };
             }
 
-            const before = failures.get(conversationId);
+            if (record.status === "done") {
+                return { kind: "answered" };
+            }
 
-            failures.set(conversationId, {
-                at: Date.now(),
-                why: failure ?? "the model request failed",
-                count: (before?.count ?? 0) + 1,
-                handled: false,
-            });
-        }),
-    );
+            return record.reason === "aborted"
+                ? { kind: "stopped" }
+                : { kind: "failed", why: failureWords(record.reason, record.detail) };
+        } catch {
+            // A record this version cannot read is no evidence either way: the time rules decide as before.
+            return { kind: "waiting" };
+        }
+    }
+
+    /** `fateOf` from outside a commit, which is where a task's phase reads it. */
+    async function fateIn(
+        runtime: {
+            commit(change: (tx: Tx) => Promise<undefined>, context: Context): Promise<void>;
+        },
+        conversationId: ConversationId,
+        requestId: string | undefined,
+        context: Context,
+    ): Promise<RoundFate> {
+        let fate: RoundFate = { kind: "waiting" };
+
+        await runtime.commit(async (tx) => {
+            fate = await fateOf(tx, conversationId, requestId);
+
+            return undefined;
+        }, context);
+
+        return fate;
+    }
 
     /** The session as a judge reads it: who said what, from its newest entries, trimmed. Never throws. */
     async function viewOf(
@@ -566,53 +631,56 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
     }
 
     /**
-     * The classifier judge: a typed choice, so a weak answer brings its own confidence. `null` when the classifier
-     * gave no answer at all: a call that failed or ran out of time is a judge that could not be reached.
+     * The classifier judge: a typed choice, so a weak answer brings its own confidence. `failed` when the classifier
+     * gave no answer at all: a call that failed or ran out of time is a judge that could not be reached, and the reason
+     * is the classifier's own words.
      */
-    async function askJudge(
-        state: Record<string, unknown>,
-        model: string,
-    ): Promise<Verdict | undefined | null> {
-        const answers = await classifyFor(
+    async function askJudge(state: Record<string, unknown>, model: string): Promise<JudgeOutcome> {
+        const outcome = await classifyOutcome(
             host.classify,
             "loop",
             { model, state, questions: JUDGE_QUESTIONS },
             JUDGE_TIMEOUT_MS,
         );
 
-        if (answers === undefined) {
-            return null;
+        if ("failed" in outcome) {
+            return { kind: "failed", why: outcome.failed };
         }
 
-        const answer = answers.verdict;
+        const answer = outcome.answers.verdict;
 
         if (answer?.type !== "choice") {
-            return undefined;
+            return { kind: "silent" };
         }
 
         const said = `${answer.choice} (confidence ${answer.confidence.toFixed(2)})`;
-
-        return verdictOf(
+        const verdict = verdictOf(
             answer.choice === "go" ? "go" : answer.choice === "stop" ? "stop" : undefined,
             said,
         );
+
+        return verdict === undefined ? { kind: "silent" } : { kind: "verdict", verdict };
     }
 
-    /** The chat judge: one call, one answer, read for a yes or a no. `null` when the call did not complete. */
+    /** The chat judge: one call, one answer, read for a yes or a no. `failed` when the call did not complete. */
     async function chatJudge(
         hints: JudgeHints,
         goal: string,
         view: JudgeView[],
         model: string,
-    ): Promise<Verdict | undefined | null> {
+    ): Promise<JudgeOutcome> {
         // A server started before 0.34 has no `host.complete`: there is no judge to reach.
         if (typeof host.complete !== "function") {
-            return null;
+            return {
+                kind: "failed",
+                why: "this server cannot call a chat model outside a session",
+            };
         }
 
-        const result = await withDeadline(
-            (signal) =>
-                host.complete(
+        let why = `the judge did not answer within ${String(Math.round(JUDGE_TIMEOUT_MS / 1_000))} s`;
+        const result = await withDeadline(async (signal) => {
+            try {
+                return await host.complete!(
                     {
                         model,
                         system: judgeBrief(),
@@ -632,51 +700,73 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                         timeoutMs: JUDGE_TIMEOUT_MS,
                     },
                     signal,
-                ),
-            JUDGE_TIMEOUT_MS,
-        );
+                );
+            } catch (error) {
+                why = describe(error);
 
-        if (result === undefined || result.stopReason !== "stop") {
-            return null;
+                return undefined;
+            }
+        }, JUDGE_TIMEOUT_MS);
+
+        if (result === undefined) {
+            return { kind: "failed", why };
         }
 
-        return verdictOf(readVerdict(result.text), result.text);
+        if (result.stopReason !== "stop") {
+            return {
+                kind: "failed",
+                why: result.errorMessage ?? `the judge stopped as ${result.stopReason}`,
+            };
+        }
+
+        const verdict = verdictOf(readVerdict(result.text), result.text);
+
+        return verdict === undefined ? { kind: "silent" } : { kind: "verdict", verdict };
     }
 
     /**
-     * What the judge says after this answer: a verdict, `undefined` when it answered nothing a loop can act on, and
-     * `null` when it could not be reached at all. A judge that says nothing lets the loop go on, so a broken judge
-     * never ends work by itself; `JUDGE_FAILURES` in a row ends it instead of spinning.
+     * What the judge says after this answer: a verdict, that it said nothing a loop can act on, or why it could not be
+     * reached. A judge that says nothing lets the loop go on, so a broken judge never ends work by itself;
+     * `JUDGE_FAILURES` in a row ends it instead of spinning.
      */
     async function judge(
-        conversationId: ConversationId,
         on: LoopOn,
         hints: JudgeHints,
         view: JudgeView[],
         classifier: string | undefined,
         agentModel: string | undefined,
-    ): Promise<Verdict | undefined | null> {
+    ): Promise<JudgeOutcome> {
         const state = judgeState(on.goal, hints, view);
 
-        try {
-            if (on.judge === "ask") {
-                return classifier === undefined ? null : await askJudge(state, classifier);
+        if (on.judge === "ask") {
+            if (classifier === undefined) {
+                return {
+                    kind: "failed",
+                    why: "no classifier model is chosen: pick one in Providers, or use /loop-llm chat",
+                };
             }
 
-            const model = on.judgeModel ?? agentModel;
+            const limitation = classifierLimitation(classifier, {
+                state,
+                questions: JUDGE_QUESTIONS,
+            });
 
-            return on.judge === "chat" && model !== undefined
-                ? await chatJudge(hints, on.goal, view, model)
-                : null;
-        } catch (error) {
-            host.notice(
-                "warning",
-                `The loop's judge failed, so Pi goes on: ${describe(error)}`,
-                conversationId,
-            );
-
-            return null;
+            return limitation === undefined
+                ? await askJudge(state, classifier)
+                : { kind: "failed", why: limitation };
         }
+
+        const model = on.judgeModel ?? agentModel;
+
+        return on.judge === "chat" && model !== undefined
+            ? await chatJudge(hints, on.goal, view, model)
+            : {
+                  kind: "failed",
+                  why:
+                      model === undefined
+                          ? "the session has no model to judge with"
+                          : "this loop has no judge",
+              };
     }
 
     /** The tabs hear what the session's loop is now: the document after its change. */
@@ -765,15 +855,15 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                     };
 
                     // A judge decides whether Pi goes on: it reads the aim and the session's last entries. A verdict
-                    // that says stop ends the loop here. A judge that answers nothing lets it go on, and one that
-                    // cannot be reached at all ends it after `JUDGE_FAILURES` in a row.
+                    // that says stop ends the loop here. A judge that answers nothing usable lets it go on, and one
+                    // that cannot be reached at all ends it after `JUDGE_FAILURES` in a row, saying why it failed the
+                    // first time so a person hears of it at once.
                     let down = on.judgeDown ?? 0;
 
                     if (on.judge !== undefined && on.judge !== "off") {
                         const view = await viewOf(tx, conversationId);
                         const agent = await tx.doc(AgentDoc, conversationId);
-                        const verdict = await judge(
-                            conversationId,
+                        const outcome = await judge(
                             on,
                             hints,
                             view,
@@ -783,17 +873,26 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                                 : `${agent.model.provider}/${agent.model.modelId}`,
                         );
 
-                        if (verdict === null) {
+                        if (outcome.kind === "failed") {
                             down += 1;
-                        } else if (verdict !== undefined && !verdict.go) {
+
+                            // One notice per failing spell, not one per round: the loop says it once, then goes on.
+                            if (down === 1) {
+                                tell.push({
+                                    level: "warning",
+                                    message: `The loop's ${judgeName(on.judge, on.judgeModel)} did not answer (${outcome.why}), so Pi goes on. After ${String(JUDGE_FAILURES)} such rounds in a row, the loop ends.`,
+                                });
+                            }
+                        } else if (outcome.kind === "verdict" && !outcome.verdict.go) {
                             delete doc.on;
                             tell.push({
                                 level: "info",
-                                message: `The loop stopped: its ${judgeName(on.judge, on.judgeModel)} is done with this aim. ${verdict.why}`,
+                                message: `The loop stopped: its ${judgeName(on.judge, on.judgeModel)} is done with this aim. ${outcome.verdict.why}`,
                             });
 
                             return done(null);
                         } else {
+                            // A verdict that says go, or one that said nothing a loop can act on.
                             down = 0;
                         }
 
@@ -810,7 +909,10 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
 
                     tools.delete(Number(conversationId));
                     doc.rounds = round;
-                    doc.on = { ...on, round, stalls, ...(down === 0 ? {} : { judgeDown: down }) };
+
+                    const { failed: _failed, fails: _fails, ...kept } = on;
+
+                    doc.on = { ...kept, round, stalls, ...(down === 0 ? {} : { judgeDown: down }) };
 
                     return done({
                         continue: roundMessage(on.goal, round, {
@@ -856,6 +958,7 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                 ) {
                     const round = (on.round ?? 0) + 1;
                     const left = on.deadline === undefined ? undefined : on.deadline - Date.now();
+                    const requestId = requestFor(on.by, `loop-${String(on.at)}-${String(round)}`);
 
                     await conversation.submit(
                         {
@@ -863,7 +966,7 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                             content: roundMessage(on.goal, round, {
                                 ...(left === undefined ? {} : { left }),
                             }),
-                            requestId: requestFor(on.by, `loop-${String(on.at)}-${String(round)}`),
+                            requestId,
                         },
                         context,
                     );
@@ -871,7 +974,7 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                         const doc = await tx.doc(LoopDoc, conversationId);
 
                         if (doc.on?.at === task.input.at) {
-                            doc.on = { ...doc.on, round };
+                            doc.on = { ...doc.on, round, sent: requestId };
                             doc.rounds = round;
                         }
 
@@ -965,12 +1068,14 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                 if (budget) {
                     const conversation = await runtime.conversation(conversationId, context);
 
+                    const reportId = requestFor(on.by, `loop-${String(on.at)}-report`);
+
                     if (conversation !== undefined) {
                         await conversation.submit(
                             {
                                 type: "input",
                                 content: reportMessage(on.goal, on.budgetMs),
-                                requestId: requestFor(on.by, `loop-${String(on.at)}-report`),
+                                requestId: reportId,
                             },
                             context,
                         );
@@ -980,7 +1085,7 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                         const doc = await tx.doc(LoopDoc, conversationId);
 
                         if (doc.on?.at === task.input.at) {
-                            doc.on = { ...doc.on, report: true };
+                            doc.on = { ...doc.on, report: true, sent: reportId };
                         }
 
                         return {
@@ -1001,26 +1106,67 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                     return;
                 }
 
-                // A round failed: try it again, after a wait that grows with each failure in a row.
-                const failure = failures.get(Number(conversationId));
+                // What became of the round the watcher sent: a run that failed is tried again, after a wait that grows
+                // with each failure in a row. The fate is read from Pi Durable's own record of the message, so a restart
+                // still knows it instead of reading the failed run as the end of the loop.
+                const fate = await fateIn(runtime, conversationId, on.sent, context);
 
-                if (failure !== undefined && !failure.handled) {
-                    const wait = retryWait(failure.count);
-                    const at = failure.at + wait;
+                // Its round still waits in the queue, or the run took it and goes on: the loop waits for it rather
+                // than reading the absence of a run as its end. A round that never moves on ends the loop after a
+                // while, so a session that loosed it does not leave the loop watching forever.
+                if (fate.kind === "waiting") {
+                    const idle = task.state.checkpoint.idle + 1;
 
-                    if (Date.now() < at) {
-                        return runtime.commit(
-                            () => ({
-                                status: "running",
-                                checkpoint: { phase: "watch", idle: 0, delay: at - Date.now() },
-                            }),
-                            context,
+                    if (idle >= WAIT_LOOKS) {
+                        await stop();
+                        host.notice(
+                            "warning",
+                            `The loop stopped: its round never went on after ${formatLeft(WAIT_LOOKS * POLL_MS)}. Start it again with /loop-on.`,
+                            conversationId,
                         );
+                        announce(conversationId, undefined);
+
+                        return;
+                    }
+
+                    return runtime.commit(
+                        () => ({
+                            status: "running",
+                            checkpoint: { phase: "watch", idle, delay: POLL_MS },
+                        }),
+                        context,
+                    );
+                }
+
+                if (fate.kind === "failed") {
+                    const fails = (on.fails ?? 0) + 1;
+                    const wait = retryWait(fails);
+                    const at = on.failed?.at ?? Date.now();
+
+                    if (Date.now() < at + wait) {
+                        return runtime.commit(async (tx) => {
+                            const doc = await tx.doc(LoopDoc, conversationId);
+
+                            // The first look at this failure writes it down, so a restart waits the same time.
+                            if (doc.on?.at === task.input.at && doc.on.failed === undefined) {
+                                doc.on.failed = { at, why: fate.why };
+                            }
+
+                            return {
+                                status: "running",
+                                checkpoint: {
+                                    phase: "watch",
+                                    idle: 0,
+                                    delay: at + wait - Date.now(),
+                                },
+                            };
+                        }, context);
                     }
 
                     const conversation = await runtime.conversation(conversationId, context);
                     const round = (on.round ?? 0) + 1;
                     const left = on.deadline === undefined ? undefined : on.deadline - Date.now();
+                    const requestId = requestFor(on.by, `loop-${String(on.at)}-${String(round)}`);
 
                     if (conversation !== undefined) {
                         await conversation.submit(
@@ -1029,23 +1175,21 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                                 content: roundMessage(on.goal, round, {
                                     ...(left === undefined ? {} : { left }),
                                     ...(on.stalls === undefined ? {} : { stalls: on.stalls }),
-                                    failure: failure.why,
+                                    failure: fate.why,
                                 }),
-                                requestId: requestFor(
-                                    on.by,
-                                    `loop-${String(on.at)}-${String(round)}`,
-                                ),
+                                requestId,
                             },
                             context,
                         );
                     }
 
-                    failure.handled = true;
                     await runtime.commit(async (tx) => {
                         const doc = await tx.doc(LoopDoc, conversationId);
 
                         if (doc.on?.at === task.input.at) {
-                            doc.on = { ...doc.on, round };
+                            const { failed: _done, ...kept } = doc.on;
+
+                            doc.on = { ...kept, round, sent: requestId, fails };
                             doc.rounds = round;
                         }
 
@@ -1056,7 +1200,7 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                     }, context);
                     host.notice(
                         "warning",
-                        `The loop's round failed: ${failure.why}. It tries again in ${formatLeft(wait)}.`,
+                        `The loop's round failed: ${fate.why}. It tries again in ${formatLeft(wait)}.`,
                         conversationId,
                     );
 
@@ -1122,7 +1266,6 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
             ...(judgeModel === undefined ? {} : { judgeModel }),
         };
 
-        failures.delete(Number(ctx.conversationId));
         tools.delete(Number(ctx.conversationId));
 
         await ctx.commit(async (tx) => {
@@ -1219,17 +1362,32 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                 return { type: "toast", level: "error", message: parsed.invalid };
             }
 
-            // The judge needs the model it answers with: the owner's classifier, or a chat model.
-            if (
-                parsed.mode === "ask" &&
-                classifierFor(host, web.setting("classifyModel")) === undefined
-            ) {
-                return {
-                    type: "toast",
-                    level: "error",
-                    message:
-                        "No classifier model is chosen: pick one in Providers (Menu → Providers), or use /loop-llm chat.",
-                };
+            // The judge needs a model that can answer its question: the owner's classifier, or a chat model. A judge
+            // that cannot answer at all is refused here, and not left to fail silently round after round.
+            if (parsed.mode === "ask") {
+                const classifier = classifierFor(host, web.setting("classifyModel"));
+
+                if (classifier === undefined) {
+                    return {
+                        type: "toast",
+                        level: "error",
+                        message:
+                            "No classifier model is chosen: pick one in Providers (Menu → Providers), or use /loop-llm chat.",
+                    };
+                }
+
+                const limitation = classifierLimitation(classifier, {
+                    state: judgeState("", {}, []),
+                    questions: JUDGE_QUESTIONS,
+                });
+
+                if (limitation !== undefined) {
+                    return {
+                        type: "toast",
+                        level: "error",
+                        message: `The classifier judge cannot decide this: ${limitation}. Choose a cloud classifier in Providers (Menu → Providers), or use /loop-llm chat.`,
+                    };
+                }
             }
 
             if (parsed.mode === "chat" && typeof host.complete !== "function") {
@@ -1260,7 +1418,6 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                 return { type: "toast", level: "info", message: "No loop is on in this session." };
             }
 
-            failures.delete(Number(ctx.conversationId));
             await ctx.commit(async (tx) => {
                 const doc = await tx.doc(LoopDoc, ctx.conversationId);
 
@@ -1315,7 +1472,6 @@ export default function createLoop(host: PocketHost, web: ExtensionWeb) {
                 throw web.error(400, "Only stopping the loop is asked for here.");
             }
 
-            failures.delete(Number(id));
             await request.commit(async (tx) => {
                 const doc = await tx.doc(LoopDoc, id);
 

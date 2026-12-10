@@ -49,7 +49,9 @@ Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode
 - After each answer Pi gets a `[loop]` message: take the next step, check the work, say in one line what you
   did, continue. A round that ran no tool earns a word in the next round that it must change something.
 - A round that failed (a model or provider error) is tried again, waiting longer each time up to a minute, and
-  the next round is told why. Stop ends the loop; `/loop-off` ends it after the current answer.
+  the next round is told why. Stop ends the loop; `/loop-off` ends it after the current answer. The failure is
+  read from Pi Durable's record of the round's own message, so a restart still tries that round instead of taking
+  the failed run for the loop's end, and a round still waiting in the queue is waited for.
 - A time budget runs out at an answer's end: one more round writes a closing report and starts no new work,
   then the loop stops, with a notice. An idle loop starts that report round itself. The status line shows
   what is left of the budget, warning under 10 minutes.
@@ -62,9 +64,11 @@ Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode
   the aim and the session's last entries and says whether Pi goes on. `ask` uses a classifier model (the
   Loop module's own setting, or the owner's choice in Providers) through `host.classify`; `chat` uses
   `host.complete` (the session's model, or one the mode word names). A no ends the loop with the judge's
-  reason; a judge that answers nothing lets it go on, and one that reaches no verdict 3 rounds in a row ends
-  it, with a notice. `off` is the plain loop. The choice is kept in `pocket.loop`, so a later `/loop-on`
-  starts with it.
+  reason; a judge that answers nothing lets it go on, saying why it could not answer the first time, and one
+  that reaches no verdict 3 rounds in a row ends it, with a notice. `ask` is refused when the chosen classifier
+  cannot answer this question at all (the local `local/pulse-nano` has no head for a go/stop verdict), with
+  the reason and `/loop-llm chat` as the way out, rather than every round failing silently. `off` is the plain
+  loop. The choice is kept in `pocket.loop`, so a later `/loop-on` starts with it.
 - `host.complete(request, signal?)` (`src/server/complete.ts`) is one chat-model call outside any session:
   `{ model, prompt, system?, maxTokens?, timeoutMs? }` in, `{ text, stopReason, model, usage }` out, through
   the owner's stored sign-ins. Experimental, since 0.34.0, in `src/server/host.ts`, `types/pocket.d.ts`,

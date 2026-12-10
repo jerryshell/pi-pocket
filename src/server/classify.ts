@@ -13,6 +13,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { LOCAL_CLASSIFIER_SPEC } from "./local-classifier.ts";
+import { matchLocalClassifyRequest } from "./local-classifier/serialize.ts";
 
 /** What `host.classify` throws when no classifier model is named and the owner chose none. */
 export const NO_CLASSIFIER_MESSAGE =
@@ -64,6 +65,25 @@ export function classifierFor(
         (typeof host.classifierModel === "function" ? host.classifierModel() : undefined) ||
         undefined
     );
+}
+
+/**
+ * Why the classifier `spec` names cannot answer `request`, in words for a person, or undefined when nothing here is
+ * known against it. Only the local classifier's heads are known here: a cloud classifier answers any question it is
+ * given, and a call that fails anyway says so when it is made.
+ */
+export function classifierLimitation(
+    spec: string | undefined,
+    request: Pick<ClassifyRequest, "state" | "questions" | "images">,
+): string | undefined {
+    if (
+        spec?.trim() !== LOCAL_CLASSIFIER_SPEC ||
+        matchLocalClassifyRequest(request) !== undefined
+    ) {
+        return undefined;
+    }
+
+    return `the local classifier ${LOCAL_CLASSIFIER_SPEC} has no head for this question: it answers run outcomes, stall verdicts, PiP search, relay screening, whether a message is worth remembering, and session routing`;
 }
 
 /** The text a module sends to a classifier is cut to this many characters: an outsider's text has no other bound. */

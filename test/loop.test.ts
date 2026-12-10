@@ -8,10 +8,12 @@ import {
     newSession,
     openApp,
     owner,
+    root,
     scriptedModel,
     until,
 } from "./helpers.ts";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
@@ -73,6 +75,20 @@ async function run(id: ConversationId, name: string, args = "") {
 
 /** The text of the session's messages to Pi, each as stored. */
 async function messages(id: ConversationId): Promise<string[]> {
+    const page = await (await app.harness.conversation(id, context))!.entries(
+        {},
+        500,
+        undefined,
+        context,
+    );
+
+    return page.items
+        .filter((entry) => entry.kind === "pi.user")
+        .map((entry) => JSON.stringify(entry.model));
+}
+
+/** The texts of a session's messages to Pi, for an app of its own. */
+async function entriesOf(app: App, id: ConversationId): Promise<string[]> {
     const page = await (await app.harness.conversation(id, context))!.entries(
         {},
         500,
@@ -273,6 +289,59 @@ test("a time budget out of range is refused, and starts nothing", async () => {
     assert.equal(refused.type, "toast");
     assert.match(String((refused as { message?: string }).message), /not a time budget/);
     assert.equal(await loopOf(id), undefined, "no loop on a budget this copy cannot keep");
+});
+
+test("a round that failed is tried again after a restart, which does not read it as the loop's end", async () => {
+    const dir = join(root, "loop-restart");
+    const first = await openApp(scriptedModel(route), dir);
+    const id = await newSession(first);
+    const start = first.webs.commands().find((each) => each.name === "loop-on");
+
+    assert.ok(start, "the module adds /loop-on");
+
+    failNextRound = true;
+    await first.extensionCommands.run(id, owner(first), {
+        commandId: start.id,
+        args: "keep at it",
+        requestId: crypto.randomUUID(),
+    });
+
+    // The round has gone out, and the loop's document says so before the process goes.
+    await until(
+        async () => (await entriesOf(first, id)).some((entry) => entry.includes("[loop] Round 1")),
+        "the first round",
+        30_000,
+    );
+    assert.equal((await first.harness.snapshot(LoopDoc, id, context))?.on?.round, 1);
+    await first.close();
+
+    const again = await openApp(scriptedModel(route), dir);
+
+    try {
+        // The failed round is tried again, with what went wrong in the next round's words: a restart is no end.
+        await until(
+            async () =>
+                (await entriesOf(again, id)).some((entry) =>
+                    entry.includes("The last round failed"),
+                ),
+            "the round after the failure, after the restart",
+            60_000,
+        );
+        assert.ok(
+            (await again.harness.snapshot(LoopDoc, id, context))?.on !== undefined,
+            "the loop is still on",
+        );
+
+        const off = again.webs.commands().find((each) => each.name === "loop-off");
+
+        await again.extensionCommands.run(id, owner(again), {
+            commandId: off!.id,
+            args: "",
+            requestId: crypto.randomUUID(),
+        });
+    } finally {
+        await again.close();
+    }
 });
 
 test("a round that fails is tried again, and the next round knows why", async () => {

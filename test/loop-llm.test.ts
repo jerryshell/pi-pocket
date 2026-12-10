@@ -178,9 +178,36 @@ test("a judge that says stop ends the loop, and its reason is in the notice", as
     );
 });
 
-test("a judge that fails lets the loop go on, so a broken judge ends no work", async () => {
+test("a judge that cannot answer this question is refused at once, and says why", async () => {
     const id = await newSession(app);
 
+    // The local classifier answers its own heads only: the loop's go/stop is not one of them.
+    await app.setExtensionSettings(owner(app), "loop", { classifyModel: "local/pulse-nano" });
+
+    const refused = await run(id, "loop-llm", "ask make it better");
+
+    assert.equal(refused.type, "toast", "nothing starts on a judge that cannot decide");
+    assert.match(
+        String((refused as { message?: string }).message),
+        /local\/pulse-nano has no head for this question/,
+        "the refusal says what the judge cannot do",
+    );
+    assert.match(
+        String((refused as { message?: string }).message),
+        /\/loop-llm chat/,
+        "it says what to do instead",
+    );
+    assert.equal(await loopOf(id), undefined, "no loop started");
+    assert.equal(await keptOf(id), undefined, "nothing kept");
+
+    await app.setExtensionSettings(owner(app), "loop", { classifyModel: model });
+});
+
+test("a judge that fails lets the loop go on, says so with its reason, and ends it after a few", async () => {
+    const id = await newSession(app);
+    const tab = fakeTab(id, owner(app));
+
+    await app.attach(tab.client);
     asked.length = 0;
     failing = true;
     await app.setExtensionSettings(owner(app), "loop", { classifyModel: model });
@@ -191,6 +218,20 @@ test("a judge that fails lets the loop go on, so a broken judge ends no work", a
     const round = (await loopOf(id))?.round ?? 0;
 
     assert.ok(round >= 1, "the loop went on although the judge failed");
+
+    // The person hears that the judge is down, and why, instead of reading nothing at all.
+    await until(
+        () =>
+            tab.events.some(
+                (event) =>
+                    event.event === "notice" &&
+                    /did not answer .*classifier is down/.test(
+                        String((event.data as { message?: unknown }).message ?? ""),
+                    ),
+            ),
+        "the notice that says why the judge answered nothing",
+        60_000,
+    );
 
     // A judge that never answers ends the loop after a few rounds, instead of spinning forever.
     await until(
