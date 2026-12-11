@@ -40,6 +40,13 @@
     "engines": {
         "node": ">=22.19"
     },
+    "devEngines": {
+        "runtime": {
+            "name": "node",
+            "version": "26.15.0",
+            "onFail": "error"
+        }
+    },
     "scripts": {
         "start": "node bin/pi-pocket.js",
         "dev": "node bin/pi-pocket.js --cwd .",
