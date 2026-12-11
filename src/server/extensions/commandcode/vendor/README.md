@@ -4,8 +4,8 @@ This page is the provider's own source of truth: what is copied, what is adapted
 code must keep. The fork's overview is [FORK.md](../../../../../FORK.md).
 
 Vendored from [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider),
-under the MIT license in `LICENSE`. The catalog, the key lookup, and the account's endpoints are
-upstream 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12 (commit `0f568ff`), where the
+under the MIT license in `LICENSE`. The catalog and the prices are upstream 0.8.9; the key lookup and the
+account's endpoints are 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12 (commit `0f568ff`), where the
 `/alpha/generate` client still shipped.
 
 **What a sync must keep.**
@@ -21,7 +21,7 @@ Copied: `models.ts` (the catalog, its cache, each model's wire and thinking leve
 `api-key.ts` (the stored key, and the cleanup of a pasted one), `pricing.ts` (display prices),
 `commandcode-catalog.ts` with `commandcode-catalog-overrides.ts` (Pi's image input,
 reasoning, and output limits per model, from Command Code's CLI catalog at
-`command-code@1.93.5`), `responses-compat.ts` (two Responses body repairs the models of
+`command-code@1.94.0`), `responses-compat.ts` (two Responses body repairs the models of
 `zai-org/GLM-5.3` and `mistral/mistral-large-4` need, and the stream trait of the model whose
 thinking arrives as plaintext `encrypted_content`), `responses-stream.ts` (the Responses
 reasoning-frame adapter), `zdr.ts` (the zero-data-retention opt-in, its settings file, and its
