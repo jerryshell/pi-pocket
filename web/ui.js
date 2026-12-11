@@ -1345,7 +1345,7 @@ const ICONS = {
     sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
     chat: "M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z",
     fork: "M6 3v12M18 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM18 9a9 9 0 01-9 9",
-    // Handoff: the task goes into a worker's session (the box on the right), so the arrow points
+    // Handoff: the task goes into a subagent's session (the box on the right), so the arrow points
     // in, not out of a box. Arrow and box stay 3 units apart: a tighter gap fills in at 16 px,
     // where the round caps grow. The box keeps the 14-unit height of the other boxes
     // (`artifact`, `tiles`).

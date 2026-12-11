@@ -94,7 +94,7 @@ export const emptyView = () => ({
     subagentsHeld: null,
     linkedReportsHeld: null,
     held: [],
-    /** The handoff running for this session, or null: `{ phase, title? }` (`handoff.ts`). */
+    /** The handoff starting for this session, or null, as `{ phase, title? }` (`handoff.ts`). Nothing waits on it. */
     handoff: null,
 });
 

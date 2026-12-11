@@ -81,14 +81,14 @@ export const actions = {
     revert: (path, repo) => api(`c/${current()}/changes/revert`, repo ? { path, repo } : { path }),
     abort: () => api(`c/${current()}/abort`, {}),
     /**
-     * Hand this session's work to a worker (`handoff.ts`): a Stop, a brief from the conversation, and a fresh context
-     * here unless `keep`. The answer names the task, which runs on.
+     * Start a subagent on this session's work (`handoff.ts`). It writes a brief from the conversation and starts a
+     * linked session that answers here by itself. This session keeps its context and its run.
      */
-    handoff: (id, note, worktree, keep, requestId = uid()) =>
+    handoff: (id, note, worktree, summarize, requestId = uid()) =>
         api(`c/${id ?? current()}/handoff`, {
             ...(note ? { note } : {}),
             ...(worktree ? { worktree: true } : {}),
-            ...(keep ? { keep: true } : {}),
+            ...(summarize === false ? { summarize: false } : {}),
             requestId,
         }),
     /** Send the request of a run that waits for its provider's limit now, not at its time. */

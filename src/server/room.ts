@@ -37,6 +37,7 @@ import {
     type Goal,
     GoalDoc,
     type HandoffPending,
+    type HandoffPhase,
     HandoffsDoc,
     HeldDoc,
     type HeldMessage,
@@ -238,14 +239,15 @@ export type Person = {
     away?: boolean;
 };
 
-/** The handoff running for this session, as the message box shows it (`handoff.ts`): what it is doing, and the worker. */
+/** The handoff starting for this session, as the dock shows it (`handoff.ts`), with its step and the worker's title. */
 function handoffView(
     pending: HandoffPending | undefined,
-): { phase: HandoffPending["phase"]; title?: string } | null {
+): { phase: HandoffPhase; title?: string } | null {
     return pending === undefined
         ? null
         : {
-              phase: pending.phase,
+              // An entry an older build left says where that handoff was, so the dock says it is starting.
+              phase: pending.phase === "starting" ? "starting" : "brief",
               ...(pending.title === undefined ? {} : { title: pending.title }),
           };
 }
@@ -441,7 +443,7 @@ export class Room {
     /** The messages a Stop held out of the queue, in their order. */
     held: HeldMessage[] = [];
     goal: Goal | undefined;
-    /** The handoff running for this session, while its message box waits (`handoff.ts`). */
+    /** The handoff starting for this session, while the dock says so (`handoff.ts`). Messages go on. */
     handoff: HandoffPending | undefined;
     watch: PrWatch | undefined;
     /** The sessions this one knows by an address (`linked-sessions.ts`): whom each linked session's message is from. */
@@ -529,7 +531,7 @@ export class Room {
         };
         this.held = [...((await harness.snapshot(HeldDoc, this.id, context))?.items ?? [])];
         this.goal = (await harness.snapshot(GoalDoc, this.id, context))?.goal;
-        this.handoff = (await harness.snapshot(HandoffsDoc, this.id, context))?.pending;
+        this.handoff = await this.#app.commands.handoffPending(this.id);
         this.watch = (await harness.snapshot(WatchDoc, this.id, context))?.watch;
         this.peers = {
             ...((await harness.snapshot(LinkedSessionPeersDoc, this.id, context))?.peers ?? {}),
@@ -1039,7 +1041,7 @@ export class Room {
                         ...(compactBefore === true ? { compactBefore } : {}),
                     };
                 }),
-            // The handoff running here, while the session takes no new message (`handoff.ts`).
+            // The handoff starting here, while the dock says so (`handoff.ts`). Nothing waits on it.
             handoff: handoffView(this.handoff),
             // What a Stop held: each message's start and who wrote it, as the queue shows them.
             held: this.held.map((item) => ({

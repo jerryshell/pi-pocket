@@ -132,7 +132,7 @@ const PLACES = [
     },
     {
         id: "core:handoff",
-        label: "Hand off",
+        label: "Start a subagent",
         place: () =>
             canSteer() &&
             !scoped() &&

@@ -1,13 +1,15 @@
-// The handoff sheet: a session's actions open it, its note goes into the worker's brief, and the transcript shows the
-// context starting again, named for the worker that has the task (`handoff.ts`).
+// The sheet that starts a subagent. A session's actions, the top bar, and the menu's places open it, its instruction
+// goes into the worker's brief, and this session keeps its run and its context across it (`handoff.ts`).
 import {
     type App,
     cleanUp,
+    context,
     modelTexts,
     newSession,
     openApp,
     owner,
     root,
+    say,
     scriptedModel,
     until,
     work,
@@ -30,22 +32,42 @@ const real = {
     skip: findBrowser() === undefined ? "no Chromium-based browser on this machine" : false,
 } as const;
 const NOTE = "Finish the last two webhooks, then run pnpm test:unit.";
-const BRIEF = "## Goal\nFinish the migration of the webhooks.";
+const SUMMARY = "## Goal\nFinish the migration of the webhooks.";
+const ANSWER = "Migrated the last two webhooks.";
+/** The instruction's first words, as the route finds a summary request. */
+const ASKED = "The messages above are a conversation to summarize";
 
 /** A request the test holds open: the run it belongs to stays busy until it is released. */
 let gate: Promise<void> | undefined;
 
 let open = () => {};
 
-const route: FauxResponseStep = async () => {
-    if (gate !== undefined) {
+const route: FauxResponseStep = async (request) => {
+    const said = JSON.stringify((request as { messages: unknown[] }).messages);
+
+    const wait = async () => {
         const waiting = gate;
 
         gate = undefined;
-        await waiting;
+
+        if (waiting !== undefined) {
+            await waiting;
+        }
+    };
+
+    if (said.includes(ASKED)) {
+        await wait();
+
+        return fauxAssistantMessage([fauxText(SUMMARY)]);
     }
 
-    return fauxAssistantMessage([fauxText(BRIEF)]);
+    if (said.includes("## What to do")) {
+        return fauxAssistantMessage([fauxText(ANSWER)]);
+    }
+
+    await wait();
+
+    return fauxAssistantMessage([fauxText("Short answer.")]);
 };
 
 let app: App;
@@ -73,6 +95,27 @@ const settle = () =>
 const workerOf = (id: ConversationId) =>
     app.sessions().find((each) => each.linkedFrom?.id === Number(id));
 
+const INSTRUCTION = '[aria-label="What the subagent should do"]';
+
+/** Fill the sheet's instruction and start it. */
+async function startFromSheet(text: string): Promise<void> {
+    await page.evaluate(`
+        const box = document.querySelector(${JSON.stringify(INSTRUCTION)});
+
+        box.value = ${JSON.stringify(text)};
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+
+        return 'null';
+    `);
+    await settle();
+    await page.evaluate(`
+        [...document.querySelectorAll('.sheet-actions .button')]
+            .find((each) => each.textContent.trim() === 'Start it').click();
+
+        return 'null';
+    `);
+}
+
 before(async () => {
     if (real.skip) {
         return;
@@ -84,7 +127,7 @@ before(async () => {
         createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }),
     );
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    base = `http://127.0.0.1:${((server.address() as { port: number } | null)?.port ?? 0).toString()}`;
     browsers = new Browsers({
         dataDir: mkdtempSync(join(root, "handoff-ui-")),
         load: async () => undefined,
@@ -110,7 +153,7 @@ after(async () => {
     cleanUp();
 });
 
-test("a session's actions open the handoff sheet, and it hands the task over", real, async () => {
+test("a session's actions start a subagent, and this session's context stays", real, async () => {
     await page.navigate(`${base}/s/${session}`);
     await see(
         `const { store } = await import('/store.js');
@@ -136,42 +179,26 @@ test("a session's actions open the handoff sheet, and it hands the task over", r
     `);
     await see(
         `return JSON.stringify([...document.querySelectorAll('.session-menu-item')].some((each) =>
-            each.textContent.includes('Hand off this task')))`,
-        "the handoff action",
+            each.textContent.includes('Start a subagent')))`,
+        "the subagent action",
     );
     await page.evaluate(`
         [...document.querySelectorAll('.session-menu-item')]
-            .find((each) => each.textContent.includes('Hand off this task')).click();
+            .find((each) => each.textContent.includes('Start a subagent')).click();
 
         return 'null';
     `);
-
-    const field = `[aria-label="What the worker should know"]`;
-
     await see(
-        `return JSON.stringify(document.querySelector(${JSON.stringify(field)}) !== null)`,
-        "the handoff sheet",
+        `return JSON.stringify(document.querySelector(${JSON.stringify(INSTRUCTION)}) !== null)`,
+        "the subagent sheet",
     );
-    await page.evaluate(`
-        const box = document.querySelector(${JSON.stringify(field)});
 
-        box.value = ${JSON.stringify(NOTE)};
-        box.dispatchEvent(new Event('input', { bubbles: true }));
-
-        return 'null';
-    `);
-    await settle();
-    await page.evaluate(`
-        [...document.querySelectorAll('.sheet-actions .button')]
-            .find((each) => each.textContent.trim() === 'Hand off').click();
-
-        return 'null';
-    `);
-
+    await startFromSheet(NOTE);
     await until(() => workerOf(session) !== undefined, "the worker", 20_000);
+
     const worker = workerOf(session)!;
 
-    // The app knows the worker, and the transcript starts at the new context.
+    // The app knows the worker, and this session's transcript was not reset.
     await page.navigate(`${base}/s/${session}`);
     await see(
         `return JSON.stringify(document.querySelector('.composer textarea') !== null)`,
@@ -188,16 +215,24 @@ test("a session's actions open the handoff sheet, and it hands the task over", r
         `return JSON.stringify(document.querySelector('.divider')?.textContent ?? '')`,
     );
 
-    assert.match(head, /Show earlier messages/, "the context starts again, above the old messages");
+    assert.doesNotMatch(head, /Show earlier messages/, "no new context started");
 
-    // And the worker's brief carries the note as it was written.
+    const entries = await (await app.conversation(session)).entries({}, 500, undefined, context);
+
+    assert.ok(
+        !entries.items.some((entry) => entry.kind === "pi.reset"),
+        "no new context in the session's entries",
+    );
+
+    // And the worker's brief carries the instruction as it was written.
     const brief = (await modelTexts(app, worker.id as ConversationId)).join("\n");
 
     assert.match(brief, /<linked-session-message>/);
-    assert.ok(brief.includes(NOTE), "the note, word for word");
+    assert.ok(brief.includes(NOTE), "the instruction, word for word");
+    assert.match(brief, /## What to do/);
 });
 
-test("the top bar hands the running task off", real, async () => {
+test("the top bar starts one while the session is at work, and the run goes on", real, async () => {
     const id = await newSession(app, work);
 
     gate = new Promise((release) => {
@@ -210,40 +245,81 @@ test("the top bar hands the running task off", real, async () => {
 
     await page.navigate(`${base}/s/${id}`);
     await see(
-        `return JSON.stringify(document.querySelector('.topbar [aria-label="Hand off this task"]') !== null)`,
-        "the top bar's handoff button",
+        `return JSON.stringify(document.querySelector('.topbar [aria-label="Start a subagent"]') !== null)`,
+        "the top bar's subagent button",
     );
     await page.evaluate(`
-        document.querySelector('.topbar [aria-label="Hand off this task"]').click();
+        document.querySelector('.topbar [aria-label="Start a subagent"]').click();
 
         return 'null';
     `);
     await see(
-        `return JSON.stringify(document.querySelector('[aria-label="What the worker should know"]') !== null)`,
-        "the handoff sheet",
+        `return JSON.stringify(document.querySelector(${JSON.stringify(INSTRUCTION)}) !== null)`,
+        "the subagent sheet",
     );
 
-    // The run comes back as the stop lands on it.
+    await startFromSheet(NOTE);
+    await until(() => workerOf(id) !== undefined, "the worker", 20_000);
+
+    // The run that was at work was never stopped: it is still the session's, and it answers when it can.
+    assert.equal(await app.isBusy(id), true, "the run goes on");
+    assert.equal(workerOf(id)!.cwd, work);
+
     open();
-    await settle();
+    await until(() => !app.isBusy(id), "the run's answer");
+});
+
+test("the message box stays usable while the brief is written", real, async () => {
+    const id = await newSession(app);
+
+    // One answer on record, so the brief is a summary the cache can serve, and this test can hold it open.
+    await say(app, id, "migrate the webhooks");
+    await page.navigate(`${base}/s/${id}`);
+    await see(
+        `return JSON.stringify(document.querySelector('.composer textarea') !== null)`,
+        "the session",
+    );
     await page.evaluate(`
-        [...document.querySelectorAll('.sheet-actions .button')]
-            .find((each) => each.textContent.trim() === 'Hand off').click();
+        const box = document.querySelector('.composer textarea');
+
+        box.value = 'a message while a subagent starts';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
 
         return 'null';
     `);
+    await see(
+        `return JSON.stringify(document.querySelector('[data-part="send-button"]')?.disabled === false)`,
+        "the send button, ready",
+    );
 
+    gate = new Promise((release) => {
+        open = release;
+    });
+    void app.commands.handoff(id, owner(app), { requestId: "ui-open", note: NOTE });
+
+    await see(
+        `return JSON.stringify(document.querySelector('.handoff-bar') !== null)`,
+        "the subagent bar",
+    );
+    await see(
+        `return JSON.stringify(document.querySelector('[data-part="send-button"]')?.disabled === false)`,
+        "the send button, still ready",
+    );
+
+    open();
+    await see(
+        `return JSON.stringify(document.querySelector('.handoff-bar') === null)`,
+        "the bar gone, the subagent started",
+    );
     await until(() => workerOf(id) !== undefined, "the worker", 20_000);
-    await until(() => !app.isBusy(id), "the stopped run");
-    assert.equal(workerOf(id)!.cwd, work);
 });
 
-test("the top bar and the menu's places offer the handoff", real, async () => {
+test("the top bar and the menu's places offer it", real, async () => {
     const id = await newSession(app, work);
 
     await page.navigate(`${base}/s/${id}`);
     await see(
-        `return JSON.stringify(document.querySelector('.topbar [aria-label="Hand off this task"]') !== null)`,
+        `return JSON.stringify(document.querySelector('.topbar [aria-label="Start a subagent"]') !== null)`,
         "the top bar's button while idle",
     );
 
@@ -257,7 +333,7 @@ test("the top bar and the menu's places offer the handoff", real, async () => {
     await see(
         `return JSON.stringify([...document.querySelectorAll('.place')].some((each) =>
             each.dataset.place === 'handoff'))`,
-        "the Hand off place",
+        "the Start a subagent place",
     );
     await page.evaluate(`
         [...document.querySelectorAll('.place')]
@@ -266,50 +342,7 @@ test("the top bar and the menu's places offer the handoff", real, async () => {
         return 'null';
     `);
     await see(
-        `return JSON.stringify(document.querySelector('[aria-label="What the worker should know"]') !== null)`,
+        `return JSON.stringify(document.querySelector(${JSON.stringify(INSTRUCTION)}) !== null)`,
         "the sheet from the places",
     );
-});
-
-test("the message box waits while the task is handed off", real, async () => {
-    const id = await newSession(app, work);
-
-    await page.navigate(`${base}/s/${id}`);
-    await see(
-        `return JSON.stringify(document.querySelector('.composer textarea') !== null)`,
-        "the session",
-    );
-    await page.evaluate(`
-        const box = document.querySelector('.composer textarea');
-
-        box.value = 'a message for after the handoff';
-        box.dispatchEvent(new Event('input', { bubbles: true }));
-
-        return 'null';
-    `);
-    await see(
-        `return JSON.stringify(document.querySelector('[data-part="send-button"]')?.disabled === false)`,
-        "the send button, ready",
-    );
-
-    gate = new Promise((release) => {
-        open = release;
-    });
-    void app.commands.handoff(id, owner(app), { requestId: "ui-waits" });
-
-    await see(
-        `return JSON.stringify(document.querySelector('.handoff-bar') !== null)`,
-        "the handoff bar",
-    );
-    await see(
-        `return JSON.stringify(document.querySelector('[data-part="send-button"]')?.disabled === true)`,
-        "the send button, off while handing off",
-    );
-
-    open();
-    await see(
-        `return JSON.stringify(document.querySelector('.handoff-bar') === null)`,
-        "the bar gone, its context started",
-    );
-    await until(() => workerOf(id) !== undefined, "the worker", 20_000);
 });

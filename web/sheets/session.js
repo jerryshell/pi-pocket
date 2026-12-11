@@ -82,7 +82,7 @@ function sessionItems(session) {
             },
             starts && { label: "Fork", run: () => fork(id) },
             starts && {
-                label: "Hand off this task",
+                label: "Start a subagent…",
                 opens: true,
                 run: () => store.set({ sheet: { type: "handoff", id } }),
             },

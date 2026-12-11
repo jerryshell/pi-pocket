@@ -369,7 +369,7 @@ test("forks need a steering person with access to every session, and an existing
     );
 });
 
-test("a new context hides earlier messages from Pi but keeps them for people, with an optional handoff note", async () => {
+test("a new context hides earlier messages from Pi but keeps them for people, with an optional note", async () => {
     const id = await newSession(app);
 
     await say(app, id, "remember the word apricot");

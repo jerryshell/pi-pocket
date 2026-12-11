@@ -1,6 +1,6 @@
-// Handing a session's task to a worker (`handoff.ts`): the run stops, a brief written from the conversation starts a
-// linked session, and this context begins again with a note that names it. A retried request joins the task it made;
-// a worker that cannot start leaves this context as it was.
+// Starting a subagent on a session's work (`handoff.ts`). A brief goes to a new linked session, and its answer comes
+// back here as a report. The session this starts from keeps its run and its context. A brief the conversation's cache
+// cannot carry is written here instead, so the conversation is never paid for twice.
 import {
     type App,
     cleanUp,
@@ -18,53 +18,77 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { HandoffsDoc, RunFailureDoc } from "../src/server/docs.ts";
+import { HandoffsDoc, PlanDoc, RunFailureDoc } from "../src/server/docs.ts";
 
-const BRIEF = [
+const SUMMARY = [
     "## Goal",
     "Finish the migration of the webhooks.",
     "",
     "## Constraints & Preferences",
     "- Do not push.",
     "",
-    "## Progress",
-    "### Done",
-    "- [x] Three call sites.",
-    "",
     "## Next Steps",
     "1. Migrate the last two webhooks.",
-    "",
-    "## Critical Context",
-    "- A marker that stays with the worker.",
 ].join("\n");
 const NOTE = "The new API names are at the top of src/billing/api.ts. Do not push.";
+const ANSWER = "Migrated the last two webhooks; pnpm test:unit passes.";
+const SAID = "Short answer, as you asked.";
+/** The instruction's first words, as the route finds a summary request. */
+const ASKED = "The messages above are a conversation to summarize";
 
 /** A request the test holds open: the run it belongs to stays busy until it is released. */
-const gates: { promise: Promise<void>; release: () => void }[] = [];
-
-/** Whether the summary request fails, as a provider's can: the brief then carries the last answer instead. */
-let summaryFails = false;
+let held: Promise<void> | undefined;
+/** A summary request the test holds open: the handoff stays at its brief until it is released. */
+let summaryHeld: Promise<void> | undefined;
+/** How many summaries were asked for, by kind: a cold one pays for the whole conversation again. */
+let warm = 0;
+let cold = 0;
 
 const route: FauxResponseStep = async (request) => {
     const messages = (request as { messages: { role: string }[] }).messages;
     const said = JSON.stringify(messages);
 
-    if (summaryFails && messages[0]?.role === "system") {
-        return fauxAssistantMessage([], { stopReason: "error", errorMessage: "no summaries" });
+    if (said.includes(ASKED)) {
+        // The cold kind serializes the conversation into one message: a warm one repeats it as the model has it.
+        if (said.includes("<conversation>")) {
+            cold += 1;
+        } else {
+            warm += 1;
+        }
+
+        const waiting = summaryHeld;
+
+        summaryHeld = undefined;
+
+        if (waiting !== undefined) {
+            await waiting;
+        }
+
+        return fauxAssistantMessage([fauxText(SUMMARY)]);
     }
 
-    // A run that a test starts behind a handoff's back stays at work while the handoff goes on.
-    if (said.includes("something else")) {
-        await new Promise((done) => setTimeout(done, 2_000));
+    // The worker's first message carries the brief the handoff wrote.
+    if (said.includes("## What to do")) {
+        const waiting = held;
+
+        held = undefined;
+
+        if (waiting !== undefined) {
+            await waiting;
+        }
+
+        return fauxAssistantMessage([fauxText(ANSWER)]);
     }
 
-    const next = gates.shift();
+    const waiting = held;
 
-    if (next !== undefined) {
-        await next.promise;
+    held = undefined;
+
+    if (waiting !== undefined) {
+        await waiting;
     }
 
-    return fauxAssistantMessage([fauxText(BRIEF)]);
+    return fauxAssistantMessage([fauxText(SAID)]);
 };
 
 let app: App;
@@ -89,22 +113,29 @@ const finished = (taskId: number) =>
         return record?.state.status === "terminal";
     }, "the handoff");
 
-/** Hold the next model request open until the returned release is called. */
+/** Hold the next request of a run open until the returned release is called. */
 const hold = (): { release: () => void } => {
     let release = () => {};
 
-    const promise = new Promise<void>((done) => {
+    held = new Promise<void>((done) => {
         release = done;
     });
 
-    gates.push({ promise, release });
-
-    return {
-        release: () => release(),
-    };
+    return { release: () => release() };
 };
 
-/** Wait for the handoff running here to be at `phase`. */
+/** Hold the next summary request open until the returned release is called. */
+const holdSummary = (): { release: () => void } => {
+    let release = () => {};
+
+    summaryHeld = new Promise<void>((done) => {
+        release = done;
+    });
+
+    return { release: () => release() };
+};
+
+/** Wait for the handoff starting here to be at `phase`. */
 const atPhase = (id: ConversationId, phase: string) =>
     until(async () => {
         const pending = (await app.harness.snapshot(HandoffsDoc, id, context))?.pending;
@@ -112,72 +143,71 @@ const atPhase = (id: ConversationId, phase: string) =>
         return pending?.phase === phase;
     }, `the handoff at ${phase}`);
 
-test("a handoff stops the run, gives a worker the brief, and starts a fresh context", async () => {
+/** The entries of a conversation's context, as people see them. */
+const entriesOf = async (id: ConversationId) =>
+    (await (await app.conversation(id)).entries({}, 500, undefined, context)).items;
+
+test("a subagent starts on the brief, and this session keeps its run and its context", async () => {
     const id = await newSession(app);
-    const { submissionId } = await app.commands.submit(id, owner(app), {
-        text: "migrate the webhooks, and keep the run busy",
-        requestId: crypto.randomUUID(),
+
+    await say(app, id, "migrate the webhooks");
+    const before = (await (await app.conversation(id)).context(context)).messages.length;
+    const summaries = warm;
+
+    const worker = hold();
+    const { taskId } = await app.commands.handoff(id, owner(app), {
+        requestId: "warm-1",
+        note: NOTE,
     });
 
-    const gate = hold();
-
-    await until(() => app.isBusy(id), "the run");
-    const handoff = app.commands.handoff(id, owner(app), { requestId: "busy-1", note: NOTE });
-
-    // The run's request comes back after the stop landed on it.
-    gate.release();
-    const { taskId } = await handoff;
-
-    await (await app.harness.submission(submissionId, context))!.wait(context);
-    await until(() => !app.isBusy(id), "the stopped run");
     await finished(taskId);
     await until(() => workerOf(id) !== undefined, "the worker");
+    assert.equal(warm, summaries + 1, "the brief is a summary of the conversation");
 
-    const stop = (await app.harness.snapshot(RunFailureDoc, id, context))?.stop;
+    const started = workerOf(id)!;
 
-    assert.equal(stop?.by, "person", "the run was stopped, as a person's Stop stops it");
-    assert.equal(stop?.note, "handed the task to a worker");
+    assert.match(started.title ?? "", /· worker$/);
+    assert.equal(started.cwd, app.cwdOf(id), "the worker works in this session's folder");
 
-    const worker = workerOf(id)!;
-
-    assert.match(worker.title ?? "", /· worker$/);
-    assert.equal(worker.cwd, workCwd(id), "the worker works in this session's folder");
-
-    const brief = (await modelTexts(app, worker.id as ConversationId)).join("\n");
+    // The brief: the summary, then what to do, then the report it is asked for.
+    const brief = (await modelTexts(app, started.id as ConversationId)).join("\n");
 
     assert.match(brief, /<linked-session-message>/);
     assert.match(brief, /Finish the migration of the webhooks/, "the summary is its brief");
-    assert.match(brief, /## Handover note/);
-    assert.ok(brief.includes(NOTE), "the person's note, word for word");
+    assert.match(brief, /## What to do/);
+    assert.ok(brief.includes(NOTE), "the person's instruction, word for word");
+    assert.match(brief, /## What to report/);
 
-    const view = (await (await app.conversation(id)).context(context)).messages;
-
-    assert.equal(view.length, 1, "the task itself is no longer in this context");
-    const note = JSON.stringify(view[0]!.content);
-
-    assert.match(note, /This context starts fresh/);
-    assert.ok(note.includes(worker.title!), "the note names the worker");
-    assert.match(
-        note,
-        /Finish the migration of the webhooks/,
-        "the goal, to check the report against",
+    // This session: its run was not stopped, its context never started again, and nothing waits.
+    assert.equal(
+        (await app.harness.snapshot(RunFailureDoc, id, context))?.stop,
+        undefined,
+        "no run was stopped",
     );
-    assert.match(note, /Do not push/, "its constraints");
-    assert.match(note, /Migrate the last two webhooks/, "its next steps");
-    assert.ok(
-        !note.includes("marker that stays with the worker"),
-        "the worker's own context stays there",
+    assert.equal(
+        (await (await app.conversation(id)).context(context)).messages.length,
+        before,
+        "its context is as it was",
     );
-    assert.ok(note.length < 4_000, `the note is ${String(note.length)} characters`);
     assert.ok(
-        (await (await app.conversation(id)).entries({}, 100, undefined, context)).items.some(
-            (entry) => entry.kind === "pi.reset",
-        ),
-        "the context started again",
+        !(await entriesOf(id)).some((entry) => entry.kind === "pi.reset"),
+        "no new context started",
+    );
+    assert.equal(await app.commands.handoffPending(id), undefined, "nothing waits on it");
+
+    // The report comes back here by itself, and this session answers it.
+    worker.release();
+    await until(
+        async () => (await modelTexts(app, id)).join("\n").includes(ANSWER),
+        "the worker's report",
+    );
+    await until(() => !app.isBusy(id), "the answer here");
+    assert.match((await modelTexts(app, id)).join("\n"), /linked-session-message/);
+    assert.ok(
+        !(await entriesOf(id)).some((entry) => entry.kind === "pi.reset"),
+        "still no new context",
     );
 });
-
-const workCwd = (id: ConversationId) => app.cwdOf(id);
 
 test("a retried request joins the task it made: one worker, one brief", async () => {
     const id = await newSession(app);
@@ -187,7 +217,10 @@ test("a retried request joins the task it made: one worker, one brief", async ()
 
     await finished(first.taskId);
     await until(() => workerOf(id) !== undefined, "the worker");
-    const second = await app.commands.handoff(id, owner(app), { requestId: "twice", note: NOTE });
+    const second = await app.commands.handoff(id, owner(app), {
+        requestId: "twice",
+        note: NOTE,
+    });
 
     assert.equal(second.taskId, first.taskId);
     assert.equal(second.requestId, first.requestId);
@@ -198,25 +231,90 @@ test("a retried request joins the task it made: one worker, one brief", async ()
     );
 });
 
-test("keep starts the worker and leaves this context as it was", async () => {
+test("a message written while the brief is written goes on as usual", async () => {
     const id = await newSession(app);
 
-    await say(app, id, "migrate the billing calls");
+    await say(app, id, "migrate the payouts");
+
+    const summary = holdSummary();
+    const handoff = app.commands.handoff(id, owner(app), { requestId: "open-1", note: NOTE });
+
+    await atPhase(id, "brief");
+    // Nothing waits: a person's message runs while the subagent's brief is being written.
+    const { submissionId } = await app.commands.submit(id, owner(app), {
+        text: "and this too",
+        requestId: crypto.randomUUID(),
+    });
+
+    summary.release();
+    const { taskId } = await handoff;
+
+    await (await app.harness.submission(submissionId, context))!.wait(context);
+    await finished(taskId);
+    await until(() => workerOf(id) !== undefined, "the worker");
+    assert.match((await modelTexts(app, id)).join("\n"), /and this too/);
+});
+
+test("a brief the cache cannot carry is written here, and no summary is paid for", async () => {
+    const id = await newSession(app);
+
+    // A run in flight: the conversation does not end with an answer, so no cache read can serve a summary.
+    const run = hold();
+
+    void app.commands.submit(id, owner(app), {
+        text: "migrate the refunds",
+        requestId: crypto.randomUUID(),
+    });
+
+    await until(() => app.isBusy(id), "the run");
+    const before = { warm, cold };
     const { taskId } = await app.commands.handoff(id, owner(app), {
-        requestId: "keep-1",
-        keep: true,
+        requestId: "cold-1",
+        note: NOTE,
     });
 
     await finished(taskId);
     await until(() => workerOf(id) !== undefined, "the worker");
 
-    const parent = (await modelTexts(app, id)).join("\n");
+    assert.deepEqual({ warm, cold }, before, "no summary request went out");
 
-    assert.match(parent, /migrate the billing calls/);
-    assert.ok(!parent.includes("The task was handed"), "no new context started");
+    const brief = (await modelTexts(app, workerOf(id)!.id as ConversationId)).join("\n");
+
+    assert.match(brief, /## What to do/);
+    assert.match(brief, /## Where it stands/, "the newest messages stand in for the summary");
+    assert.match(brief, /migrate the refunds/);
+    assert.ok(brief.includes(NOTE), "the instruction, word for word");
+    assert.match(brief, /## What to report/);
+
+    // The run that was at work was not stopped by any of it.
+    assert.equal(await app.isBusy(id), true, "the run goes on");
+
+    run.release();
+    await until(() => !app.isBusy(id), "the run's answer");
 });
 
-test("a worker cannot hand work on", async () => {
+test("without a summary asked for, the brief is written here even when the cache could serve one", async () => {
+    const id = await newSession(app);
+
+    await say(app, id, "migrate the icons");
+    const before = { warm, cold };
+    const { taskId } = await app.commands.handoff(id, owner(app), {
+        requestId: "plain-1",
+        note: NOTE,
+        summarize: false,
+    });
+
+    await finished(taskId);
+    await until(() => workerOf(id) !== undefined, "the worker");
+    assert.deepEqual({ warm, cold }, before, "no summary request went out");
+
+    const brief = (await modelTexts(app, workerOf(id)!.id as ConversationId)).join("\n");
+
+    assert.match(brief, /## Where it stands/);
+    assert.match(brief, /migrate the icons/);
+});
+
+test("a worker cannot start a subagent", async () => {
     const id = await newSession(app);
 
     await say(app, id, "migrate the invoices");
@@ -229,14 +327,14 @@ test("a worker cannot hand work on", async () => {
 
     await assert.rejects(
         () => app.commands.handoff(worker, owner(app), { requestId: "chain-2" }),
-        /A worker cannot hand work on/,
+        /A worker cannot start a subagent/,
     );
 });
 
-test("the owner's model list is checked before the run stops", async () => {
+test("the checks a person's send makes hold: the model list, plan mode, reports, and who drives", async () => {
     const id = await newSession(app);
 
-    await say(app, id, "migrate the refunds");
+    await say(app, id, "migrate the subscriptions");
     await app.setSubagentModels(owner(app), ["faux/faux-2"]);
 
     await assert.rejects(
@@ -244,21 +342,22 @@ test("the owner's model list is checked before the run stops", async () => {
         /not on the owner's list/,
     );
 
-    assert.equal(app.isBusy(id), false);
-    assert.match((await modelTexts(app, id)).join("\n"), /migrate the refunds/);
-
     await app.setSubagentModels(owner(app), []);
-});
 
-test("an archived session and an invited viewer cannot hand work off", async () => {
-    const id = await newSession(app);
-
-    await app.commands.updateSession(id, owner(app), { archived: true });
-
+    // A session that takes no reports would leave the person waiting for an answer that never comes.
+    await app.linkedSessions.reports(id, { take: false }, "off-1");
     await assert.rejects(
-        () => app.commands.handoff(id, owner(app), { requestId: "arch-1" }),
-        /archived/,
+        () => app.commands.handoff(id, owner(app), { requestId: "off-2" }),
+        /takes no reports/,
     );
+    await app.linkedSessions.reports(id, { take: true }, "off-3");
+
+    await app.harness.commit(async (tx) => void ((await tx.doc(PlanDoc, id)).on = true), context);
+    await assert.rejects(
+        () => app.commands.handoff(id, owner(app), { requestId: "plan-1" }),
+        /plan mode/,
+    );
+    await app.harness.commit(async (tx) => void ((await tx.doc(PlanDoc, id)).on = false), context);
 
     const guest = app.config.addUser("Guest", "viewer").user;
 
@@ -268,133 +367,34 @@ test("an archived session and an invited viewer cannot hand work off", async () 
     );
 
     app.config.removeUser(guest.id);
-});
 
-test("a summary that cannot be written leaves a shorter brief: the last answer and the note", async () => {
-    const id = await newSession(app);
-
-    await say(app, id, "migrate the payouts");
-    summaryFails = true;
-
-    try {
-        const { taskId } = await app.commands.handoff(id, owner(app), {
-            requestId: "degraded-1",
-            note: NOTE,
-        });
-
-        await finished(taskId);
-    } finally {
-        summaryFails = false;
-    }
-
-    await until(() => workerOf(id) !== undefined, "the worker");
-    const brief = (await modelTexts(app, workerOf(id)!.id as ConversationId)).join("\n");
-
-    assert.match(brief, /## Recent work/, "the shorter brief says what it is");
-    assert.match(brief, /Finish the migration of the webhooks/, "what Pi said last");
-    assert.ok(brief.includes(NOTE), "the note is still the person's");
-
-    const parent = (await modelTexts(app, id)).join("\n");
-
-    assert.match(parent, /This context starts fresh/);
-    assert.ok(parent.includes(NOTE), "the shorter brief rides in the new context");
-});
-
-test("the worker's answer comes back to the fresh context", async () => {
-    const id = await newSession(app);
-
-    await say(app, id, "migrate the subscriptions");
-    const { taskId } = await app.commands.handoff(id, owner(app), { requestId: "report-1" });
-
-    await finished(taskId);
-    await until(() => workerOf(id) !== undefined, "the worker");
-    await until(
-        async () => (await modelTexts(app, id)).join("\n").includes("finished its run"),
-        "the worker's report",
+    await app.commands.updateSession(id, owner(app), { archived: true });
+    await assert.rejects(
+        () => app.commands.handoff(id, owner(app), { requestId: "arch-1" }),
+        /archived/,
     );
-    await until(() => !app.isBusy(id), "the parent's answer");
-    assert.match((await modelTexts(app, id)).join("\n"), /linked-session-message/);
+
+    // Nothing above spent a brief or made a worker.
+    assert.equal(workerOf(id), undefined);
 });
 
-test("a message written while handing off is refused, and starts no run", async () => {
+test("an instruction longer than the limit is refused", async () => {
     const id = await newSession(app);
 
-    await say(app, id, "migrate the payouts");
-
-    const gate = hold();
-    const handoff = app.commands.handoff(id, owner(app), { requestId: "gate-1", note: NOTE });
-
-    await atPhase(id, "brief");
     await assert.rejects(
         () =>
-            app.commands.submit(id, owner(app), {
-                text: "and this too",
-                requestId: crypto.randomUUID(),
+            app.commands.handoff(id, owner(app), {
+                requestId: "long-1",
+                note: "x".repeat(4_001),
             }),
-        /worker is taking this task over/,
+        /at most 4000 characters/,
     );
-    assert.equal(app.isBusy(id), false, "no run started");
-
-    gate.release();
-    const { taskId } = await handoff;
-
-    await finished(taskId);
-    assert.equal(
-        (await app.harness.snapshot(HandoffsDoc, id, context))?.pending,
-        undefined,
-        "the session takes messages again",
-    );
-    assert.match((await modelTexts(app, id)).join("\n"), /This context starts fresh/);
 });
 
-test("a run that starts during the handoff keeps this context", async () => {
+test("a pending handoff its task does not back is cleared", async () => {
     const id = await newSession(app);
 
-    await say(app, id, "migrate the invoices");
-
-    const gate = hold();
-    const handoff = app.commands.handoff(id, owner(app), { requestId: "race-1" });
-
-    await atPhase(id, "brief");
-    // A client older than the gate, or a program: admitted straight to Pi, as a schedule's message is.
-    const conversation = await app.conversation(id);
-
-    await app.harness.commit(
-        (tx) =>
-            conversation.admit(tx, {
-                type: "input",
-                content: "something else",
-                requestId: crypto.randomUUID(),
-            }),
-        context,
-    );
-
-    gate.release();
-    const { taskId } = await handoff;
-
-    await finished(taskId);
-    const record = await app.harness.getTask(taskId as never, context);
-
-    assert.equal(record?.state.status, "terminal");
-    assert.equal(
-        (record?.state as { outcome?: { status: string } }).outcome?.status,
-        "failed",
-        "the reset did not happen",
-    );
-    assert.match(
-        (await modelTexts(app, id)).join("\n"),
-        /migrate the invoices/,
-        "its context was kept",
-    );
-    assert.equal((await app.harness.snapshot(HandoffsDoc, id, context))?.pending, undefined);
-    assert.ok(workerOf(id), "the worker still runs");
-    await until(() => !app.isBusy(id), "the run the handoff met");
-});
-
-test("a pending handoff its task does not back no longer closes the session", async () => {
-    const id = await newSession(app);
-
-    await say(app, id, "migrate the icons");
+    await say(app, id, "migrate the webhooks again");
     // An entry a task that ended without clearing it (an older build, or one whose definition is gone) left behind.
     await app.harness.commit(async (tx) => {
         (await tx.doc(HandoffsDoc, id)).pending = {
@@ -405,11 +405,6 @@ test("a pending handoff its task does not back no longer closes the session", as
         };
     }, context);
 
-    await app.commands.submit(id, owner(app), {
-        text: "still works",
-        requestId: crypto.randomUUID(),
-    });
-    await until(() => !app.isBusy(id), "the answer");
-
+    assert.equal(await app.commands.handoffPending(id), undefined);
     assert.equal((await app.harness.snapshot(HandoffsDoc, id, context))?.pending, undefined);
 });

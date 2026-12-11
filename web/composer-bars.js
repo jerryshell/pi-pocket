@@ -265,15 +265,13 @@ export function DriverBar() {
  */
 /** What each step of a handoff is doing, as the bar says it (`handoff.ts`). */
 const HANDOFF_STEPS = {
-    stopping: "Stopping the run",
     brief: "Writing the brief",
-    starting: "Starting the worker",
-    resetting: "Starting a new context",
+    starting: "Starting it",
 };
 
 /**
- * A handoff running for this session: its context is about to start again, so the message box waits until it does
- * (`handoff.ts`). The send button is off meanwhile, and the server refuses a message that a client lets through.
+ * A subagent starting for this session (`handoff.ts`). It works in a session of its own, and its report comes back
+ * here. Nothing waits meanwhile, so the message box and Pi's run go on as usual.
  */
 export function HandoffBar() {
     const handoff = store.state.view.handoff;
@@ -282,10 +280,12 @@ export function HandoffBar() {
         return null;
     }
 
+    const step = HANDOFF_STEPS[handoff.phase] ?? "Working";
+
     return html`<div class="handoff-bar" data-part="handoff">
         <span class="grow">
-            <strong>Handing off to a worker.</strong>
-            ${HANDOFF_STEPS[handoff.phase] ?? "Working"}… messages wait until this context starts again.
+            <strong>Starting a subagent.</strong>
+            ${step}… this session stays usable, and the report comes back here.
         </span>
     </div>`;
 }

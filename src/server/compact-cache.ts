@@ -59,11 +59,11 @@ import {
 const SUMMARY_TOKENS = 8192;
 /** The longest summary kept, in characters. */
 const SUMMARY_CHARS = 16_000;
-/** The longest handoff brief kept, in characters: a linked session's first message allows 20,000 (`linked-sessions.ts`). */
+/** The longest subagent brief kept, in characters. A linked session's first message allows 20,000 (`linked-sessions.ts`). */
 const BRIEF_CHARS = 14_000;
 /**
- * The most source a handoff brief sends, in characters. A worker's brief needs the goal, the constraints, and the recent
- * work, not a whole long session: without this, a 150k-token conversation was sent whole (57k tokens) and waited for.
+ * The most source a subagent brief sends, in characters. A brief needs the goal, the constraints, and the recent work,
+ * not a whole long session. Without this, a 150k-token conversation was sent whole, 57k tokens, and waited for.
  */
 const BRIEF_SOURCE_CHARS = 60_000;
 /** The memo a compaction's summary waits in, so a restart does not pay for it again. */
@@ -241,6 +241,21 @@ export function whyNot(input: Repetition): string | undefined {
     return undefined;
 }
 
+/**
+ * A brief that the conversation's cache cannot carry, because a cold request would pay for the whole conversation
+ * again. A caller that asks `draft` with `warmOnly` gets this one and writes the brief itself instead, and says why.
+ */
+export class ColdBrief extends Error {
+    /** Why the conversation is not one a summary can repeat now, in words that follow "cannot". */
+    readonly why: string;
+
+    constructor(why: string) {
+        super(`the conversation's cache cannot carry a brief now: ${why}`);
+        this.name = "ColdBrief";
+        this.why = why;
+    }
+}
+
 /** The instruction a person's focus for `/compact` goes into, at its end. */
 function instructionFor(focus: string | undefined): string {
     const asked = focus?.trim();
@@ -251,8 +266,8 @@ function instructionFor(focus: string | undefined): string {
 }
 
 /**
- * What a handoff brief asks for: the same checkpoint summary, written for the agent that takes the work over, with
- * the person's note as its focus.
+ * What a subagent's brief asks for. It is the same checkpoint summary, written for the agent that takes the work over,
+ * with the person's instruction as its focus.
  */
 function briefInstruction(note: string | undefined): string {
     const asked = note?.trim();
@@ -480,16 +495,19 @@ export class CompactCache {
     }
 
     /**
-     * A handoff brief (`handoff.ts`): the conversation summarized for a linked session that goes on with the work, with
-     * the person's note when there is one. A compaction's own request cannot be reused as it is, since a handoff comes
-     * after a run ended: the conversation's own prompt is repeated when the cache still serves it, and otherwise one
-     * serialized message asks for the summary with no cache written. Either way the request is marked, so it is never a
-     * turn of the conversation. Throws when no summary comes back; the caller falls back to a shorter brief.
+     * A subagent's brief (`handoff.ts`), which is the conversation summarized for a linked session that starts on the
+     * work of a session that keeps its own. A compaction's own request cannot be reused as it is, because this one is
+     * asked with a person's instruction after it. The conversation's own prompt is repeated when the cache still
+     * serves it. Otherwise one serialized message asks for the summary with no cache written. Either way the request is
+     * marked, so it is never a turn of the conversation. With `warmOnly`, a brief the cache cannot carry throws
+     * `ColdBrief` instead, and the caller writes one itself, so the conversation is never paid for twice. It throws
+     * when no summary comes back too, and the caller falls back to a shorter brief.
      */
     async draft(
         id: ConversationId,
         note: string | undefined,
         context: Context,
+        options: { warmOnly?: boolean } = {},
     ): Promise<{ text: string; cached: boolean }> {
         const agent = await this.#app.agentState(id);
         const ref = agent?.model;
@@ -517,18 +535,26 @@ export class CompactCache {
             added += estimateMessageTokens(message);
         }
 
-        const warm =
-            last !== undefined &&
-            whyNot({
-                last,
-                model,
-                prefix: prefixHash(messages.slice(0, last.count)),
-                answer: followsAnswer(messages),
-                added,
-                instruction: estimateMessageTokens(asked),
-                maxTokens,
-                now,
-            }) === undefined;
+        const why =
+            last === undefined
+                ? "no request of this conversation is on record"
+                : whyNot({
+                      last,
+                      model,
+                      prefix: prefixHash(messages.slice(0, last.count)),
+                      answer: followsAnswer(messages),
+                      added,
+                      instruction: estimateMessageTokens(asked),
+                      maxTokens,
+                      now,
+                  });
+        const warm = why === undefined;
+
+        // A caller that cannot afford a cold brief writes one itself: it never pays for the conversation twice.
+        if (options.warmOnly === true && why !== undefined) {
+            throw new ColdBrief(why);
+        }
+
         const system: Message = {
             role: "system",
             content: SESSION_SUMMARIZATION_SYSTEM_PROMPT,
@@ -553,7 +579,7 @@ export class CompactCache {
         };
         const request = warm ? { messages: [...messages, asked] } : { messages: [system, source] };
         // A brief is never worth a wait for a limit, as Pi Durable's own summary is not.
-        const options: Marked = noWait({
+        const sent: Marked = noWait({
             ...(warm ? last!.options : {}),
             maxTokens,
             ...(warm ? {} : { cacheRetention: "none" as const }),
@@ -561,12 +587,12 @@ export class CompactCache {
             [SUMMARY_REQUEST]: true,
             ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
         });
-        const message = await this.#app.models.completeSimple(model, request, options);
+        const message = await this.#app.models.completeSimple(model, request, sent);
         const usage = message.usage;
         const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
 
         this.#deps.log(
-            `Wrote a handoff brief: ${String(prompt)} prompt tokens, ${String(usage.cacheRead)} read from the cache.`,
+            `Wrote a subagent's brief: ${String(prompt)} prompt tokens, ${String(usage.cacheRead)} read from the cache.`,
         );
 
         await this.#count(id, message);

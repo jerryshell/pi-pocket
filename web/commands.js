@@ -238,19 +238,23 @@ const COMMANDS = [
     },
     {
         name: "reset",
-        args: "[handoff note]",
+        args: "[note]",
         description: "Start a new context: Pi starts fresh, history stays",
         run: (arg) => actions.reset(arg || undefined),
     },
     {
         name: "handoff",
-        args: "[note]",
-        description: "Hand this task to a background worker and start a fresh context here",
+        args: "[what it should do]",
+        description: "Start a subagent to do this; its report comes back here",
         available: () => isSession() && !scoped() && !store.state.view.conversation?.pip,
         run: (arg) =>
             arg === ""
                 ? openSheet({ type: "handoff" })
-                : handOff(store.state.conversationId, { note: arg, worktree: false, keep: false }),
+                : handOff(store.state.conversationId, {
+                      note: arg,
+                      worktree: false,
+                      summarize: true,
+                  }),
     },
     {
         name: "instructions",

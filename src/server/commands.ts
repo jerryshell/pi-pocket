@@ -30,7 +30,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
-import { PlanDoc, type Schedule, SessionsDoc, SubagentsDoc } from "./docs.ts";
+import { type HandoffPending, PlanDoc, type Schedule, SessionsDoc, SubagentsDoc } from "./docs.ts";
 import { ATTACHMENTS_HEADING, NOTE_ENTRY } from "./entry-format.ts";
 import { describe, HttpError, optionalText } from "./errors.ts";
 import { type Attachment, checkedUploads, uploadInput } from "./upload-references.ts";
@@ -90,11 +90,9 @@ export interface SubmitRequest {
 const PLAN_EXTENSION = "pocket-plan";
 /** What Pi is told when someone approves its plan. */
 const PLAN_APPROVED = "The plan is approved. Go ahead and carry it out.";
-/** Longest handoff note for a new context, and longest instructions for Pi. */
-const MAX_HANDOFF = 20_000;
-/** What a person hears who writes while a handoff runs: its context is about to start again (`handoff.ts`). */
-const HANDOFF_BUSY =
-    "A worker is taking this task over: this session's context starts again when the handoff ends. Send the message after that.";
+/** Longest note a new context starts with. */
+const MAX_RESET_NOTE = 20_000;
+/** Longest instructions for Pi. */
 const MAX_INSTRUCTIONS = 8000;
 
 export class Commands {
@@ -111,7 +109,7 @@ export class Commands {
     readonly interruptTask: Task<Interrupt, { phase: "send" }, null, object>;
 
     readonly resendTask: ReturnType<typeof resendTask>;
-    /** A handoff (`handoff.ts`): a Stop, a brief, the worker, and a new context, in one task. */
+    /** A handoff (`handoff.ts`), which writes a brief and starts a subagent, in one task. */
     readonly handoffTask: Task<Handoff, HandoffStep, HandoffResult, object>;
     readonly #canSteer: CanSteer;
     readonly #sessions: SessionCommands;
@@ -218,12 +216,6 @@ export class Commands {
         app.requireSteer(user);
         user = this.#queue.requireRequester(id, user.id);
         await app.requireDriver(id, user);
-
-        // A person's own message while a handoff runs: the context it would run in is about to start again. Programs
-        // (a schedule, a linked session's report, a loop round) go on: the handoff keeps the context if one runs.
-        if (via === undefined && (await this.#handoffs.pending(id)) !== undefined) {
-            throw new HttpError(409, HANDOFF_BUSY);
-        }
 
         // PiP turned off takes nothing, from its person either: it would run without its rules, and be compacted without
         // its own summary (`pip-compact.ts`). What else goes to it (reports, schedules, watches) waits meanwhile.
@@ -578,7 +570,7 @@ export class Commands {
 
     /**
      * Stop the run. Anyone who can steer may, even while someone else drives: stopping is the safe direction. With
-     * `cause`, its lead session or the stall watch stops it (`RunQueue.abort`); a handoff stops it as its person's Stop.
+     * `cause`, its lead session or the stall watch stops it (`RunQueue.abort`).
      */
     abort(
         id: ConversationId,
@@ -589,8 +581,8 @@ export class Commands {
     }
 
     /**
-     * Hand this session's work to a linked worker: a Stop, a brief written from the conversation, and a fresh context
-     * here (`handoff.ts`). The worker's final answer comes back as a report.
+     * Start a subagent on this session's work. It writes a brief from the conversation and starts a linked session that
+     * reports back here by itself (`handoff.ts`). This session keeps its context and its run.
      */
     handoff(
         id: ConversationId,
@@ -600,17 +592,18 @@ export class Commands {
         return this.#handoffs.handoff(id, user, request);
     }
 
+    /** The handoff starting for this session, or undefined, for the dock (`handoff.ts`). Nothing waits on it. */
+    handoffPending(id: ConversationId): Promise<HandoffPending | undefined> {
+        return this.#handoffs.pending(id);
+    }
+
     /** Drop revoked people's queued and held inputs before recovery resumes or revoked runs stop. */
     pruneQueued(ids: Iterable<ConversationId>, personId?: string): Promise<void> {
         return this.#queue.pruneQueued(ids, personId);
     }
 
-    /** Send the messages a Stop held, in their order, each as it was queued. Not while a handoff runs. */
+    /** Send the messages a Stop held, in their order, each as it was queued. */
     async sendHeld(id: ConversationId, user: User): Promise<number> {
-        if ((await this.#handoffs.pending(id)) !== undefined) {
-            throw new HttpError(409, HANDOFF_BUSY);
-        }
-
         return this.#queue.sendHeld(id, user);
     }
 
@@ -820,17 +813,18 @@ export class Commands {
         await app.requireDriver(id, user);
         const handoff = optionalText(note, "note")?.trim() || undefined;
 
-        if (handoff !== undefined && handoff.length > MAX_HANDOFF) {
-            throw new HttpError(413, `Handoff notes are limited to ${MAX_HANDOFF} characters`);
+        if (handoff !== undefined && handoff.length > MAX_RESET_NOTE) {
+            throw new HttpError(
+                413,
+                `A note for a new context is limited to ${String(MAX_RESET_NOTE)} characters.`,
+            );
         }
 
         await (await app.conversation(id)).reset(handoff, context);
         await app.collab.activity(
             id,
             user,
-            handoff === undefined
-                ? "started a new context"
-                : "started a new context with a handoff note",
+            handoff === undefined ? "started a new context" : "started a new context with a note",
         );
     }
 

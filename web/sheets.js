@@ -494,7 +494,7 @@ function sheetBody(sheet) {
             body = html`<${TextSheet}
                 title="New context"
                 hint="Pi starts without prior messages; chat history stays visible."
-                label="Handoff note (optional)"
+                label="Note to carry over (optional)"
                 placeholder="e.g. We fixed the login bug; next is the signup form."
                 multiline=${true}
                 button="Start a new context"

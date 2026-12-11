@@ -174,11 +174,11 @@ defineItem("topbar", {
         );
     },
 });
-// The session can hand its task to a worker (`handoff.ts`), at work or not: it is in the top bar for the session it
-// belongs to, and in the menu's places.
+// A subagent can be started on the session's work (`handoff.ts`), at work or not. The button is in the top bar for the
+// session it belongs to, and in the menu's places. This session keeps its context and its run while it starts.
 defineItem("topbar", {
     id: "core:handoff",
-    label: "Hand off this task",
+    label: "Start a subagent",
     order: 150,
     render() {
         const { view } = store.state;
@@ -188,15 +188,14 @@ defineItem("topbar", {
             conversation.pip === undefined &&
             canSteer() &&
             !scoped();
-        const handingOff = Boolean(view.handoff);
+        const starting = Boolean(view.handoff);
 
         return (
             open &&
             html`<button
                 class="icon-button"
-                aria-label="Hand off this task"
-                title=${handingOff ? "Handing off to a worker…" : "Hand off this task to a worker"}
-                disabled=${handingOff}
+                aria-label="Start a subagent"
+                title=${starting ? "Starting a subagent…" : "Start a subagent on this task"}
                 onClick=${() => openSheet({ type: "handoff", id: conversation.id })}
             >
                 <${Icon} name="handoff" />

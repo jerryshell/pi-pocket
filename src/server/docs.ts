@@ -182,8 +182,8 @@ export const InterruptsDoc = defineDoc<{ pending: Record<string, number> }>({
 });
 
 /**
- * A handoff (`handoff.ts`): the request a person made, and the task it started, so a retry joins that task instead of
- * starting a second worker. The worker, once one runs, and why it did not, when it did not.
+ * A handoff (`handoff.ts`), which is the request a person made and the task it started, so a retry joins that task
+ * instead of starting a second worker. It also holds the worker, once one runs, and why none did, when none did.
  */
 export type HandoffRecord = {
     task: number;
@@ -197,24 +197,23 @@ export type HandoffRecord = {
     failed?: string;
 };
 
-/** Handoffs, by request id (`pocket.handoff`), kept while they are few (`handoff.ts`). */
-/** Where a handoff is: what it is doing, as the message box says while it waits. */
-export type HandoffPhase = "stopping" | "brief" | "starting" | "resetting";
+/** Where a handoff is, either the brief it writes or the worker it starts. Nothing waits on it (`handoff.ts`). */
+export type HandoffPhase = "brief" | "starting";
 
-/** The handoff running for a session: its context is about to start again, so a new message would go to the old one. */
+/** The handoff starting for a session, which the dock shows while the subagent is on its way. Messages go on. */
 export type HandoffPending = {
     task: number;
     by: string;
     at: number;
-    /** The session's title when it was handed off, for the worker's. */
+    /** The session's title when it started the handoff, for the worker's title. */
     title?: string;
     phase: HandoffPhase;
 };
 
-/** Handoffs, by request id (`pocket.handoff`), and the one running now (`handoff.ts`). */
+/** Handoffs, by request id (`pocket.handoff`), and the one starting now (`handoff.ts`). */
 export const HandoffsDoc = defineDoc<{
     requests: Record<string, HandoffRecord>;
-    /** The handoff running now: while it does, the session takes no new message, which would run in the old context. */
+    /** The handoff starting now, the subagent on its way, which the dock shows. Nothing waits on it. */
     pending?: HandoffPending;
 }>({
     kind: "pocket.handoffs",
@@ -222,7 +221,7 @@ export const HandoffsDoc = defineDoc<{
     ...rebased,
     scope: "conversation",
     history: "latest",
-    // A fork starts without handoffs: each request belongs to the conversation it was made in.
+    // A fork starts with no handoffs, because each request belongs to the conversation it was made in.
     fork: "initial",
     initial: () => ({ requests: {} }),
 });
