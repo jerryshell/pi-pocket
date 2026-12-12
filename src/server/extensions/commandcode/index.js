@@ -72,6 +72,10 @@ export default function setup(pocket) {
     });
 
     const showHint = (usage) => {
+        if (usage?.configured === false) {
+            return;
+        }
+
         const five = usage.windows.find((window) => window.id === "fiveHour");
         const parts = [`${money(usage.remaining)} left`];
 
@@ -211,7 +215,9 @@ export default function setup(pocket) {
                 </div>`
             }
             ${!usage && !error && html`<${pocket.Loader} label="Reading Command Code usage" />`}
+            ${usage?.configured === false && html`<p class="muted small">${usage.reason}</p>`}
             ${
+                usage?.configured !== false &&
                 usage &&
                 html`<${Numbers} usage=${usage} />
                     <p class="muted small">

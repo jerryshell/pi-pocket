@@ -21,6 +21,8 @@ export const ISOLATED_SAFE_TOOLS: ReadonlySet<string> = new Set([
     "goal",
     "plan",
     "artifact",
+    "transcript_search",
+    "transcript_read",
 ]);
 
 function hasArtifactPath(args: Record<string, unknown>): boolean {

@@ -21,7 +21,8 @@ A built-in provider that needs no extra package and no hand-written `models.json
 - Zero data retention is on by default (`x-cmd-zdr: 1`). `/commandcode-zdr off` (kept in Pi's `settings.json`) or
   `CMD_ZDR=0` turns it off. The Go plan's `/alpha/generate` fallback never sends it.
 - `/commandcode-quota` (the owner's) and Menu → **Command Code usage** show credits, plan, usage, and the 5-hour
-  and weekly windows. A key typed there is used for one answer and not saved.
+  and weekly windows. A key typed there is used for one answer and not saved. With no key, the sheet says where to add
+  one and reads nothing, so a page load shows no failed request.
 - A 503 that says Command Code cannot verify the credit balance is waited out inside the provider. Nothing is shown
   before content, the wait grows to a minute, and Stop ends it. A restart cuts that request short. A credit or
   billing error fails at once.
@@ -127,12 +128,15 @@ is asked.
 
 Code: `src/server/compact-cache.ts`, and its wiring in `src/server/app.ts` (the recorder outside the cache
 keeper, the `CompactionTask` hook in `pocket-core`, and the close). Tests: `test/compact-cache.test.ts`.
-Merge: keep the switch, and keep `test/extension-compaction.test.ts` and `test/context-integrity.test.ts`
-turning it off, because they read compactions through Pi Durable's summary. `session-compact.ts` (upstream since
-0.33.1) replaces what Pi Durable's `CompactionTask.summarize` sends, not where the summary comes from. It still asks
-with `cacheRetention: "none"`, so the two live together. It installs on `completeSimple`, inside the cache
-keeper and outside this module's recorder; this module installs last on `streamSimple` and marks its own
-request, so neither sees the other's summary as a turn of the conversation.
+Merge: keep the switch, and keep `test/extension-compaction.test.ts`, `test/context-integrity.test.ts`,
+`test/compaction-evidence.test.ts`, and `test/transcript-recall*.test.ts` turning it off, because they read compactions
+through Pi Durable's summary. `session-compact.ts` (upstream since 0.33.1) replaces what Pi Durable's
+`CompactionTask.summarize` sends, not where the summary comes from. It still asks with `cacheRetention: "none"`, so the
+two live together. It installs on `completeSimple`, inside the cache keeper and outside this module's recorder; this
+module installs last on `streamSimple` and marks its own request, so neither sees the other's summary as a turn of the
+conversation. Total Recall's citations and history footer (`compaction-evidence.ts`, upstream since 0.34.0) are added
+to a summary Pi Durable writes: one this module writes carries no `[src: e#id]` and no footer, so a compaction is cited
+only where Pi Durable writes it.
 
 ## Changes, History, and fetching the remote
 

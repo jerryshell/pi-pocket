@@ -123,6 +123,12 @@ interface UsageView {
     transport: CommandCodeTransport;
 }
 
+/** Read with no account: the sheet says where the key goes, and nothing failed. */
+interface UsageUnconfigured {
+    configured: false;
+    reason: string;
+}
+
 /** The provider's base URL without its provider path: the account's own endpoints sit beside it. */
 function accountApiBase(providerApiBase: string): string {
     return providerApiBase.replace(/\/provider\/v1\/?$/, "");
@@ -612,7 +618,10 @@ export default async function createCommandCode(
      * The numbers, for this account's stored key or one the owner typed for a single read. A typed key is used here and
      * kept nowhere: its answer is not cached, and it never comes back in the sheet.
      */
-    const usageRoute = async (body: { fresh?: unknown; apiKey?: unknown }): Promise<UsageView> => {
+    const usageRoute = async (body: {
+        fresh?: unknown;
+        apiKey?: unknown;
+    }): Promise<UsageView | UsageUnconfigured> => {
         if (body.apiKey !== undefined && typeof body.apiKey !== "string") {
             throw web.error(400, "A Command Code API key is text.");
         }
@@ -643,6 +652,11 @@ export default async function createCommandCode(
         }
 
         if (!result.ok) {
+            // No key yet is not a failure: the sheet says where to add one, and a page load shows no error.
+            if (typed === "" && result.error.kind === "config") {
+                return { configured: false, reason: redactValue(result.error.message) };
+            }
+
             throw web.error(
                 result.error.kind === "config" ? 400 : 502,
                 redactValue(result.error.message),

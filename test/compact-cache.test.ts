@@ -29,6 +29,7 @@ import type {
 import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { type ConversationId, UsageDoc } from "@earendil-works/pi-durable";
+import { stripHistoryFooter } from "../src/server/compaction-evidence.ts";
 import {
     cacheTtlMs,
     type LastRequest,
@@ -202,13 +203,20 @@ after(async () => {
     cleanUp();
 });
 
-/** The summaries placed in a conversation, oldest first, without Pi Durable's tags. */
+/**
+ * The summaries placed in a conversation, oldest first, without Pi Durable's tags or Total Recall's history footer
+ * (`session-compact.ts` adds it to any summary Pi Durable writes).
+ */
 async function placed(id: ConversationId): Promise<string[]> {
     const entries = await app.transcripts.allEntries(id, true);
 
     return entries
         .flatMap((entry) => (entry.kind === "compaction" ? [entry.summary] : []))
-        .map((text) => text.replace(/^[\s\S]*?<summary>\n/, "").replace(/\n<\/summary>$/, ""));
+        .map((text) =>
+            stripHistoryFooter(
+                text.replace(/^[\s\S]*?<summary>\n/, "").replace(/\n<\/summary>$/, ""),
+            ),
+        );
 }
 
 const tokensUsed = async (id: ConversationId) =>
