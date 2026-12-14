@@ -93,10 +93,11 @@ export const actions = {
         }),
     /** Send the request of a run that waits for its provider's limit now, not at its time. */
     retryLimit: (id = current()) => api(`c/${id}/limit/retry`, {}),
-    chat: (text, quote) =>
+    /** Sending the same request id again finds the first message instead of posting a second. */
+    chat: (text, quote, requestId = uid()) =>
         api(`c/${current()}/chat`, {
             text,
-            requestId: uid(),
+            requestId,
             ...(quote ? { quote: { entryId: quote.entryId } } : {}),
         }),
     react: (entryId, emoji) => api(`c/${current()}/react`, { entryId, emoji }),

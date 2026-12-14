@@ -243,8 +243,19 @@ function LineNo({ line, side, onLine, kind = "" }) {
     return html`<td
         class=${`dv-n ${line ? kind : "none"} ${go ? "go" : ""}`}
         data-n=${(side === "old" ? line?.old : line?.new) ?? ""}
-        onClick=${go ? () => onLine(line.new) : undefined}
-    ></td>`;
+    >
+        ${
+            go &&
+            html`<button
+                class="dv-go"
+                type="button"
+                tabindex="-1"
+                data-n=${line.new}
+                aria-label=${`Open line ${line.new}`}
+                onClick=${() => onLine(line.new)}
+            ></button>`
+        }
+    </td>`;
 }
 
 /** The two number cells of a unified row. */
@@ -375,35 +386,37 @@ function GapRow({ left, columns, onShow, first, last }) {
 
     return html`<tr class="dv-gap">
         <td colspan=${columns}>
-            ${
-                all
-                    ? html`<button type="button" onClick=${() => onShow("all")}>
-                          ${first ? "↑" : last ? "↓" : "↕"} Show ${left} hidden ${left === 1 ? "line" : "lines"}
-                      </button>`
-                    : html`${
-                          !first &&
-                          html`<button
-                              type="button"
-                              title="Show more below the hunk above"
-                              onClick=${() => onShow("top")}
-                          >
-                              ↓ ${EXPAND_STEP}
+            <div class="dv-gap-tools">
+                ${
+                    all
+                        ? html`<button type="button" onClick=${() => onShow("all")}>
+                              ${first ? "↑" : last ? "↓" : "↕"} Show ${left} hidden ${left === 1 ? "line" : "lines"}
                           </button>`
-                      }
-                      <button type="button" onClick=${() => onShow("all")}>
-                          Show all ${left} hidden lines
-                      </button>
-                      ${
-                          !last &&
-                          html`<button
-                              type="button"
-                              title="Show more above the hunk below"
-                              onClick=${() => onShow("bottom")}
-                          >
-                              ↑ ${EXPAND_STEP}
-                          </button>`
-                      }`
-            }
+                        : html`${
+                              !first &&
+                              html`<button
+                                  type="button"
+                                  title="Show more below the hunk above"
+                                  onClick=${() => onShow("top")}
+                              >
+                                  ↓ ${EXPAND_STEP}
+                              </button>`
+                          }
+                          <button type="button" onClick=${() => onShow("all")}>
+                              Show all ${left} hidden lines
+                          </button>
+                          ${
+                              !last &&
+                              html`<button
+                                  type="button"
+                                  title="Show more above the hunk below"
+                                  onClick=${() => onShow("bottom")}
+                              >
+                                  ↑ ${EXPAND_STEP}
+                              </button>`
+                          }`
+                }
+            </div>
         </td>
     </tr>`;
 }
@@ -436,6 +449,7 @@ function DiffFile({
     const size = file.added + file.removed;
     const [force, setForce] = useState(false);
     const [shown, setShown] = useState({});
+    const anchor = useRef(null);
     const drawn =
         open && !loading && !file.binary && file.hunks.length > 0 && (size <= BIG_DIFF || force);
     const colored = useMemo(
@@ -478,6 +492,22 @@ function DiffFile({
         [file, expandable, text?.length],
     );
 
+    // Keep the hunk below an upward expansion in place unless the reader moved while the file loaded.
+    useLayoutEffect(() => {
+        const saved = anchor.current;
+
+        if (!saved || fetched === null) {
+            return;
+        }
+
+        anchor.current = null;
+        const { body, scroller, top, bottom } = saved;
+
+        if (matches && body.isConnected && scroller.scrollTop === top && body.offsetHeight) {
+            scroller.scrollTop += body.getBoundingClientRect().bottom - bottom;
+        }
+    }, [shown, fetched, matches]);
+
     const table = useMemo(() => {
         if (!drawn) {
             return null;
@@ -488,7 +518,21 @@ function DiffFile({
         const onLine = path ? (line) => openFile(`${path}:${line}`) : null;
         const none = new Map();
 
-        const show = (index, how) =>
+        const show = (index, how) => {
+            if (how === "bottom" || (how === "all" && index === 0)) {
+                const body = ref.current.querySelector("table").tBodies[index];
+                const scroller = body.closest(".files-body, .sheet-body");
+
+                if (scroller) {
+                    anchor.current = {
+                        body,
+                        scroller,
+                        top: scroller.scrollTop,
+                        bottom: body.getBoundingClientRect().bottom,
+                    };
+                }
+            }
+
             setShown((all) => {
                 const gap = gaps[index];
                 const before = all[index] ?? { top: 0, bottom: 0 };
@@ -502,6 +546,7 @@ function DiffFile({
 
                 return { ...all, [index]: next };
             });
+        };
 
         /** Context rows for lines a gap shows, colored as one run. */
         const contextRows = (lines) => {
@@ -530,7 +575,9 @@ function DiffFile({
 
             if (text === null && wanted) {
                 return html`<tr class="dv-gap">
-                    <td colspan=${columns}><span class="dv-reading">Reading the file…</span></td>
+                    <td colspan=${columns}>
+                        <div class="dv-gap-tools dv-reading">Reading the file…</div>
+                    </td>
                 </tr>`;
             }
 
@@ -538,7 +585,11 @@ function DiffFile({
             if (gap.open) {
                 return html`<tr class="dv-gap">
                     <td colspan=${columns}>
-                        <button type="button" onClick=${() => show(index, "top")}>↓ Show more</button>
+                        <div class="dv-gap-tools">
+                            <button type="button" onClick=${() => show(index, "top")}>
+                                ↓ Show more
+                            </button>
+                        </div>
                     </td>
                 </tr>`;
             }
@@ -600,6 +651,19 @@ function DiffFile({
         </table>`;
     }, [drawn, split, file, colored, rowsByHunk, marks, gaps, shown, text, expandable, path, lang]);
 
+    // One tab stop for line numbers per file, not one for every row. Arrows move within the gutter.
+    useLayoutEffect(() => {
+        if (!path || !table || ref.current.querySelector('.dv-go[tabindex="0"]')) {
+            return;
+        }
+
+        const first = ref.current.querySelector(".dv-go");
+
+        if (first) {
+            first.tabIndex = 0;
+        }
+    }, [table, path]);
+
     let body;
 
     // A failure shows folded too: a folded file that could not be read must not look like one that could.
@@ -651,7 +715,7 @@ function PathLabel({ path }) {
     const at = path.lastIndexOf("/");
 
     return html`<span class="dv-path" title=${path}>
-        ${at >= 0 && html`<span class="dv-dir">${path.slice(0, at + 1)}</span>`}
+        ${at >= 0 && html`<span class="dv-dir"><bdi dir="ltr">${path.slice(0, at + 1)}</bdi></span>`}
         <span class="dv-name">${path.slice(at + 1)}</span>
     </span>`;
 }
@@ -669,7 +733,7 @@ function FileHead({ file, tools, viewed, onViewed, open, onToggle, note }) {
     const kind = file.kind;
     const title =
         kind === "renamed" && file.oldPath && file.oldPath !== file.path
-            ? html`<span class="dv-dir dv-was">${file.oldPath} →</span><${PathLabel} path=${file.path} />`
+            ? html`<span class="dv-dir dv-was">${file.oldPath}</span><span class="dv-to">→</span><${PathLabel} path=${file.path} />`
             : html`<${PathLabel} path=${file.path} />`;
 
     return html`<header class="dv-head">
@@ -688,7 +752,14 @@ function FileHead({ file, tools, viewed, onViewed, open, onToggle, note }) {
         <span class=${`change-kind ${kind}`} title=${kind}>${KIND_LETTERS[kind] ?? "M"}</span>
         ${
             onToggle
-                ? html`<button class="dv-title" type="button" onClick=${onToggle}>${title}</button>`
+                ? html`<button
+                      class="dv-title"
+                      type="button"
+                      aria-expanded=${open ? "true" : "false"}
+                      onClick=${onToggle}
+                  >
+                      ${title}
+                  </button>`
                 : html`<span class="dv-title">${title}</span>`
         }
         ${note}
@@ -1088,6 +1159,15 @@ function treeOf(files) {
     return root;
 }
 
+/** Let a tree break a long name at a folder or word boundary without adding spaces to its text. */
+export function treeLabel(name) {
+    const parts = name.split(/(?<=\/)|(?<=[a-z])(?=[A-Z])/);
+
+    return parts.length === 1
+        ? name
+        : parts.map((part, index) => html`${index > 0 && html`<wbr />`}${part}`);
+}
+
 /** A folder of the review's tree, which folds on its own. */
 function TreeDir({ dir, depth, current, viewed, onPick }) {
     const [open, setOpen] = useState(true);
@@ -1101,7 +1181,7 @@ function TreeDir({ dir, depth, current, viewed, onPick }) {
             onClick=${() => setOpen(!open)}
         >
             <${Icon} name="chevron" size=${11} class=${`chev ${open ? "open" : ""}`} />
-            <span class="dr-name">${dir.name}</span>
+            <span class="dr-name">${treeLabel(dir.name)}</span>
         </button>
         ${
             open &&
@@ -1140,7 +1220,7 @@ function TreeNode({ node, depth, current, viewed, onPick }) {
             onClick=${() => onPick(file.path)}
         >
             <span class=${`change-kind ${file.kind}`}>${KIND_LETTERS[file.kind]}</span>
-            <span class="dr-name">${file.path.split("/").pop()}</span>
+            <span class="dr-name">${treeLabel(file.path.split("/").pop())}</span>
             ${file.byPi && html`<span class="dr-pi" title="Pi edited it">π</span>`}
             <span class="dr-tail">${viewed(file) ? html`<${Icon} name="check" size=${13} />` : html`<${ChangeCounts} added=${file.added ?? 0} removed=${file.removed ?? 0} />`}</span>
         </button>`,
@@ -1280,7 +1360,7 @@ function ReviewFile({
             class=${`icon-button dv-tool ${undoing ? "danger" : ""}`}
             type="button"
             title=${undoing ? (fresh ? "Tap again to delete this new file" : "Tap again to throw these changes away") : fresh ? "Delete this new file" : "Undo the changes to this file"}
-            aria-label="Undo changes"
+            aria-label=${undoing ? (fresh ? "Confirm deletion" : "Confirm undo") : "Undo changes"}
             onClick=${undo}
         >
             ${undoing ? (fresh ? "Delete?" : "Undo?") : html`<${Icon} name="undo" size=${16} />`}
@@ -1595,6 +1675,7 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
     useBack(covering && active && treeOpen && width > 0 && !wide, () => setTreeOpen(false));
 
     const wasActive = useRef(active);
+    const origin = useRef(null);
 
     useEffect(() => {
         setViewedState(readViewed(marks));
@@ -1609,7 +1690,14 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
 
     useEffect(() => {
         if (active && !wasActive.current) {
-            focus();
+            // Back from a file opened with the keyboard: return to the same line or header control.
+            if (origin.current?.isConnected && document.activeElement === document.body) {
+                origin.current.focus({ preventScroll: true });
+            } else {
+                focus();
+            }
+
+            origin.current = null;
         }
 
         wasActive.current = active;
@@ -1696,8 +1784,12 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
             return next;
         });
 
+    const behavior = () =>
+        document.documentElement.dataset.motion === "reduced" ? "instant" : "smooth";
+
     const scrollTo = (path) => {
         const element = ref.current?.querySelector(`.dr-file[data-path="${CSS.escape(path)}"]`);
+        const fromTree = !wide && document.activeElement?.matches(".dr-row:focus-visible");
 
         setCurrent(path);
         setFolded((all) => ({ ...all, [path]: false }));
@@ -1706,9 +1798,13 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
             setTreeOpen(false);
         }
 
-        requestAnimationFrame(() =>
-            element?.scrollIntoView({ block: "start", behavior: "smooth" }),
-        );
+        requestAnimationFrame(() => {
+            if (fromTree && document.activeElement === document.body) {
+                element?.querySelector(".dv-fold")?.focus({ preventScroll: true });
+            }
+
+            element?.scrollIntoView({ block: "start", behavior: behavior() });
+        });
     };
 
     /** The file whose diff is at the top of the scroller now. */
@@ -1743,7 +1839,21 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
         const index = sections.indexOf(here);
         const key = event.key;
 
-        if (key === "j" || key === "k") {
+        if (event.target.matches(".dv-go") && (key === "ArrowUp" || key === "ArrowDown")) {
+            const lines = [...event.target.closest("table").querySelectorAll(".dv-go")];
+            const next = lines[lines.indexOf(event.target) + (key === "ArrowUp" ? -1 : 1)];
+
+            if (next) {
+                const previous = lines.find((line) => line.tabIndex === 0);
+
+                if (previous) {
+                    previous.tabIndex = -1;
+                }
+
+                next.tabIndex = 0;
+                next.focus();
+            }
+        } else if (key === "j" || key === "k") {
             const next =
                 sections[
                     Math.max(0, Math.min(sections.length - 1, index + (key === "j" ? 1 : -1)))
@@ -1753,21 +1863,27 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                 scrollTo(next.dataset.path);
             }
         } else if (key === "n" || key === "p") {
-            // The first row of each run of changes, in either layout, and where a row lands when gone to: below the
-            // file's header, by the rows' scroll margin.
+            // Land just below each file's sticky header, even when the controls wrap onto another row.
             const changed = ".dv-row.add, .dv-row.del, .dv-row.change";
             const starts = [...ref.current.querySelectorAll(changed)].filter(
                 (row) => !row.previousElementSibling?.matches(changed),
             );
             const scroller = ref.current.closest(".files-body, .sheet-body");
-            const margin = starts[0] ? parseFloat(getComputedStyle(starts[0]).scrollMarginTop) : 0;
-            const top = (scroller?.getBoundingClientRect().top ?? 0) + (margin || 0);
+            const top = scroller.getBoundingClientRect().top;
+            const distance = (row) =>
+                row.getBoundingClientRect().top -
+                top -
+                row.closest(".dv").querySelector(".dv-head").offsetHeight -
+                4;
             const target =
                 key === "n"
-                    ? starts.find((row) => row.getBoundingClientRect().top > top + 2)
-                    : starts.findLast((row) => row.getBoundingClientRect().top < top - 2);
+                    ? starts.find((row) => distance(row) > 2)
+                    : starts.findLast((row) => distance(row) < -2);
 
-            target?.scrollIntoView({ block: "start", behavior: "smooth" });
+            if (target) {
+                setCurrent(target.closest(".dr-file").dataset.path);
+                scroller.scrollBy({ top: distance(target), behavior: behavior() });
+            }
         } else if (key === "v" && here) {
             const path = here.dataset.path;
 
@@ -1798,8 +1914,18 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
     // The repositories right under a folder that is in none: Changes shows one of them at a time.
     const repos = changes.repos ?? [];
 
-    return html`<div class=${`dr ${wide ? "wide" : ""}`} ref=${ref} tabindex="-1" onKeyDown=${onKey}>
-        <div class="dr-summary">
+    return html`<div
+        class=${`dr ${wide ? "wide" : ""}`}
+        ref=${ref}
+        tabindex="-1"
+        onKeyDown=${onKey}
+        onFocusIn=${(event) => {
+            origin.current = event.target.matches(":is(.dv-go, .dv-tool):focus-visible")
+                ? event.target
+                : null;
+        }}
+    >
+        <header class="dr-summary">
             ${
                 changes.repo
                     ? html`<span class="dr-where mono">
@@ -1828,17 +1954,18 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                                                 ...(changes.scope === undefined
                                                     ? {}
                                                     : { repo: changes.scope }),
+                                                from: ".dr .dr-branch",
                                             })}
                                     >
                                         <${Icon} name="fork" size=${12} />
-                                        ${changes.repo.branch}
+                                        <span title=${changes.repo.branch}>${changes.repo.branch}</span>
                                     </button>`
                                   : html`<span
                                         class="dr-branch"
                                         title="Viewers can see the branch, not switch it."
                                     >
                                         <${Icon} name="fork" size=${12} />
-                                        ${changes.repo.branch}
+                                        <span title=${changes.repo.branch}>${changes.repo.branch}</span>
                                     </span>`)
                           }<${Track}
                               upstream=${changes.repo.upstream}
@@ -1856,8 +1983,8 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                 html`<span class="dr-stats">
                     <strong>${files.length} ${files.length === 1 ? "file" : "files"}</strong>
                     <${ChangeCounts} added=${added} removed=${removed} />
-                </span>
-                <span class="dr-viewed">${seen} of ${files.length} viewed</span>`
+                    <span class="dr-viewed">${seen} of ${files.length} viewed</span>
+                </span>`
             }
             <span class="dr-actions">
                 ${
@@ -1883,7 +2010,7 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                     <${Icon} name="reload" size=${15} />
                 </button>
             </span>
-        </div>
+        </header>
         ${repos.length > 0 && html`<${RepoSwitch} repos=${repos} scope=${changes.scope} onPick=${pick} />`}
         ${
             history &&
@@ -1897,6 +2024,7 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                 <input
                     class="dr-filter"
                     type="search"
+                    aria-label="Filter files"
                     placeholder="Filter files"
                     value=${filter}
                     onInput=${(event) => setFilter(event.currentTarget.value)}
@@ -1938,6 +2066,7 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                     html`<button
                         type="button"
                         class=${`chip toggle ${treeOpen ? "on" : ""}`}
+                        aria-expanded=${treeOpen ? "true" : "false"}
                         onClick=${() => setTreeOpen(!treeOpen)}
                     >
                         Files

@@ -1299,7 +1299,14 @@ export class Pip {
     }
 
     /** Watch a session's pull request for PiP's person: its branch's, or `pr` (a number, address, or owner/name#12). */
-    async watchPr(pipId: ConversationId, sessionId: number, pr: string | undefined, key: string) {
+    async watchPr(
+        pipId: ConversationId,
+        sessionId: number,
+        pr: string | undefined,
+        key: string,
+        // The tool call's own: stopped, it counts nothing and saves no watch.
+        callContext: Context = context,
+    ) {
         const user = this.#person(pipId);
         const id = this.#session(pipId, user, sessionId);
 
@@ -1308,14 +1315,20 @@ export class Pip {
             this.#requireLooked(pipId, sessionId, "watch a pull request from");
         }
 
+        callContext.abortSignal?.throwIfAborted();
         // Counted even when refused: it asked GitHub, which the hourly count also keeps in bounds.
         this.#count(user, "act", ACTIONS_PER_HOUR);
 
-        return this.#app.watches.start(id, user.id, {
-            ...(pr === undefined || pr.trim() === "" ? {} : { pr }),
-            byPi: true,
-            key,
-        });
+        return this.#app.watches.start(
+            id,
+            user.id,
+            {
+                ...(pr === undefined || pr.trim() === "" ? {} : { pr }),
+                byPi: true,
+                key,
+            },
+            callContext,
+        );
     }
 
     /** A session's PR watch, or stopping it. */
@@ -1335,6 +1348,8 @@ export class Pip {
         pipId: ConversationId,
         request: Omit<RepoWatchRequest, "target" | "byPi" | "key"> & { to?: number },
         key: string,
+        // The tool call's own: stopped, it counts nothing and saves no watch.
+        callContext: Context = context,
     ): Promise<RepoWatchView> {
         const user = this.#person(pipId);
         const { to, ...rest } = request;
@@ -1351,10 +1366,11 @@ export class Pip {
         // What each event will have done: no model in it that its person did not name.
         await this.#requireNoModelChoice(pipId, user, rest.instructions ?? "");
 
+        callContext.abortSignal?.throwIfAborted();
         // Counted even when refused: it asked GitHub, which the hourly count also keeps in bounds.
         this.#count(user, "act", ACTIONS_PER_HOUR);
 
-        return this.#app.repoWatches.add(user, { ...rest, target, byPi: true, key });
+        return this.#app.repoWatches.add(user, { ...rest, target, byPi: true, key }, callContext);
     }
 
     /** PiP's person's repository watches, each with where it sends. */
@@ -1451,6 +1467,8 @@ export class Pip {
         when: string,
         message: string,
         key: string,
+        // The tool call's own: stopped, it counts nothing and saves no schedule.
+        callContext: Context = context,
     ) {
         const app = this.#app;
         const user = this.#person(pipId);
@@ -1465,17 +1483,23 @@ export class Pip {
             await this.#requireNoModelChoice(pipId, user, message);
         }
 
+        callContext.abortSignal?.throwIfAborted();
+
         // A schedule is work to come, counted like a message.
         return this.countSchedule(
             id,
             key,
             () =>
-                app.schedules.add(id, {
-                    when,
-                    text: `[via ${PIP_NAME}] ${message}`,
-                    requestedBy: user.id,
-                    key,
-                }),
+                app.schedules.add(
+                    id,
+                    {
+                        when,
+                        text: `[via ${PIP_NAME}] ${message}`,
+                        requestedBy: user.id,
+                        key,
+                    },
+                    callContext,
+                ),
             user,
         );
     }

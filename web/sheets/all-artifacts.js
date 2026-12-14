@@ -137,7 +137,7 @@ export function AllArtifactsSheet() {
         }).finally(() => setDeleting(null));
     };
 
-    return html`<${Sheet} title="All artifacts" onClose=${closeSheet} wide=${true}>
+    return html`<${Sheet} title="All artifacts" onClose=${closeSheet} wide=${true} size="list">
         ${entries === null && failed === null && html`<${Loader} label="Looking" />`}
         ${failed !== null && html`<p class="warn">${failed}</p>`}
         ${

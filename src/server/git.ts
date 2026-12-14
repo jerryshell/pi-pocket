@@ -13,6 +13,9 @@ export type GitOptions = {
     maxBuffer?: number;
     /** Environment variables for this command, over the server's: `GIT_TERMINAL_PROMPT=0`, for one. */
     env?: Record<string, string>;
+    /** Disable hooks and file-protocol handlers for read-only metadata inspection. */
+    safeReadOnly?: boolean;
+    signal?: AbortSignal;
 };
 
 /** A git command that failed, with what git said (or why it did not run) as its message. */
@@ -28,16 +31,34 @@ export class GitError extends Error {
 
 /** Run git in `cwd` and return what it printed. */
 export function git(cwd: string, args: string[], options: GitOptions = {}): Promise<string> {
-    const { allowExit = [], timeoutMs = 60_000, maxBuffer = 16 * 1024 * 1024, env = {} } = options;
+    const {
+        allowExit = [],
+        timeoutMs = 60_000,
+        maxBuffer = 16 * 1024 * 1024,
+        env = {},
+        safeReadOnly = false,
+        signal,
+    } = options;
+    const prefix = safeReadOnly
+        ? [
+              "-c",
+              "core.fsmonitor=false",
+              "-c",
+              "core.hooksPath=/dev/null",
+              "-c",
+              "protocol.file.allow=never",
+          ]
+        : ["-c", "core.fsmonitor=false"];
 
     return new Promise((resolve, reject) => {
         execFile(
             "git",
-            ["-c", "core.fsmonitor=false", ...args],
+            [...prefix, ...args],
             {
                 cwd,
                 timeout: timeoutMs,
                 maxBuffer,
+                ...(signal === undefined ? {} : { signal }),
                 env: {
                     ...process.env,
                     GIT_LITERAL_PATHSPECS: "1",
