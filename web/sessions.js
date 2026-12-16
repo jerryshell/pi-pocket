@@ -3671,107 +3671,114 @@ function AllSessions({ compact = false, explorer = null, canFind = false, inert 
         </div>`
         }
         <label class=${`search ${query ? "filled" : ""}`} data-part="session-search">
-            <${Icon} name="search" size=${14} />
-            <input
-                data-family-open="search"
-                placeholder=${explorer && Number(explorer.scope) ? "Search this family" : "Search titles or folders"}
-                title="Search titles, folders, models and other session details, not messages"
-                aria-label=${explorer && Number(explorer.scope) ? "Search this family" : "Search sessions"}
-                value=${query}
-                onInput=${(event) => setQuery(event.currentTarget.value)}
-                onKeyDown=${(event) => {
-                    if (event.isComposing) {
-                        return;
-                    }
+            <span class="search-field">
+                <${Icon} name="search" size=${14} />
+                <input
+                    data-family-open="search"
+                    placeholder=${explorer && Number(explorer.scope) ? "Search this family" : "Search titles or folders"}
+                    title="Search titles, folders, models and other session details, not messages"
+                    aria-label=${explorer && Number(explorer.scope) ? "Search this family" : "Search sessions"}
+                    value=${query}
+                    onInput=${(event) => setQuery(event.currentTarget.value)}
+                    onKeyDown=${(event) => {
+                        if (event.isComposing) {
+                            return;
+                        }
 
-                    if (event.key === "ArrowDown") {
-                        const first = list.current?.querySelector(VISIBLE_SESSION);
+                        if (event.key === "ArrowDown") {
+                            const first = list.current?.querySelector(VISIBLE_SESSION);
 
-                        if (first) {
+                            if (first) {
+                                event.preventDefault();
+                                first.focus();
+                            }
+
+                            return;
+                        }
+
+                        if (event.key === "Enter") {
                             event.preventDefault();
-                            first.focus();
+                            const first = list.current?.querySelector(VISIBLE_SESSION);
+
+                            if (explorer) {
+                                first?.focus();
+                            } else if (searching && first) {
+                                first.click();
+                            } else {
+                                first?.focus();
+                            }
+
+                            return;
                         }
 
-                        return;
-                    }
-
-                    if (event.key === "Enter") {
-                        event.preventDefault();
-                        const first = list.current?.querySelector(VISIBLE_SESSION);
-
-                        if (explorer) {
-                            first?.focus();
-                        } else if (searching && first) {
-                            first.click();
-                        } else {
-                            first?.focus();
+                        if (event.key !== "Escape" || query === "") {
+                            return;
                         }
 
-                        return;
-                    }
-
-                    if (event.key !== "Escape" || query === "") {
-                        return;
-                    }
-
-                    // Taken: this Esc clears the search, not the selection.
-                    event.preventDefault();
-                    setQuery("");
-                }}
-            />
-            ${
-                query
-                    ? html`<button
-                        class="search-clear"
-                        aria-label="Clear"
-                        onClick=${() => setQuery("")}
-                    >
-                        <${Icon} name="close" size=${13} />
-                    </button>`
-                    : html`<span
-                            class="search-keys"
-                            title="Launcher"
-                            aria-hidden="true"
-                            onClick=${(event) => {
-                                event.preventDefault();
-                                store.set({ launcher: true, drawer: false });
-                            }}
-                        >
-                            ${APPLE ? "⌘K" : "Ctrl K"}
-                        </span>
-                        <button
-                            class="search-launcher"
-                            title="Launcher"
-                            aria-label="Open the launcher"
-                            onClick=${(event) => {
-                                event.preventDefault();
-                                store.set({ launcher: true, drawer: false });
-                            }}
-                        >
-                            <${Icon}
-                                path="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01"
-                                size=${18}
-                                stroke=${3.5}
-                            />
-                        </button>`
-            }
-            ${filters.map(
-                (filter) => html`<button
-                    key=${filter.key}
-                    class=${`search-filter badge-host ${filter.on ? "on" : ""}`}
-                    data-part="session-filter"
-                    data-state=${filter.on ? "on" : "off"}
-                    title=${[filter.title, filter.badge].filter(Boolean).join(", ")}
-                    aria-label=${[filter.title, filter.badge, filter.on ? "on" : ""].filter(Boolean).join(", ")}
-                    onClick=${(event) => {
+                        // Taken: this Esc clears the search, not the selection.
                         event.preventDefault();
-                        filter.run();
+                        setQuery("");
                     }}
-                >
-                    <${Icon} path=${filter.iconPath} size=${14} />
-                    ${filter.badge !== "" && html`<span class="badge">${filter.badge}</span>`}
-                </button>`,
-            )}
+                />
+                ${
+                    query
+                        ? html`<button
+                            class="search-clear"
+                            aria-label="Clear"
+                            onClick=${() => setQuery("")}
+                        >
+                            <${Icon} name="close" size=${13} />
+                        </button>`
+                        : html`<span
+                                class="search-keys"
+                                title="Launcher"
+                                aria-hidden="true"
+                                onClick=${(event) => {
+                                    event.preventDefault();
+                                    store.set({ launcher: true, drawer: false });
+                                }}
+                            >
+                                ${APPLE ? "⌘K" : "Ctrl K"}
+                            </span>
+                            <button
+                                class="search-launcher"
+                                title="Launcher"
+                                aria-label="Open the launcher"
+                                onClick=${(event) => {
+                                    event.preventDefault();
+                                    store.set({ launcher: true, drawer: false });
+                                }}
+                            >
+                                <${Icon}
+                                    path="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01"
+                                    size=${18}
+                                    stroke=${3.5}
+                                />
+                            </button>`
+                }
+            </span>
+            ${
+                filters.length > 0 &&
+                html`<span class="search-filters">
+                    ${filters.map(
+                        (filter) => html`<button
+                            key=${filter.key}
+                            class=${`search-filter badge-host ${filter.on ? "on" : ""}`}
+                            data-part="session-filter"
+                            data-state=${filter.on ? "on" : "off"}
+                            title=${[filter.title, filter.badge].filter(Boolean).join(", ")}
+                            aria-label=${[filter.title, filter.badge, filter.on ? "on" : ""].filter(Boolean).join(", ")}
+                            onClick=${(event) => {
+                                event.preventDefault();
+                                filter.run();
+                            }}
+                        >
+                            <${Icon} path=${filter.iconPath} size=${14} />
+                            ${filter.badge !== "" && html`<span class="badge">${filter.badge}</span>`}
+                        </button>`,
+                    )}
+                </span>`
+            }
         </label>
         ${
             explorer

@@ -8142,6 +8142,16 @@ pre.diff .del {
         color var(--t-hover) var(--ease-out);
 }
 
+/* The icon, the input and its keys as one field, so that the filters' group can wrap as a whole. */
+.sessions .search-field {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
 @media (hover: hover) {
     .sessions .search:hover {
         border-color: var(--hair-2);
@@ -8235,7 +8245,10 @@ pre.diff .del {
         padding-right: 0;
         gap: 0;
     }
-    .sessions .search > .icon {
+    .sessions .search-field {
+        gap: 0;
+    }
+    .sessions .search-field > .icon {
         margin-right: 8px;
     }
     .sessions .search :is(.search-launcher, .search-clear, .search-filter) {
@@ -8325,10 +8338,13 @@ pre.diff .del {
         padding-inline: 6px 4px;
         column-gap: 2px;
     }
+    .sidebar .sessions .search-field {
+        column-gap: 2px;
+    }
     .sidebar .sessions .search input {
         text-overflow: ellipsis;
     }
-    .sidebar .sessions .search > .icon {
+    .sidebar .sessions .search-field > .icon {
         display: none;
     }
     .sidebar .search-launcher {
@@ -9516,7 +9532,23 @@ button.session-chip {
     pointer-events: none;
 }
 
-/* Extensions' filters beside the search (`pocket.sessionFilter`): lit while one narrows the list. */
+/* Extensions' filters beside the search (`pocket.sessionFilter`) as one group: lit while one
+ * narrows the list. A narrow field gives the group its own line instead of squeezing the input. */
+.search-filters {
+    flex: none;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+@media (pointer: coarse) {
+    .search-filters {
+        gap: 0;
+    }
+}
+
 .search-filter {
     position: relative;
     flex: none;
@@ -9563,38 +9595,36 @@ button.session-chip {
     right: -4px;
 }
 
-/* Give up to three extension filters their own line before they squeeze out the input. */
-@container sessions (max-width: 300px) {
-    .sidebar .search:has(.search-filter) {
-        flex-wrap: wrap;
-        height: auto;
-        row-gap: 0;
+/* In the sidebar the filters' group shares the line while the field keeps its room; past that, the
+ * group takes its own line at the field's end, never stretched across the field. */
+.sidebar .sessions .search:has(.search-filters) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
+}
+
+.sidebar .sessions .search:has(.search-filters) .search-field {
+    flex: 1 1 202px;
+    min-width: min(202px, 100%);
+    height: 32px;
+}
+
+.sidebar .sessions .search:has(.search-filters) .search-filters {
+    height: 32px;
+}
+
+@media (pointer: coarse) {
+    .sidebar .sessions .search:has(.search-filters) .search-field,
+    .sidebar .sessions .search:has(.search-filters) .search-filters {
+        height: 38px;
     }
-    .sidebar .search:has(.search-filter) :is(button, input) {
-        height: 32px;
-    }
-    @media (pointer: coarse) {
-        .sidebar .search:has(.search-filter) :is(button, input) {
-            height: 40px;
-        }
-    }
-    .sidebar .search:has(.search-filter)::after {
-        content: "";
-        order: 1;
-        flex-basis: 100%;
-    }
-    .sidebar .search .search-filter {
-        order: 2;
-        flex: 1 0 24px;
-        min-width: 0;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        gap: 2px;
-    }
-    .sidebar .search .search-filter .badge {
-        position: static;
-        min-width: 0;
+}
+
+/* At the narrowest list the icon and the keys are gone, so the group fits beside the launcher. */
+@container sessions (max-width: 200px) {
+    .sidebar .sessions .search:has(.search-filters) .search-field {
+        flex-basis: 130px;
+        min-width: min(130px, 100%);
     }
 }
 
