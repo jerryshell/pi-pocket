@@ -118,8 +118,17 @@ export class TurnNotes {
                     }
 
                     // Read before the admission: it places the input now only when no run works and nothing waits.
+                    const live = await tx.doc(LiveDoc, id);
+                    const compacting = (live.compactions?.length ?? 0) > 0;
+
+                    // A compaction waits for its message in the queue, without a note (queued messages get none).
+                    if (live.run === undefined && compacting) {
+                        return undefined;
+                    }
+
                     const idle =
-                        (await tx.doc(LiveDoc, id)).run === undefined &&
+                        live.run === undefined &&
+                        !compacting &&
                         (await tx.doc(InboxDoc, id)).items.length === 0;
 
                     await checkPolicy?.(tx);
@@ -160,7 +169,11 @@ export class TurnNotes {
         const live = await this.#app.harness.snapshot(LiveDoc, id, context);
         const inbox = await this.#app.harness.snapshot(InboxDoc, id, context);
 
-        return live?.run === undefined && (inbox?.items.length ?? 0) === 0;
+        return (
+            live?.run === undefined &&
+            (live?.compactions?.length ?? 0) === 0 &&
+            (inbox?.items.length ?? 0) === 0
+        );
     }
 
     /** One that throws, is late, or is too long gives none. */

@@ -87,6 +87,16 @@ In the browser, `markSeen` (`web/seen.js`) keeps each look in `localStorage` as 
 
 `ExtensionCompaction` (`extension-compaction.ts`, `app.extensionCompaction`, `host.compaction` as `CompactionApi`) compacts a session's context for the person Pi works for in the source, with the checks of that person's own Compact (`Commands.mayCompact`: they see it, the turn, PiP on, the spend limit). Its commit makes the call's record (an item of `LinkedSessionCallsDoc` under `compact:<source>:<key>`, hashed), runs those checks with its `tx` (the turn read in it), and, when `pi.live.compactions` is empty, the `pi.compaction` task with its status there, as `Conversation.compact` does, with the caller's `reason` (`manual` unless it says `threshold`); when a compaction runs, that task is the answer and nothing starts. A repeat returns the record's result without the checks. A compaction it starts gets what Compact's gets (`Commands.compacting`): the notices, the activity line, and PiP's own summary. Since 0.33.0, experimental.
 
+## Compaction and the queue
+
+`Commands.compact` starts a manual compaction at once only when no run and no compaction is active. While a run or a
+compaction goes, it records a durable `pocket.compact-when-idle` task that starts the compaction once the conversation is
+idle. A message sent while a session has no run and a compaction active is queued in `pi.inbox` as a follow-up, with a
+durable `pocket.compact-resume` task: the compaction's summary write submission places it, and if the compaction ends
+without writing a summary (nothing to compact, declined, failed, or aborted) the task starts a `continue` to place the
+queue. `RunQueue.gate` makes other admissions wait for an active compaction to end. Both tasks are registered in
+`pocket-core` (`app.ts`).
+
 ## Compaction evidence and Total Recall
 
 The built-in **Total Recall** module (`extensions/transcript-recall.ts`) is on by default, for new profiles and for existing profiles where the owner never chose. An owner who turned it off keeps it off. When it is on:

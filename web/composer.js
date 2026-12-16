@@ -574,6 +574,7 @@ export function Composer({ focusOnOpen = true }) {
     const dock = useRef(null);
     const picker = useRef(null);
     const busy = view.live.busy;
+    const compacting = (view.live.compactions ?? []).length > 0;
     const agent = view.agent;
     // The message on its way from here (`onTheWay`): the box holds it, read only, until it went.
     const going = onTheWay.get(conversationId);
@@ -1987,7 +1988,9 @@ export function Composer({ focusOnOpen = true }) {
               : sendMode === "interrupt"
                 ? "Stop the run and send this now…"
                 : "Queue a message for after this run…"
-          : "Ask Pi anything…";
+          : compacting
+            ? "Queue a message for after compacting…"
+            : "Ask Pi anything…";
     const inbox = view.inbox ?? [];
     const released = release && !filled;
     const reserve = released && release.order === view.order && release.inbox === view.inbox;
@@ -2115,7 +2118,9 @@ export function Composer({ focusOnOpen = true }) {
               ? "Run in the folder"
               : "Run in the folder, hidden from Pi"
           : !busy
-            ? "Send"
+            ? compacting
+                ? "Send to queue"
+                : "Send"
             : sendMode === "interrupt"
               ? "Interrupt and send"
               : sendMode === "followUp"

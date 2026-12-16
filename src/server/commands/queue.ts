@@ -32,6 +32,7 @@ import {
     StopUnderway,
 } from "../resend.ts";
 import type { Attachment } from "../upload-references.ts";
+import { queueDuringCompaction } from "./compaction.ts";
 import { editableInput } from "./message-prep.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -158,7 +159,12 @@ export class RunQueue {
      * message and the ones it restores. An Interrupt's own admissions (`behindInterrupts: false`) wait for no
      * Interrupt, and not for the run one stops: that Interrupt sends its message once the run has ended.
      */
-    async gate(tx: Tx, id: ConversationId, behindInterrupts = true): Promise<void> {
+    async gate(
+        tx: Tx,
+        id: ConversationId,
+        behindInterrupts = true,
+        allowCompacting = false,
+    ): Promise<void> {
         const harness = this.#app.harness;
 
         if (this.#stopping.has(id)) {
@@ -188,7 +194,17 @@ export class RunQueue {
         }
 
         // Read here: the document cannot be read once the commit has settled.
-        const run = (await tx.doc(LiveDoc, id)).run?.taskId;
+        const live = await tx.doc(LiveDoc, id);
+        const run = live.run?.taskId;
+        const compactions = (live.compactions ?? []).map((status) => status.taskId);
+
+        // A message cannot start a run while a compaction is running: wait for the compaction first. A caller that
+        // queues the message during compaction passes `allowCompacting`.
+        if (!allowCompacting && run === undefined && compactions.length > 0) {
+            throw new StopUnderway((waiting) =>
+                Promise.all(compactions.map((task) => harness.waitForTask(task, waiting))),
+            );
+        }
 
         if (run === undefined || (await tx.task(run))?.abortRequested !== true) {
             return;
@@ -414,7 +430,7 @@ export class RunQueue {
                             return false;
                         }
 
-                        await this.gate(tx, id);
+                        await this.gate(tx, id, true, true);
                         // The wheel may have moved since the first check, or between two of these.
                         await app.requireDriver(id, user, tx);
                         await app.requireWorktreeNotReleasedInTx(tx, id);
@@ -423,8 +439,8 @@ export class RunQueue {
                         const allowed = canRequeue(id, item.requestId, this.#canSteer);
 
                         if (allowed) {
-                            await conversation.admit(tx, {
-                                type: "input",
+                            const draft = {
+                                type: "input" as const,
                                 content: (item.keep === true
                                     ? lateReport(item.content, item.heldAt)
                                     : item.content) as unknown as UserInput,
@@ -434,7 +450,12 @@ export class RunQueue {
                                 ...(item.entry === undefined
                                     ? {}
                                     : { entry: item.entry as unknown as InputEntry }),
-                            });
+                            };
+                            const queued = await queueDuringCompaction(tx, id, draft);
+
+                            if (queued === undefined) {
+                                await conversation.admit(tx, draft);
+                            }
                         }
 
                         doc.items = doc.items.filter((each) => each.key !== key);
@@ -733,7 +754,7 @@ export class RunQueue {
                         return { task: pending as unknown as TaskId, started: false };
                     }
 
-                    await this.gate(tx, id, false);
+                    await this.gate(tx, id, false, true);
                     // Only the driver interrupts: checked again here, as the wheel may have moved meanwhile.
                     await app.requireDriver(
                         id,
@@ -762,14 +783,17 @@ export class RunQueue {
                     if (live.run === undefined && "content" in input) {
                         check();
                         await app.requireWorktreeNotReleasedInTx(tx, id);
+                        const draft = {
+                            type: "input" as const,
+                            content: input.content,
+                            ...(input.entry === undefined ? {} : { entry: input.entry }),
+                            requestId: input.requestId,
+                        };
 
                         return {
-                            submissionId: await conversation.admit(tx, {
-                                type: "input",
-                                content: input.content,
-                                ...(input.entry === undefined ? {} : { entry: input.entry }),
-                                requestId: input.requestId,
-                            }),
+                            submissionId:
+                                (await queueDuringCompaction(tx, id, draft)) ??
+                                (await conversation.admit(tx, draft)),
                         };
                     }
 

@@ -2546,8 +2546,17 @@ test("CE-03 integrated: retryable compaction error uses durable sleep, pins rang
             `attempt 1 failed usage must be recorded durably (got delta ${String(attempt1Tokens)})`,
         );
 
-        // Submit a new message while compaction is sleeping; the pinned range MUST NOT include it on retry!
-        await say(app1, id, "SENTINEL-ARRIVED-DURING-RETRY");
+        // Submit a new message while compaction is sleeping: it queues behind the compaction, so the pinned range
+        // MUST NOT include it on retry!
+        const sent = await app1.commands.submit(id, owner(app1), {
+            text: "SENTINEL-ARRIVED-DURING-RETRY",
+            requestId: crypto.randomUUID(),
+        });
+        const queued = await (
+            await app1.harness.submission(sent.submissionId, context)
+        )?.status(context);
+
+        assert.equal(queued?.status, "queued", "the message waits for the compaction");
 
         const tokensBeforeReopen =
             (await app1.harness.snapshot(UsageDoc, id, context))?.models["faux/faux-1"]

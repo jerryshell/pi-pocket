@@ -17,7 +17,9 @@ import {
 } from "@earendil-works/pi-ai";
 import {
     AgentDoc,
+    type CompactionInput,
     type CompactionResult,
+    CompactionTask,
     configure,
     type Conversation,
     type ConversationId,
@@ -46,6 +48,12 @@ import { expandPromptTemplate, expandSkillCommand } from "./prompts.ts";
 import { clientKey, ownRequest, requestFor } from "./requests.ts";
 import { afterStops, type CanSteer, type Interrupt, interruptTask, resendTask } from "./resend.ts";
 import { Automations } from "./commands/automations.ts";
+import {
+    type CompactResumeInput,
+    compactResumeTask,
+    queueDuringCompaction,
+    queuedCompactionTask,
+} from "./commands/compaction.ts";
 import { checkModel, Forks } from "./commands/fork.ts";
 import { attachmentLine, MessagePrep } from "./commands/message-prep.ts";
 import { RunQueue } from "./commands/queue.ts";
@@ -111,6 +119,10 @@ export class Commands {
     readonly followTask: Task<Followed, { phase: "wait" }, null, object>;
     /** An Interrupt (`submit`, `moveQueued`): it stops the run it was made for, by that run's id. */
     readonly interruptTask: Task<Interrupt, { phase: "send" }, null, object>;
+    /** A message queued while a compaction runs: starts the run that takes the queue once compaction ends. */
+    readonly compactResumeTask: Task<CompactResumeInput, { phase: "wait" }, null, object>;
+    /** A `/compact` asked for while Pi worked: starts the compaction once no run or compaction is left. */
+    readonly queuedCompactionTask: ReturnType<typeof queuedCompactionTask>;
 
     readonly resendTask: ReturnType<typeof resendTask>;
     /** A handoff (`handoff.ts`), which writes a brief and starts a subagent, in one task. */
@@ -144,8 +156,10 @@ export class Commands {
                 await harness.waitForTask(task, context);
             },
             this.#canSteer,
-            (tx, id, behindInterrupts) => this.#queue.gate(tx, id, behindInterrupts),
+            (tx, id, behindInterrupts) => this.#queue.gate(tx, id, behindInterrupts, true),
         );
+        this.compactResumeTask = compactResumeTask;
+        this.queuedCompactionTask = queuedCompactionTask(app);
         this.followTask = followFailureTask(app);
         this.#sessions = new SessionCommands(app);
         this.#prep = new MessagePrep(app);
@@ -536,7 +550,7 @@ export class Commands {
         // checked again: it may have moved while the message was made ready.
         const gated = async (tx: Tx) => {
             notedAdmitted = false;
-            await this.#queue.gate(tx, conversation.id);
+            await this.#queue.gate(tx, conversation.id, true, true);
             await app.requireDriver(conversation.id, user, tx);
             await app.requireWorktreeNotReleasedInTx(tx, conversation.id);
             await checkPolicy?.(tx);
@@ -578,13 +592,19 @@ export class Commands {
                 await checkPolicy?.(tx);
                 check();
 
+                let queued = false;
+
                 if (!existed) {
-                    await this.#queue.gate(tx, conversation.id);
+                    await this.#queue.gate(tx, conversation.id, true, true);
                     await app.requireDriver(conversation.id, user, tx);
                     await app.requireWorktreeNotReleasedInTx(tx, conversation.id);
+                    queued = true;
                 }
 
-                const id = await conversation.admit(tx, draft);
+                const queuedId = queued
+                    ? await queueDuringCompaction(tx, conversation.id, draft)
+                    : undefined;
+                const id = queuedId ?? (await conversation.admit(tx, draft));
 
                 check();
 
@@ -1191,11 +1211,60 @@ export class Commands {
     }
 
     async compact(id: ConversationId, user: User, instructions: string | undefined): Promise<void> {
-        await this.mayCompact(id, user);
-        const conversation = await this.#app.conversation(id);
-        const taskId = await conversation.compact(instructions, context);
+        const app = this.#app;
 
-        await this.compacting(id, user, taskId, "started compacting the context");
+        await this.mayCompact(id, user);
+        app.harness.resume();
+        const started = await app.harness.commit(async (tx) => {
+            const live = await tx.doc(LiveDoc, id);
+
+            if (live.run !== undefined || (live.compactions?.length ?? 0) > 0) {
+                await tx.createTask(
+                    this.queuedCompactionTask,
+                    {
+                        by: user.id,
+                        ...(instructions === undefined ? {} : { instructions }),
+                    },
+                    {
+                        ownership: { kind: "conversation" },
+                        conversationId: id,
+                        background: false,
+                    },
+                );
+
+                return { queued: true as const };
+            }
+
+            await app.requireDriver(id, user, tx);
+            const input: CompactionInput = {
+                reason: "manual",
+                ...(instructions === undefined ? {} : { instructions }),
+            };
+            const taskId = await tx.createTask(CompactionTask, input, {
+                ownership: { kind: "conversation" },
+                conversationId: id,
+                background: false,
+            });
+
+            live.compactions ??= [];
+            live.compactions.push({
+                taskId,
+                trigger: "manual",
+                blocking: false,
+                attempt: 1,
+            });
+
+            return { queued: false as const, taskId };
+        }, context);
+
+        if (started.queued) {
+            app.notice("info", "Compaction queued; it starts when Pi is idle.", id);
+            await app.collab.activity(id, user, "queued compacting the context", false);
+
+            return;
+        }
+
+        await this.compacting(id, user, started.taskId, "started compacting the context");
     }
 
     /**

@@ -17,6 +17,7 @@ import { InterruptsDoc, SessionsDoc, type SessionMeta } from "./docs.ts";
 import { CONTEXT_BLOCK, FILE_BLOCK } from "./entry-format.ts";
 import { describe } from "./errors.ts";
 import { ownRequest, requestPerson } from "./requests.ts";
+import { queueDuringCompaction } from "./commands/compaction.ts";
 import { sameContent, uploadContent, type UploadContent } from "./upload-content.ts";
 import { uploadInput } from "./upload-references.ts";
 
@@ -257,12 +258,18 @@ export const interruptTask = (stopRun: StopRun, canSteer: CanSteer, gate: StopGa
                                     }
 
                                     await gate(tx, id, false);
-                                    await conversation?.admit(tx, {
-                                        type: "input",
+                                    const draft = {
+                                        type: "input" as const,
                                         content,
                                         requestId,
                                         ...(entry === undefined ? {} : { entry }),
-                                    });
+                                    };
+
+                                    if (
+                                        (await queueDuringCompaction(tx, id, draft)) === undefined
+                                    ) {
+                                        await conversation?.admit(tx, draft);
+                                    }
                                 }, context),
                             context,
                         );
@@ -287,8 +294,8 @@ export const interruptTask = (stopRun: StopRun, canSteer: CanSteer, gate: StopGa
                                 runtime.commit(async (tx) => {
                                     if (canRequeue(id, other.requestId, canSteer)) {
                                         await gate(tx, id, false);
-                                        await conversation?.admit(tx, {
-                                            type: "input",
+                                        const draft = {
+                                            type: "input" as const,
                                             content: other.content,
                                             whenBusy: other.mode,
                                             requestId: other.requestId,
@@ -298,7 +305,14 @@ export const interruptTask = (stopRun: StopRun, canSteer: CanSteer, gate: StopGa
                                             ...(other.entry === undefined
                                                 ? {}
                                                 : { entry: other.entry }),
-                                        });
+                                        };
+
+                                        if (
+                                            (await queueDuringCompaction(tx, id, draft)) ===
+                                            undefined
+                                        ) {
+                                            await conversation?.admit(tx, draft);
+                                        }
                                     }
                                 }, context),
                             context,

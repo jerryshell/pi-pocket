@@ -1162,6 +1162,8 @@ export class PocketApp {
                 tasks: [
                     this.commands.resendTask,
                     this.commands.interruptTask,
+                    this.commands.compactResumeTask,
+                    this.commands.queuedCompactionTask,
                     this.shell.task,
                     this.commands.followTask,
                     this.commands.handoffTask,

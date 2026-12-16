@@ -143,6 +143,22 @@ conversation. Total Recall's citations and history footer (`compaction-evidence.
 to a summary Pi Durable writes: one this module writes carries no `[src: e#id]` and no footer, so a compaction is cited
 only where Pi Durable writes it.
 
+## Queued compaction
+
+- `/compact` asked for while a session runs or compacts waits in a durable `pocket.compact-when-idle` task and starts
+  once no run and no compaction is active. The chat says the compaction is queued, then started.
+- A message sent while a session has no run and a compaction active is queued in Pi Durable's `pi.inbox` as a follow-up,
+  with a durable `pocket.compact-resume` task behind it. It shows in the queue, can be withdrawn or edited, and goes
+  after the compaction summary. If the compaction ends without writing a summary (nothing to compact, declined, failed,
+  or aborted), the task starts a run that places the queue once the compaction ends. Other admissions gated by
+  `RunQueue.gate` wait for an active compaction to end.
+- While Compacting context, the session's message box says the message will be queued.
+- Code: `src/server/commands/compaction.ts`, `commands.ts` (`compact`, `submit`), `commands/queue.ts` (`gate`,
+  `interrupt`, `sendHeld`), `resend.ts` (`interruptTask`), `turn-notes.ts` (`submit`, `#idle`), `app.ts` (task
+  registration), and `web/composer.js`. Tests: `test/compaction-queue.test.ts`.
+- Merge: keep the tasks registered in `pocket-core` (`app.ts`), and keep `test/context-integrity.test.ts` submitting its
+  retry sentinel without waiting, because it queues behind the compaction.
+
 ## Changes, History, and fetching the remote
 
 A session's folder can hold several checkouts.
