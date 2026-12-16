@@ -258,7 +258,7 @@ export default async function createCommandCode(
     const cachePath =
         process.env.COMMANDCODE_MODELS_CACHE ?? join(host.agentDir, "commandcode-models.json");
     // The zero-data-retention opt-in lives in Pi's settings.json, which `/commandcode-zdr` writes: the environment
-    // decides first, then the file, then Pi Pocket's default, which is on.
+    // decides first, then the file, then Pi Pocket's default, which is off.
     const settingsPath = join(host.agentDir, "settings.json");
     let zdr: ZdrState = resolveZdr(await loadZdrSettings(settingsPath));
     // The last catalog this provider fetched: until one is there, the provider offers no models, and

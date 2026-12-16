@@ -216,9 +216,9 @@ test("the CLI 1.91.1 catalog adds GPT-6.2 Astra and Sol, and Hy4, with their own
     }
 });
 
-test("zero data retention is on by default, and off only when the owner says so", () => {
-    assert.equal(zdrEnabled({}), true);
-    assert.equal(zdrEnabled({ CMD_ZDR: "1" }), true, "the old opt-in still means on");
+test("zero data retention is off by default, and on only when the owner asks", () => {
+    assert.equal(zdrEnabled({}), false);
+    assert.equal(zdrEnabled({ CMD_ZDR: "1" }), true, "the opt-in turns it on");
     assert.equal(zdrEnabled({ CMD_ZDR: "0" }), false);
     assert.equal(zdrEnabled({ COMMANDCODE_ZDR: "0" }), false);
     assert.equal(
@@ -227,7 +227,7 @@ test("zero data retention is on by default, and off only when the owner says so"
         "the explicit opt-out wins",
     );
 
-    assert.deepEqual(resolveZdr(undefined, {}), { enabled: true, source: "default" });
+    assert.deepEqual(resolveZdr(undefined, {}), { enabled: false, source: "default" });
     assert.deepEqual(resolveZdr({ commandcode: { enableZDR: false } }, {}), {
         enabled: false,
         source: "settings",
@@ -246,8 +246,8 @@ test("zero data retention is on by default, and off only when the owner says so"
         "default",
         "only a literal boolean counts",
     );
-    assert.deepEqual(zdrHeaders({ enabled: true, source: "default" }), { "x-cmd-zdr": "1" });
-    assert.equal(zdrHeaders({ enabled: false, source: "settings" }), undefined);
+    assert.deepEqual(zdrHeaders({ enabled: true, source: "settings" }), { "x-cmd-zdr": "1" });
+    assert.equal(zdrHeaders({ enabled: false, source: "default" }), undefined);
 });
 
 test("the opt-in is written to Pi's settings file, and its other keys stay", async () => {

@@ -187,7 +187,7 @@ function mappedReasoningEffort(model: ModelLike, options?: StreamOptions): strin
  * server-side taste learning. The official CLI sends its `tasteLearning`
  * setting on every request (default on). This extension never reads the
  * learned profile back, so learning is off unless the user enables it, and
- * always off while zero data retention is on, which it is by default.
+ * always off while zero data retention is on, which it is when the owner opts in.
  */
 export function tasteLearningEnabled(env: NodeJS.ProcessEnv): boolean {
     if (zdrEnabled(env)) {

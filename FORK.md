@@ -18,8 +18,10 @@ A built-in provider that needs no extra package and no hand-written `models.json
 - The catalog is cached at `~/.pi/agent/commandcode-models.json`, and **Refresh models** fetches it again. Each
   model carries its wire (Chat Completions, Responses, or Anthropic Messages), thinking levels, image input,
   context limits, and prices.
-- Zero data retention is on by default (`x-cmd-zdr: 1`). `/commandcode-zdr off` (kept in Pi's `settings.json`) or
-  `CMD_ZDR=0` turns it off. The Go plan's `/alpha/generate` fallback never sends it.
+- Zero data retention is off by default. `/commandcode-zdr on` (kept in Pi's `settings.json`) or `CMD_ZDR=1`
+  turns it on. It stays opt-in because, on DeepSeek, Command Code serves a ZDR request from a third-party
+  upstream rather than DeepSeek's official API, and a report in Command Code's Discord measured about half
+  the throughput with it on. The Go plan's `/alpha/generate` fallback never sends it.
 - `/commandcode-quota` (the owner's) and Menu → **Command Code usage** show credits, plan, usage, and the 5-hour
   and weekly windows. A key typed there is used for one answer and not saved. With no key, the sheet says where to add
   one and reads nothing, so a page load shows no failed request.

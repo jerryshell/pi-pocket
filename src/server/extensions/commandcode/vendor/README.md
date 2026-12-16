@@ -16,7 +16,9 @@ account's endpoints are 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12
   transport's `fetch`. The vendored copy includes the 2026-12-16 DeepSeek V4.1 Flash repair: it rejects
   untagged message items and sends plaintext reasoning in `encrypted_content` (upstream 0.8.9 has
   neither).
-- Zero data retention on by default, with `CMD_ZDR` deciding first.
+- Zero data retention is off by default, with `CMD_ZDR` deciding first. It stays opt-in because, on
+  DeepSeek, Command Code serves a ZDR request from a third-party upstream rather than DeepSeek's
+  official API, and a report in Command Code's Discord measured about half the throughput with it on.
 - API keys only: the fork removed upstream's sign-in, and a sync must not bring it back (see below).
 
 Copied: `models.ts` (the catalog, its cache, each model's wire and thinking levels),
@@ -52,15 +54,16 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   the `/alpha/generate` fallback included. `COMMAND_CODE_API_KEY` (or `COMMANDCODE_API_KEY`) in the server's
   environment still works without one. The account's own endpoints need that key too, so before one is stored,
   `/commandcode-quota` and the sheet say so instead of asking Command Code.
-- Zero data retention is on by default: every Provider API inference request carries
-  `x-cmd-zdr: 1`, as the [Provider API docs](https://commandcode.ai/docs/markdown/provider/index.md)
-  document, and so do the account reads behind `/commandcode-quota`. `/commandcode-zdr on|off`
-  (the owner's) shows it and writes `commandcode.enableZDR` into Pi's `settings.json`, as 0.8.7
-  does; the environment still decides first, so `CMD_ZDR=0` (or its `COMMANDCODE_ZDR` alias)
-  turns it off and a setting that could not take effect is refused. While it is on, a model with
-  no ZDR-capable upstream fails with `422 cmd_zdr_no_providers` instead of reaching a non-ZDR
-  provider. The `/alpha/generate` fallback is Command Code's own endpoint, not the Provider API:
-  it gets no such header, and its taste learning stays off while ZDR is on.
+- Zero data retention is off by default: no Provider API request carries `x-cmd-zdr: 1` unless
+  `/commandcode-zdr on` writes `commandcode.enableZDR` into Pi's `settings.json`, as 0.8.7 does, or
+  `CMD_ZDR=1` (or its `COMMANDCODE_ZDR` alias) sets it in the environment, which still decides first;
+  a setting that could not take effect is refused. It stays opt-in because, on DeepSeek, Command Code
+  serves a ZDR request from a third-party upstream rather than DeepSeek's official API, and a report in
+  Command Code's Discord measured about half the throughput with it on. While it is on, every
+  Provider API inference request and the account reads behind `/commandcode-quota` carry the header,
+  and a model with no ZDR-capable upstream fails with `422 cmd_zdr_no_providers` instead of reaching a
+  non-ZDR provider. The `/alpha/generate` fallback is Command Code's own endpoint, not the Provider
+  API: it gets no such header, and its taste learning stays off while ZDR is on.
 - A model on the Responses wire gets two body repairs through Pi's `onPayload`, from
   `responses-compat.ts`, where upstream repairs the body at `fetch`: GLM-5.3 and DeepSeek V4.1
   Flash refuse Pi's untagged message items, and GLM-5.3 and Mistral Large 4 refuse

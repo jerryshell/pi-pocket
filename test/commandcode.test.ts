@@ -439,7 +439,7 @@ test("a Responses call to GLM-5.3 carries message types and no inert reasoning",
     }
 
     assert.equal(responses.length, 1, "one request went to the Responses endpoint");
-    assert.equal(calls.at(-1)?.zdr, "1", "zero data retention is on by default");
+    assert.equal(calls.at(-1)?.zdr, undefined, "zero data retention is off by default");
 
     const body = JSON.parse(responses[0] ?? "{}") as {
         input?: { type?: string; role?: string }[];
@@ -576,7 +576,7 @@ test("/commandcode-quota shows the account's credits, and never its login", asyn
     );
 });
 
-test("/commandcode-zdr turns zero data retention off and on, and Pi's settings keep it", async () => {
+test("/commandcode-zdr turns zero data retention on and off, and Pi's settings keep it", async () => {
     const id = await newSession(app);
     const command = app.webs.commands().find((each) => each.name === "commandcode-zdr");
 
@@ -591,23 +591,23 @@ test("/commandcode-zdr turns zero data retention off and on, and Pi's settings k
         });
     const toast = (receipt: object) => String((receipt as { message?: string }).message ?? "");
 
-    assert.match(toast(await run("")), /on \(default\)/, "on until someone says otherwise");
+    assert.match(toast(await run("")), /off \(default\)/, "off until someone asks");
     assert.match(toast(await run("sideways")), /Usage/, "only on or off");
 
-    assert.match(toast(await run("off")), /off \(settings\.json commandcode\.enableZDR\)/);
+    assert.match(toast(await run("on")), /on \(settings\.json commandcode\.enableZDR\)/);
     assert.deepEqual(
         JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")),
-        { commandcode: { enableZDR: false } },
+        { commandcode: { enableZDR: true } },
         "the choice is Pi's own setting, for the next start too",
     );
 
-    // The header goes out with the registration: the next request carries none, and none reaches the account's routes.
+    // The header goes out with the registration: the next request carries it, and so do the account's routes.
+    await streamText(app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash")!);
+    assert.equal(calls.at(-1)?.zdr, "1", "the header goes out once it is on");
+
+    assert.match(toast(await run("off")), /off \(settings\.json commandcode\.enableZDR\)/);
     await streamText(app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash")!);
     assert.equal(calls.at(-1)?.zdr, undefined, "no header once it is off");
-
-    assert.match(toast(await run("on")), /on \(settings\.json commandcode\.enableZDR\)/);
-    await streamText(app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash")!);
-    assert.equal(calls.at(-1)?.zdr, "1", "the header is back with the next registration");
 
     // What this test wrote stays out of the other tests' way.
     rmSync(join(agentDir, "settings.json"), { force: true });
@@ -704,8 +704,8 @@ test("the usage sheet reads a key of its own, and keeps it nowhere", async () =>
         "every endpoint is read with the key that was typed",
     );
     assert.ok(
-        asked.every((each) => each.zdr === "1"),
-        "zero data retention covers a key typed into the sheet",
+        asked.every((each) => each.zdr === undefined),
+        "no zero-data-retention header unless the owner asks",
     );
 
     // The typed key is not this account's: its answer is neither cached for the menu nor used by the stored key.

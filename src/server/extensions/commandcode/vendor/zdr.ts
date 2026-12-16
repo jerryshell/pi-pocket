@@ -1,14 +1,17 @@
 /**
  * Zero-data-retention opt-in for Command Code requests, carried as `x-cmd-zdr: 1`.
  *
- * Pi Pocket sends it on every Provider API request by default; `commandcode.enableZDR` in Pi's `settings.json` (written
- * by `/commandcode-zdr`) turns it off or back on, and the environment decides first, so a shell export cannot be
- * silently weakened by the settings file: `CMD_ZDR=1` (or its `COMMANDCODE_ZDR` alias) turns it on, `=0` turns it off.
- * The Go plan's `/alpha/generate` fallback is Command Code's own endpoint, not the Provider API: it gets no such header.
+ * Pi Pocket leaves it off by default: on DeepSeek, Command Code serves a ZDR request from a
+ * third-party upstream rather than DeepSeek's official API, and a report in Command Code's Discord
+ * measured about half the throughput with it on. `commandcode.enableZDR` in Pi's `settings.json`
+ * (written by `/commandcode-zdr`) turns it on or off, and the environment decides first, so a shell
+ * export cannot be silently weakened by the settings file: `CMD_ZDR=1` (or its `COMMANDCODE_ZDR`
+ * alias) turns it on, `=0` turns it off. The Go plan's `/alpha/generate` fallback is Command Code's
+ * own endpoint, not the Provider API: it gets no such header.
  *
  * Vendored from `patlux/pi-commandcode-provider` 0.8.7 `src/zdr.ts`, whose settings file is read and written the same
  * way (a symlink updated through its target, a malformed file never overwritten, an atomic write that only the owner
- * reads). Upstream is off until asked for; Pi Pocket's default is on, which `resolveZdr` reports as `default`.
+ * reads). Upstream is off until asked for, and so is Pi Pocket, which `resolveZdr` reports as `default`.
  */
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -80,7 +83,7 @@ export function zdrEnvVar(env: Environment = process.env): ZdrEnvVar | undefined
     return undefined;
 }
 
-/** The environment wins; then the settings file; then Pi Pocket's default, which is on. */
+/** The environment wins; then the settings file; then Pi Pocket's default, which is off. */
 export function resolveZdr(settings: unknown, env: Environment = process.env): ZdrState {
     const envVar = zdrEnvVar(env);
 
@@ -94,7 +97,7 @@ export function resolveZdr(settings: unknown, env: Environment = process.env): Z
         return { enabled: setting, source: "settings" };
     }
 
-    return { enabled: true, source: "default" };
+    return { enabled: false, source: "default" };
 }
 
 /** Pi Pocket's default answer, for code that only asks whether the header goes out. */
