@@ -13,7 +13,9 @@ account's endpoints are 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12
 - The `/alpha/generate` fallback for the Go plan, in `generate/` and `generate/router.ts`, pinned by
   `test/commandcode-generate.test.ts`.
 - Both Responses wirings. The body repairs go through Pi's `onPayload`; the frame repairs go through the
-  transport's `fetch`.
+  transport's `fetch`. The vendored copy includes the 2026-12-16 DeepSeek V4.1 Flash repair: it rejects
+  untagged message items and sends plaintext reasoning in `encrypted_content` (upstream 0.8.9 has
+  neither).
 - Zero data retention on by default, with `CMD_ZDR` deciding first.
 - API keys only: the fork removed upstream's sign-in, and a sync must not bring it back (see below).
 
@@ -21,12 +23,12 @@ Copied: `models.ts` (the catalog, its cache, each model's wire and thinking leve
 `api-key.ts` (the stored key, and the cleanup of a pasted one), `pricing.ts` (display prices),
 `commandcode-catalog.ts` with `commandcode-catalog-overrides.ts` (Pi's image input,
 reasoning, and output limits per model, from Command Code's CLI catalog at
-`command-code@1.94.0`), `responses-compat.ts` (two Responses body repairs the models of
-`zai-org/GLM-5.3` and `mistral/mistral-large-4` need, and the stream trait of the model whose
-thinking arrives as plaintext `encrypted_content`), `responses-stream.ts` (the Responses
-reasoning-frame adapter), `zdr.ts` (the zero-data-retention opt-in, its settings file, and its
-header), and `quota.ts`, `quota-format.ts` and `quota-types.ts` (the account's credits and usage
-windows, with `overflow.ts` for its error text).
+`command-code@1.94.0`), `responses-compat.ts` (the Responses body repairs that
+`zai-org/GLM-5.3`, `deepseek/deepseek-v4.1-flash`, and `mistral/mistral-large-4` need, and the
+stream traits of the models whose thinking arrives as plaintext `encrypted_content`),
+`responses-stream.ts` (the Responses reasoning-frame adapter), `zdr.ts` (the zero-data-retention
+opt-in, its settings file, and its header), and `quota.ts`, `quota-format.ts` and `quota-types.ts`
+(the account's credits and usage windows, with `overflow.ts` for its error text).
 
 Pi Pocket adapts it in `../extensions/commandcode.ts`:
 
@@ -60,13 +62,15 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   provider. The `/alpha/generate` fallback is Command Code's own endpoint, not the Provider API:
   it gets no such header, and its taste learning stays off while ZDR is on.
 - A model on the Responses wire gets two body repairs through Pi's `onPayload`, from
-  `responses-compat.ts`, where upstream repairs the body at `fetch`: GLM-5.3 refuses Pi's
-  untagged message items, and GLM-5.3 and Mistral Large 4 refuse `reasoning.effort: "none"`.
+  `responses-compat.ts`, where upstream repairs the body at `fetch`: GLM-5.3 and DeepSeek V4.1
+  Flash refuse Pi's untagged message items, and GLM-5.3 and Mistral Large 4 refuse
+  `reasoning.effort: "none"`.
 - The same wire gets its response frames through `fetch`, from `responses-stream.ts`: Command
   Code's non-standard `response.reasoning.delta` becomes the canonical reasoning-text delta,
-  and GLM-5.3's plaintext `encrypted_content` becomes thinking just before its reasoning item
-  completes, only for the model `modelWireTraits` names (for OpenAI models that field is real
-  ciphertext). Both run only for `/responses` models, on top of any `fetch` the caller passed.
+  and GLM-5.3's and DeepSeek V4.1 Flash's plaintext `encrypted_content` becomes thinking just
+  before its reasoning item completes, only for the models `modelWireTraits` names (for OpenAI
+  models that field is real ciphertext). Both run only for `/responses` models, on top of any
+  `fetch` the caller passed.
 - The catalog refreshes from Menu → Providers → **Refresh models**; the last good catalog
   stays at `<agent-dir>/commandcode-models.json`. A refresh also forgets which path the key
   took, so an account that changed plan asks the Provider API again instead of keeping the
@@ -88,8 +92,9 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
 Not included: upstream's `/commandcode-refresh`, `/commandcode-status`, `/commandcode-endpoint`,
 and `/commandcode-diagnostics` commands (the Providers sheet has the refresh), and the
 request-time DeepSeek peak rates on the Provider API path (Pi shows the table's rates; the
-generate path does apply them). The wire repairs of 0.8.3 and the stream repairs of 0.8.6 are
-included: body repairs through `onPayload`, stream repairs through `fetch`.
+generate path does apply them). The wire repairs of 0.8.3, the stream repairs of 0.8.6, and the
+2026-12-16 DeepSeek V4.1 Flash repair are included: body repairs through `onPayload`, stream repairs
+through `fetch`.
 
 The sign-in is gone, not hidden: Pi signs in for a provider with no `oauth` config through its own API-key
 prompt, and the provider registers none. That also ends upstream's key validation at sign-in (the `whoami`

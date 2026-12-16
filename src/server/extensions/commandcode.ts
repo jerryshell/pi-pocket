@@ -165,11 +165,11 @@ function compatForModel(model: CommandCodeModel): ChatModelConfig["compat"] {
 }
 
 /**
- * Pi's payload hook with Command Code's Responses repairs on top: GLM-5.3 refuses Pi's untagged message items, and
- * GLM-5.3 and Mistral Large 4 refuse `reasoning.effort: "none"`. The caller's own hook runs first, so the repair sees
- * what actually goes out. The fetch it returns does the response side the payload cannot: Command Code's non-standard
- * reasoning frames become canonical, and a model that sends its thinking as plaintext `encrypted_content` gets it as
- * reasoning text before the item completes (`responses-stream.ts`).
+ * Pi's payload hook with Command Code's Responses repairs on top: GLM-5.3 and DeepSeek V4.1 Flash refuse Pi's
+ * untagged message items, and GLM-5.3 and Mistral Large 4 refuse `reasoning.effort: "none"`. The caller's own hook
+ * runs first, so the repair sees what actually goes out. The fetch it returns does the response side the payload
+ * cannot: Command Code's non-standard reasoning frames become canonical, and a model that sends its thinking as
+ * plaintext `encrypted_content` gets it as reasoning text before the item completes (`responses-stream.ts`).
  */
 function repairedStreamOptions(
     modelId: string,

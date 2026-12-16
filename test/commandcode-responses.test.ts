@@ -1,5 +1,5 @@
 // The Responses wire repairs (`commandcode/responses-compat.ts`): the two Provider API quirks that Pi's own encoder
-// cannot express, for the two models proven to refuse them.
+// cannot express, for the models proven to refuse them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -22,8 +22,11 @@ function payload(model = "zai-org/GLM-5.3", extra: Record<string, unknown> = {})
     };
 }
 
-test("the stream trait is on only for the model whose reasoning item was measured", () => {
+test("the stream trait is on only for the models whose reasoning item was measured", () => {
     assert.deepEqual(modelWireTraits("zai-org/GLM-5.3"), { plaintextReasoningContent: true });
+    assert.deepEqual(modelWireTraits("deepseek/deepseek-v4.1-flash"), {
+        plaintextReasoningContent: true,
+    });
 
     for (const modelId of [
         "mistral/mistral-large-4",
@@ -42,6 +45,7 @@ test("the stream trait is on only for the model whose reasoning item was measure
 
 test("the repair list holds exactly the models proven to need one", () => {
     assert.deepEqual(Object.keys(RESPONSES_WIRE_REPAIRS).sort(), [
+        "deepseek/deepseek-v4.1-flash",
         "mistral/mistral-large-4",
         "zai-org/GLM-5.3",
     ]);
@@ -49,6 +53,11 @@ test("the repair list holds exactly the models proven to need one", () => {
         messageItemType: true,
         dropNoneEffort: true,
     });
+    assert.deepEqual(
+        RESPONSES_WIRE_REPAIRS["deepseek/deepseek-v4.1-flash"],
+        { messageItemType: true },
+        "DeepSeek V4.1 Flash refuses the bare shorthand; only its message type is repaired",
+    );
     assert.deepEqual(
         RESPONSES_WIRE_REPAIRS["mistral/mistral-large-4"],
         { dropNoneEffort: true },
@@ -85,6 +94,18 @@ test("the system and user items get their message type, and typed items stay as 
         repaired,
         "a second pass changes nothing",
     );
+});
+
+test("DeepSeek V4.1 Flash gets the message type on its role-carrying items", () => {
+    const model = "deepseek/deepseek-v4.1-flash";
+    const repaired = repairResponsesPayload(payload(model), model) as {
+        input: Record<string, unknown>[];
+    };
+
+    assert.deepEqual(repaired.input, [
+        { type: "message", role: "system", content: "You are a coding agent." },
+        { type: "message", role: "user", content: [{ type: "input_text", text: "hey" }] },
+    ]);
 });
 
 test("an item without content, or with a role of its own, keeps no message type", () => {

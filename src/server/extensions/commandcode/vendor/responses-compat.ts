@@ -1,15 +1,16 @@
 /**
- * Repairs two Provider API wire quirks that Pi's own encoder cannot express (upstream 0.8.3, issues #214 and the
- * Mistral case).
+ * Repairs two Provider API wire quirks that Pi's own encoder cannot express: untagged message items
+ * (issues #214 and #242) and `reasoning.effort: "none"` (the Mistral case).
  *
  * ## 1. Untagged message items
  *
  * Pi tags only non-message items (`type: "message"` for assistant text, `function_call`, `function_call_output`,
  * `reasoning`, ...). The leading `system`/`developer` item and every `user` item go out as a bare `{ role, content }`
  * pair. OpenAI accepts that shorthand, but the adapter in front of some models rejects the whole request with
- * `400 invalid_request: input item is missing type` (issue #214, `zai-org/GLM-5.3`). A sweep of all 74 `/responses`
- * models with a minimal text request showed GLM-5.3 is the only one refusing the shorthand, so the rewrite is
- * allowlisted rather than applied to every backend.
+ * `400 invalid_request: input item is missing type` (issue #214, `zai-org/GLM-5.3`; 2026-12-16,
+ * `deepseek/deepseek-v4.1-flash`). A sweep of all 74 `/responses` models with a minimal text request showed
+ * GLM-5.3 as the only one refusing the shorthand at that time; DeepSeek V4.1 Flash changed behaviour
+ * afterwards, so the rewrite stays allowlisted rather than applied to every backend.
  *
  * ## 2. `reasoning.effort: "none"`
  *
@@ -39,6 +40,7 @@ export interface ModelWireTraits {
  */
 export const PLAINTEXT_REASONING_CONTENT_MODELS: Readonly<Set<string>> = new Set([
     "zai-org/GLM-5.3",
+    "deepseek/deepseek-v4.1-flash",
 ]);
 
 /** Returns the wire traits of a model, defaulting to none. */
@@ -60,6 +62,9 @@ export interface ResponsesWireRepair {
  */
 export const RESPONSES_WIRE_REPAIRS: Readonly<Record<string, ResponsesWireRepair>> = {
     "zai-org/GLM-5.3": { messageItemType: true, dropNoneEffort: true },
+    // Live 2026-12-16: the bare shorthand returns 400; the tagged form succeeds and also
+    // returns plaintext reasoning in `encrypted_content`.
+    "deepseek/deepseek-v4.1-flash": { messageItemType: true },
     "mistral/mistral-large-4": { dropNoneEffort: true },
 };
 
