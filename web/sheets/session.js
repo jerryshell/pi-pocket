@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { isNetworkError, NETWORK_ERROR_MESSAGE } from "../api-client.js";
 import { sessionActions } from "../extension-ui.js";
 import { finishedUnseen } from "../seen.js";
@@ -23,9 +23,10 @@ import {
     sessionUnread,
     setUnread,
     store,
+    worktreeReleasedOf,
 } from "../store.js";
 import { isPinned, movePin, togglePin } from "../theme.js";
-import { copyText, html, scrimPress, Sheet } from "../ui.js";
+import { copyText, html, scrimPress, Sheet, SheetInfo } from "../ui.js";
 
 const linkOf = (id) => `${location.origin}/s/${id}`;
 
@@ -68,7 +69,7 @@ const newIn = (cwd) =>
         navigate(created.id);
     });
 
-function sessionItems(session) {
+function sessionItems(session, released) {
     const { id } = session;
     const steer = canSteer();
     // People invited to one session start none, and invite nobody.
@@ -92,13 +93,18 @@ function sessionItems(session) {
                 opens: true,
                 run: () => store.set({ sheet: { type: "rename", id } }),
             },
-            starts && { label: "Fork", run: () => fork(id) },
-            starts && {
-                label: "Start a subagent…",
-                opens: true,
-                run: () => store.set({ sheet: { type: "handoff", id } }),
-            },
-            starts && { label: "New session in this folder", run: () => newIn(session.cwd) },
+            starts && !released && { label: "Fork", run: () => fork(id) },
+            starts &&
+                !released && {
+                    label: "Start a subagent…",
+                    opens: true,
+                    run: () => store.set({ sheet: { type: "handoff", id } }),
+                },
+            starts &&
+                !released && {
+                    label: "New session in this folder",
+                    run: () => newIn(session.cwd),
+                },
             starts &&
                 collab() && {
                     label: "Share",
@@ -181,9 +187,12 @@ const sessionRow = (each) =>
 
 export function SessionSheet({ id, at = null }) {
     const session = store.state.sessions.find((each) => each.id === id);
-    const groups = sessionItems(session);
+    const released = Boolean(worktreeReleasedOf(session));
+    const groups = sessionItems(session, released);
     const preview =
-        session.title == null && html`<${DraftPreview} session=${session} menu=${!!at} />`;
+        session.title == null &&
+        !released &&
+        html`<${DraftPreview} session=${session} menu=${!!at} />`;
 
     if (at) {
         return html`<${SessionMenu}
@@ -208,6 +217,7 @@ export function SessionSheet({ id, at = null }) {
 }
 
 function SessionMenu({ title, groups, at, preview }) {
+    const info = useContext(SheetInfo);
     const box = useRef(null);
 
     useLayoutEffect(() => {
@@ -224,12 +234,18 @@ function SessionMenu({ title, groups, at, preview }) {
             // Unscaled: the opening animation scales the menu, and a scaled size is a little short.
             const width = menu.offsetWidth;
             const height = menu.offsetHeight;
-            const left = at.x + width + 8 > innerWidth ? Math.max(8, at.x - width) : at.x;
+            const flipX = at.x + width + 8 > innerWidth;
+            const flipY = !placed && at.y + height + 8 > innerHeight;
+            const left = flipX ? Math.max(8, at.x - width) : at.x;
             const top = placed
                 ? Math.max(8, Math.min(parseFloat(menu.style.top), innerHeight - height - 8))
-                : at.y + height + 8 > innerHeight
+                : flipY
                   ? Math.max(8, at.y - height)
                   : at.y;
+
+            if (!placed) {
+                menu.style.transformOrigin = `${flipX ? "right" : "left"} ${flipY ? "bottom" : "top"}`;
+            }
 
             placed = true;
 
@@ -242,7 +258,10 @@ function SessionMenu({ title, groups, at, preview }) {
         };
 
         place();
-        menu.focus({ preventScroll: true });
+
+        if (!info?.closing) {
+            menu.focus({ preventScroll: true });
+        }
 
         const resized = new ResizeObserver(() => requestAnimationFrame(place));
 
@@ -252,13 +271,27 @@ function SessionMenu({ title, groups, at, preview }) {
     }, [at.x, at.y]);
 
     useEffect(() => {
-        const onKey = (event) =>
-            event.key === "Escape" && !event.isComposing && event.keyCode !== 229 && closeSheet();
+        const onKey = (event) => {
+            if (
+                event.key !== "Escape" ||
+                event.isComposing ||
+                event.keyCode === 229 ||
+                event.defaultPrevented ||
+                store.state.launcher ||
+                store.state.auth ||
+                info?.closing
+            ) {
+                return;
+            }
+
+            event.preventDefault();
+            closeSheet();
+        };
 
         addEventListener("keydown", onKey);
 
         return () => removeEventListener("keydown", onKey);
-    }, []);
+    }, [info?.closing]);
 
     const onKeyDown = (event) => {
         // Here as well as on the window: the menu has the focus from its first frame, before effects run.
@@ -306,6 +339,7 @@ function SessionMenu({ title, groups, at, preview }) {
         <section
             class="pop-menu session-menu"
             data-part="session-menu"
+            data-state=${info?.closing ? "closing" : undefined}
             ref=${box}
             role="menu"
             aria-label=${title}

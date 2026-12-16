@@ -25,15 +25,17 @@ import {
     validBranchName,
 } from "./branches.ts";
 import {
+    attachPiEdits,
     type Changes,
-    changesIn,
     commitDiffIn,
     diffOf,
     editFacts,
     type RepoChange,
+    type RepoChanges,
+    repoChangesIn,
     repoState,
-    revertFile,
     reposUnder,
+    revertFile,
 } from "./changes.ts";
 import type { User } from "./config.ts";
 import { describe, HttpError } from "./errors.ts";
@@ -77,6 +79,13 @@ export class Workspace {
      * it ends looks again, so what it says is never older than the question.
      */
     readonly #changesUnderWay = new Map<string, Promise<Changes>>();
+
+    /**
+     * In-flight repository Git scans keyed strictly by `(cwd, onlyHere)` so concurrent sessions in the same folder
+     * with the same visibility scope share one Git pass without sharing across permission boundaries or caching past
+     * completion.
+     */
+    readonly #repoChangesUnderWay = new Map<string, Promise<RepoChanges | undefined>>();
 
     /**
      * What Changes needs of each session's history (`editFacts`) and the newest entry it read, for the sessions looked
@@ -591,7 +600,11 @@ export class Workspace {
         const pending = (async () => {
             checkRemoteSoon(folder);
 
-            const changes = await changesIn(folder, await this.#editEntries(id), onlyHere);
+            const [snapshot, entries] = await Promise.all([
+                this.#repoChanges(folder, onlyHere),
+                this.#editEntries(id),
+            ]);
+            const changes = attachPiEdits(snapshot, folder, entries);
 
             return {
                 ...changes,
@@ -605,6 +618,29 @@ export class Workspace {
         });
 
         this.#changesUnderWay.set(key, pending);
+
+        return pending;
+    }
+
+    #repoChanges(cwd: string, onlyHere: boolean): Promise<RepoChanges | undefined> {
+        const key = `${cwd}\0${onlyHere}`;
+        const underWay = this.#repoChangesUnderWay.get(key);
+
+        if (underWay !== undefined) {
+            return underWay;
+        }
+
+        let pending: Promise<RepoChanges | undefined> | undefined;
+
+        const release = () => {
+            if (pending !== undefined && this.#repoChangesUnderWay.get(key) === pending) {
+                this.#repoChangesUnderWay.delete(key);
+            }
+        };
+
+        // Close coalescing before HEAD/status reads so later requests never join a stale snapshot.
+        pending = repoChangesIn(cwd, onlyHere, release).finally(release);
+        this.#repoChangesUnderWay.set(key, pending);
 
         return pending;
     }
@@ -716,6 +752,8 @@ export class Workspace {
                 this.#changesUnderWay.delete(key);
             }
         }
+
+        this.#repoChangesUnderWay.clear();
     }
 
     /** The diff of one changed file in a session's repository. */

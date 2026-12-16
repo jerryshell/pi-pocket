@@ -1,7 +1,16 @@
 // The branch picker: the git branch this session's folder has checked out, and the others to switch to or make, in a
 // menu down from the branch in the top bar.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { actions, attempt, canSteer, closeSheet, notify, scoped, store } from "../store.js";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import {
+    actions,
+    attempt,
+    canSteer,
+    closeSheet,
+    notify,
+    scoped,
+    store,
+    worktreeReleasedOf,
+} from "../store.js";
 import {
     anchorStyle,
     html,
@@ -9,6 +18,7 @@ import {
     Loader,
     popAnchor,
     scrimPress,
+    SheetInfo,
     shortPath,
     Spinner,
     timeAgo,
@@ -16,7 +26,10 @@ import {
 } from "../ui.js";
 
 /** The picker is for people who can steer, in a session whose folder is in a git repository. */
-export const branchAvailable = () => canSteer() && Boolean(store.state.view.branch);
+export const branchAvailable = () =>
+    canSteer() &&
+    Boolean(store.state.view.branch) &&
+    !worktreeReleasedOf(store.state.conversationId);
 
 /**
  * Where the picker opens: under the button it was opened from (`sheet.from`), under the branch in the top bar, or
@@ -128,6 +141,7 @@ export function Track({ upstream, onOpen, hint }) {
  * searching.
  */
 export function BranchPicker() {
+    const info = useContext(SheetInfo);
     const { view, server } = store.state;
     const opened = store.state.sheet;
     // A repository under the session's folder: its chip in Changes opened this, not the top bar's branch.
@@ -347,6 +361,7 @@ export function BranchPicker() {
     >
         <section
             class=${`pop-menu branch-picker ${anchor ? (anchor.down ? "down" : "") : "free"}`}
+            data-state=${info?.closing ? "closing" : undefined}
             style=${anchorStyle(anchor)}
             ref=${box}
             role="dialog"

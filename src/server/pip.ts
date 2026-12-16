@@ -1106,6 +1106,11 @@ export class Pip {
     ): Promise<ConversationId> {
         const app = this.#app;
         const user = this.#person(pipId);
+
+        if (request.worktree === true) {
+            app.requireWorktreesEnabled();
+        }
+
         // Before anything is made: a model that is not there, or that nobody chose, leaves no session behind.
         const model =
             request.model === undefined
