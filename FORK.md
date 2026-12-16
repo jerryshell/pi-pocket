@@ -21,7 +21,10 @@ A built-in provider that needs no extra package and no hand-written `models.json
 - Zero data retention is off by default. `/commandcode-zdr on` (kept in Pi's `settings.json`) or `CMD_ZDR=1`
   turns it on. It stays opt-in because, on DeepSeek, Command Code serves a ZDR request from a third-party
   upstream rather than DeepSeek's official API, and a report in Command Code's Discord measured about half
-  the throughput with it on. The Go plan's `/alpha/generate` fallback never sends it.
+  the throughput with it on. The discussion:
+  [message 1](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561064145657967),
+  [message 2](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561800279433267).
+  The Go plan's `/alpha/generate` fallback never sends it.
 - `/commandcode-quota` (the owner's) and Menu → **Command Code usage** show credits, plan, usage, and the 5-hour
   and weekly windows. A key typed there is used for one answer and not saved. With no key, the sheet says where to add
   one and reads nothing, so a page load shows no failed request.

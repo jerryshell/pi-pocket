@@ -19,6 +19,8 @@ account's endpoints are 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12
 - Zero data retention is off by default, with `CMD_ZDR` deciding first. It stays opt-in because, on
   DeepSeek, Command Code serves a ZDR request from a third-party upstream rather than DeepSeek's
   official API, and a report in Command Code's Discord measured about half the throughput with it on.
+  The discussion: [message 1](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561064145657967),
+  [message 2](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561800279433267).
 - API keys only: the fork removed upstream's sign-in, and a sync must not bring it back (see below).
 
 Copied: `models.ts` (the catalog, its cache, each model's wire and thinking levels),
@@ -59,11 +61,13 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   `CMD_ZDR=1` (or its `COMMANDCODE_ZDR` alias) sets it in the environment, which still decides first;
   a setting that could not take effect is refused. It stays opt-in because, on DeepSeek, Command Code
   serves a ZDR request from a third-party upstream rather than DeepSeek's official API, and a report in
-  Command Code's Discord measured about half the throughput with it on. While it is on, every
-  Provider API inference request and the account reads behind `/commandcode-quota` carry the header,
-  and a model with no ZDR-capable upstream fails with `422 cmd_zdr_no_providers` instead of reaching a
-  non-ZDR provider. The `/alpha/generate` fallback is Command Code's own endpoint, not the Provider
-  API: it gets no such header, and its taste learning stays off while ZDR is on.
+  Command Code's Discord measured about half the throughput with it on. The discussion:
+  [message 1](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561064145657967),
+  [message 2](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561800279433267). While it
+  is on, every Provider API inference request and the account reads behind `/commandcode-quota` carry
+  the header, and a model with no ZDR-capable upstream fails with `422 cmd_zdr_no_providers` instead of
+  reaching a non-ZDR provider. The `/alpha/generate` fallback is Command Code's own endpoint, not the
+  Provider API: it gets no such header, and its taste learning stays off while ZDR is on.
 - A model on the Responses wire gets two body repairs through Pi's `onPayload`, from
   `responses-compat.ts`, where upstream repairs the body at `fetch`: GLM-5.3 and DeepSeek V4.1
   Flash refuse Pi's untagged message items, and GLM-5.3 and Mistral Large 4 refuse
