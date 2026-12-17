@@ -78,7 +78,8 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   before its reasoning item completes, only for the models `modelWireTraits` names (for OpenAI
   models that field is real ciphertext). Both run only for `/responses` models, on top of any
   `fetch` the caller passed.
-- The catalog refreshes from Menu → Providers → **Refresh models**; the last good catalog
+- The catalog refreshes from Menu → Providers → **Refresh models**, and once in the background after the API
+  key is saved, as Pi's own clients refresh a provider's catalog after a sign-in; the last good catalog
   stays at `<agent-dir>/commandcode-models.json`. A refresh also forgets which path the key
   took, so an account that changed plan asks the Provider API again instead of keeping the
   fallback until it changes keys or restarts. Upstream's `/commandcode-refresh` does the same.

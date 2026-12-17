@@ -15,9 +15,9 @@ A built-in provider that needs no extra package and no hand-written `models.json
 
 - Providers takes an API key, and nothing else. The fork removed upstream's browser sign-in, which needed a browser
   on the server's machine.
-- The catalog is cached at `~/.pi/agent/commandcode-models.json`, and **Refresh models** fetches it again. Each
-  model carries its wire (Chat Completions, Responses, or Anthropic Messages), thinking levels, image input,
-  context limits, and prices.
+- The catalog is cached at `~/.pi/agent/commandcode-models.json`. Saving the API key fetches it in the background,
+  as Pi's own clients do after a sign-in, and **Refresh models** fetches it again. Each model carries its wire (Chat
+  Completions, Responses, or Anthropic Messages), thinking levels, image input, context limits, and prices.
 - Zero data retention is off by default. `/commandcode-zdr on` (kept in Pi's `settings.json`) or `CMD_ZDR=1`
   turns it on. It stays opt-in because, on DeepSeek, Command Code serves a ZDR request from a third-party
   upstream rather than DeepSeek's official API, and a report in Command Code's Discord measured about half

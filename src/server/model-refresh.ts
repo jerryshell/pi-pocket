@@ -16,6 +16,9 @@ export const MODELS_JSON_REFUSED =
 
 type Bounded<T> = { value: T } | { problem: "timed out" | "failed" | "interrupted" };
 
+/** How long one provider's catalog has after a sign-in: Pi's own clients wait 15 seconds for it. */
+const SIGN_IN_REFRESH_MS = 15_000;
+
 /** A refresh is shared by all tabs; it never changes a session's chosen model or waits for its run. */
 export class ModelRefresh {
     readonly #app: PocketApp;
@@ -147,55 +150,16 @@ export class ModelRefresh {
                 .getProviders()
                 .filter((provider) => models.hasConfiguredAuth(provider.id))
                 .map(async (provider) => {
-                    const refreshed = await this.#bounded(async (signal) => {
-                        for (let attempt = 0; attempt < 2; attempt++) {
-                            const epoch = this.#epoch;
-                            const value = await refreshRuntime({
-                                providers: [provider.id],
-                                allowNetwork: !offline,
-                                force: true,
-                                signal,
-                            });
-
-                            if (signal.aborted) {
-                                return value;
-                            }
-
-                            if (epoch !== this.#epoch) {
-                                if (attempt === 1) {
-                                    return { ...value, aborted: true };
-                                }
-
-                                continue;
-                            }
-
-                            // A sign-in fixed in Pi outside Pocket can leave an old needs-sign-in mark in Pocket.
-                            if (this.#app.providers.needsSignIn(provider.id) !== undefined) {
-                                await this.#app.providers.check(provider.id);
-                            }
-
-                            return value;
-                        }
-
-                        return { aborted: true, errors: new Map<string, Error>() };
-                    });
+                    const problem = await this.#refreshOne(provider.id, { force: true });
 
                     if (this.#closed) {
                         return;
                     }
 
-                    if (!("value" in refreshed)) {
-                        errors.set(provider.id, `Refresh ${refreshed.problem}. Try again.`);
-                    } else if (refreshed.value.aborted) {
-                        errors.set(provider.id, "Refresh was interrupted. Try again.");
-                    } else if (refreshed.value.errors.has(provider.id)) {
-                        // Provider exceptions can include request headers or keys. Do not send them to a browser.
-                        errors.set(
-                            provider.id,
-                            "Could not refresh models. Check the provider and try again.",
-                        );
-                    } else {
+                    if (problem === undefined) {
                         errors.delete(provider.id);
+                    } else {
+                        errors.set(provider.id, problem);
                     }
 
                     this.#app.providers.modelsChanged();
@@ -203,6 +167,94 @@ export class ModelRefresh {
         );
 
         return result();
+    }
+
+    /**
+     * One provider's model list over the network after its sign-in: bounded and in the background, as Pi's own
+     * clients do it. A provider whose catalog comes from its service (Command Code, llama.cpp) has no models until
+     * this answers. Wait for it to send the models; the message says why it failed, or undefined when it worked.
+     */
+    async refreshAfterSignIn(providerId: string): Promise<string | undefined> {
+        if (this.#closed) {
+            return undefined;
+        }
+
+        if (this.#refreshRuntime === undefined) {
+            this.watch(this.#app.models);
+        }
+
+        const problem = await this.#refreshOne(providerId, { timeoutMs: SIGN_IN_REFRESH_MS });
+
+        if (!this.#closed) {
+            this.#app.providers.modelsChanged();
+        }
+
+        return problem;
+    }
+
+    /**
+     * One provider's catalog, bounded, with a second try when a sign-in changed its credential meanwhile: the message
+     * for the refresh's errors, or undefined when it worked (or the app is closing).
+     */
+    async #refreshOne(
+        providerId: string,
+        {
+            force = false,
+            timeoutMs = this.#timeoutMs,
+        }: { force?: boolean; timeoutMs?: number } = {},
+    ): Promise<string | undefined> {
+        const offline = process.env.PI_OFFLINE !== undefined;
+        const refreshed = await this.#bounded(async (signal) => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const epoch = this.#epoch;
+                const value = await this.#refreshRuntime!({
+                    providers: [providerId],
+                    allowNetwork: !offline,
+                    force,
+                    signal,
+                });
+
+                if (signal.aborted) {
+                    return value;
+                }
+
+                if (epoch !== this.#epoch) {
+                    if (attempt === 1) {
+                        return { ...value, aborted: true };
+                    }
+
+                    continue;
+                }
+
+                // A sign-in fixed in Pi outside Pocket can leave an old needs-sign-in mark in Pocket.
+                if (this.#app.providers.needsSignIn(providerId) !== undefined) {
+                    await this.#app.providers.check(providerId);
+                }
+
+                return value;
+            }
+
+            return { aborted: true, errors: new Map<string, Error>() };
+        }, timeoutMs);
+
+        if (this.#closed) {
+            return undefined;
+        }
+
+        if (!("value" in refreshed)) {
+            return `Refresh ${refreshed.problem}. Try again.`;
+        }
+
+        if (refreshed.value.aborted) {
+            return "Refresh was interrupted. Try again.";
+        }
+
+        if (refreshed.value.errors.has(providerId)) {
+            // Provider exceptions can include request headers or keys. Do not send them to a browser.
+            return "Could not refresh models. Check the provider and try again.";
+        }
+
+        return undefined;
     }
 
     async #bounded<T>(

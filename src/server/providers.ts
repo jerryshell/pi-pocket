@@ -500,6 +500,25 @@ export class Providers {
         await this.#app.models.getAvailable().catch(() => []);
         this.#signedInOrOut(providerId);
         this.#changed();
+        // A provider whose catalog comes from its service (Command Code, llama.cpp) has no models until a refresh asks
+        // for them: Pi's own clients refresh the signed-in provider's model list over the network in the background.
+        void this.modelRefresh
+            .refreshAfterSignIn(providerId)
+            .then((problem) => {
+                if (problem === undefined || this.#app.models.getModels(providerId).length > 0) {
+                    return;
+                }
+
+                const name = this.#app.models.getProvider(providerId)?.name ?? providerId;
+
+                this.#app.ownerNotice(
+                    "warning",
+                    `Signed in to ${name}, but its model list could not be fetched: ${problem}`,
+                );
+            })
+            .catch((error: unknown) =>
+                this.#app.log(`Models not refreshed after sign-in: ${describe(error)}`),
+            );
     }
 
     async logout(providerId: string): Promise<void> {
