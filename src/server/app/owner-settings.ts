@@ -8,6 +8,7 @@ import { clampThinkingLevel, type ModelThinkingLevel } from "@earendil-works/pi-
 import type { PocketApp } from "../app.ts";
 import { maxAutoCompactThreshold, minAutoCompactThreshold } from "../compaction.ts";
 import {
+    isQueueMode,
     isValidWorktreeCleanupDelayHours,
     type User,
     WORKTREE_CLEANUP_DELAY_CHOICES,
@@ -256,6 +257,60 @@ export async function setApprovalRule(
             ? `${user.name} made approvals need someone other than who asked.`
             : `${user.name} let anyone who can steer allow risky calls.`,
     );
+}
+
+/**
+ * The owner chooses how waiting messages of one kind go in at a Pi boundary: all together, or one at a time. Read at
+ * each boundary, so a change applies to the next one.
+ */
+async function setQueueMode(
+    app: PocketApp,
+    internal: OwnerSettingsAccess,
+    user: User,
+    kind: "steeringMode" | "followUpMode",
+    mode: unknown,
+): Promise<void> {
+    if (user.role !== "owner") {
+        throw new HttpError(403, "Only the owner can do that");
+    }
+
+    if (!isQueueMode(mode)) {
+        throw new HttpError(400, `${kind} must be all or one-at-a-time`);
+    }
+
+    const before = kind === "steeringMode" ? app.config.steeringMode : app.config.followUpMode;
+
+    if (before === mode) {
+        return;
+    }
+
+    if (kind === "steeringMode") {
+        app.config.steeringMode = mode;
+    } else {
+        app.config.followUpMode = mode;
+    }
+
+    await internal.refreshClients();
+}
+
+/** The owner chooses how waiting Steer messages go in: all together or one at a time. */
+export function setSteeringMode(
+    app: PocketApp,
+    internal: OwnerSettingsAccess,
+    user: User,
+    mode: unknown,
+): Promise<void> {
+    return setQueueMode(app, internal, user, "steeringMode", mode);
+}
+
+/** The owner chooses how waiting Queue messages go in: all together or one at a time. */
+export function setFollowUpMode(
+    app: PocketApp,
+    internal: OwnerSettingsAccess,
+    user: User,
+    mode: unknown,
+): Promise<void> {
+    return setQueueMode(app, internal, user, "followUpMode", mode);
 }
 
 export async function setWorktreesEnabled(

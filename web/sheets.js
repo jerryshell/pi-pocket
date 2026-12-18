@@ -28,6 +28,7 @@ import { ModelPicker } from "./sheets/model.js";
 import { ModelsSheet } from "./sheets/models.js";
 import { InviteSheet, MyPhoto, PeopleSheet } from "./sheets/people.js";
 import { AuthDialog, ProvidersSheet } from "./sheets/providers.js";
+import { QueueSheet } from "./sheets/queue.js";
 import { UsageSheet } from "./sheets/usage.js";
 import { HooksSheet } from "./sheets/hooks.js";
 import { SchedulesSheet } from "./sheets/schedules.js";
@@ -596,6 +597,9 @@ function sheetBody(sheet) {
 
         case "worktree":
             body = html`<${WorktreeSheet} />`;
+            break;
+        case "queue":
+            body = html`<${QueueSheet} />`;
             break;
         case "trust":
             body = view.conversation ? html`<${TrustSheet} />` : null;

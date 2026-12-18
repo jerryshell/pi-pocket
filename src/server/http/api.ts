@@ -1107,6 +1107,8 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 worktreesEnabled?: unknown;
                 worktreeCleanupOnComplete?: unknown;
                 worktreeCleanupDelayHours?: unknown;
+                steeringMode?: unknown;
+                followUpMode?: unknown;
             }>(request);
 
             // One at a time: a second that fails must not leave the first changed.
@@ -1121,6 +1123,8 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.worktreesEnabled,
                     body.worktreeCleanupOnComplete,
                     body.worktreeCleanupDelayHours,
+                    body.steeringMode,
+                    body.followUpMode,
                 ].filter((value) => value !== undefined).length > 1
             ) {
                 throw new HttpError(400, "Change one setting at a time.");
@@ -1164,6 +1168,15 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
             if (body.worktreeCleanupDelayHours !== undefined) {
                 await app.setWorktreeCleanupDelayHours(user, body.worktreeCleanupDelayHours);
+            }
+
+            // How waiting messages go in: the owner's (checked in `app.ts`).
+            if (body.steeringMode !== undefined) {
+                await app.setSteeringMode(user, body.steeringMode);
+            }
+
+            if (body.followUpMode !== undefined) {
+                await app.setFollowUpMode(user, body.followUpMode);
             }
 
             return json(response, 200, { ok: true });

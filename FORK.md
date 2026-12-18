@@ -143,6 +143,23 @@ conversation. Total Recall's citations and history footer (`compaction-evidence.
 to a summary Pi Durable writes: one this module writes carries no `[src: e#id]` and no footer, so a compaction is cited
 only where Pi Durable writes it.
 
+## Queue modes
+
+- The owner chooses, in Menu → **Queue** (or `steeringMode` and `followUpMode` in `~/.pi-pocket/config.json`), whether
+  waiting messages go in together at Pi's next boundary or one at a time, for Queue and Steer separately. Both default
+  to all at once; without a choice here, Pi's own `steeringMode` / `followUpMode` from `settings.json` is used, and all
+  at once when that is unset too.
+- One at a time places only the first waiting input of that mode at a boundary: for Queue, each message starts its own
+  run after the previous answer; for Steer, only the first joins the run at the next tool round, and the rest wait for
+  the next boundary.
+- The mode is read at each boundary, so a change applies to messages already waiting.
+
+Code: `src/server/app.ts` (`queueMode`, `#harnessSettings`, `hello`), `src/server/config.ts`, `src/server/app/owner-settings.ts`
+(`setSteeringMode`, `setFollowUpMode`), `src/server/http/api.ts` (`POST /api/settings`), `web/sheets/queue.js`,
+`web/sheets/menu.js`, `web/sheets.js`. Tests: `test/queue-modes.test.ts`, `test/queue-modes-ui.test.ts`.
+Merge: `app.ts`, `config.ts`, `app/owner-settings.ts`, `http/api.ts`, `web/sheets.js`, `web/sheets/menu.js`, and
+`web/sheets/queue.js` (new).
+
 ## Queued compaction
 
 - `/compact` asked for while a session runs or compacts waits in a durable `pocket.compact-when-idle` task and starts

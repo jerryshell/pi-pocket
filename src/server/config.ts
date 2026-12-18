@@ -93,6 +93,13 @@ export interface ModelChoice {
     thinkingLevel?: string;
 }
 
+/** How many waiting messages of one mode Pi places at a boundary: all of them together, or only the first. */
+export type QueueMode = "all" | "one-at-a-time";
+
+export function isQueueMode(value: unknown): value is QueueMode {
+    return value === "all" || value === "one-at-a-time";
+}
+
 export interface WorktreeAutoCleanupConfig {
     enabled: boolean;
     idleDays: number;
@@ -158,6 +165,12 @@ interface PocketConfig {
     classifierModel?: string;
     /** The most hours a run waits for a model's limit to clear (`limit-gate.ts`); 0: it does not wait. Absent: 6. */
     limitWaitHours?: number;
+    /**
+     * How waiting messages of each kind go in at a Pi boundary (`steeringMode` for Steer, `followUpMode` for Queue):
+     * all together or one at a time. Absent: Pi's own setting, or all together.
+     */
+    steeringMode?: QueueMode;
+    followUpMode?: QueueMode;
     /**
      * The owner's values for the settings extension modules declare (`web.settings`), by module and setting name. A
      * setting with no value here has its default. Since 0.22.0; an older Pi Pocket ignores it.
@@ -289,6 +302,40 @@ export class ConfigStore {
             delete this.#config.defaultModel;
         } else {
             this.#config.defaultModel = choice;
+        }
+
+        this.save();
+    }
+
+    /** The owner's choice for Steer messages; undefined: Pi's own setting decides, else all at once. */
+    get steeringMode(): QueueMode | undefined {
+        const mode = this.#config.steeringMode;
+
+        return isQueueMode(mode) ? mode : undefined;
+    }
+
+    set steeringMode(mode: QueueMode | undefined) {
+        if (mode === undefined) {
+            delete this.#config.steeringMode;
+        } else {
+            this.#config.steeringMode = mode;
+        }
+
+        this.save();
+    }
+
+    /** The owner's choice for Queue messages; undefined: Pi's own setting decides, else all at once. */
+    get followUpMode(): QueueMode | undefined {
+        const mode = this.#config.followUpMode;
+
+        return isQueueMode(mode) ? mode : undefined;
+    }
+
+    set followUpMode(mode: QueueMode | undefined) {
+        if (mode === undefined) {
+            delete this.#config.followUpMode;
+        } else {
+            this.#config.followUpMode = mode;
         }
 
         this.save();

@@ -47,7 +47,7 @@ Check for `web.conversationRoute` at runtime and set gallery `minPocket: "0.16.0
 - It returns `{ answers }` (since 0.28.0; before, nothing): whether the target's final answer comes back to the source by itself, which it does only when the source started the target (see below).
 - Since 0.33.0 it also returns `busy`, whether the target was at work, and `queued`, how many messages wait in its queue before this one. A message to an idle session starts its run.
 - The session that gets the message reads it in a fence. Words before it say that another session's agent wrote it, that it is a request and not an order from a person, and which address to write to. With automatic reports on, a message from the lead asks for one short update if a blocker, handoff, or changed expectation affects the lead’s next decision. It discourages routine progress and acknowledgments: the final answer goes back by itself. When the final answer will not go back automatically, the message asks the recipient to send the answer once if requested.
-- Every message that waits in a session's queue goes in together at its next pause (Pi Pocket sets Pi's `steeringMode` and `followUpMode` to `all` unless the owner set them in Pi's settings): a queue of agents' messages costs one turn, not one each.
+- Every message that waits in a session's queue goes in together at its next pause (Pi Pocket defaults Pi's `steeringMode` and `followUpMode` to `all`; the owner's **Queue** setting in Pi Pocket wins, then Pi's own settings): a queue of agents' messages costs one turn, not one each. With **Queue** set to one at a time, each waiting message gets its own turn.
 
 ## A session's final answer comes back by itself
 

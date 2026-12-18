@@ -563,6 +563,10 @@ function overview(places) {
     ];
 }
 
+function queueHint(server) {
+    return server?.followUpMode === "one-at-a-time" ? "one at a time" : "all at once";
+}
+
 function worktreesHint(server) {
     if (server?.worktreesEnabled === false) {
         return "off";
@@ -959,6 +963,7 @@ function settings() {
             owner && item("Providers", () => openSheet({ type: "providers" })),
             owner &&
                 item("Worktrees", () => openSheet({ type: "worktree" }), worktreesHint(server)),
+            owner && item("Queue", () => openSheet({ type: "queue" }), queueHint(server)),
             item("Pocket Models", () => openSheet({ type: "models" }), "local models"),
             modelRefreshAvailable() &&
                 item(

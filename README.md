@@ -16,6 +16,7 @@ The order is by how much each one changes a day of work.
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Command Code**                   | A built-in provider with a live catalog, optional zero data retention, the Go plan's fallback, and a quota sheet. It takes an API key and nothing else.  |
 | **Loop**                           | `/loop-on [budget] [aim]` keeps Pi working round after round until someone stops it or the budget runs out. `/loop-llm` lets a judge model decide.       |
+| **Queue modes**                    | Menu → **Queue** sends waiting messages all at once (the default) or one at a time, for Queue and Steer separately.                                      |
 | **Handoff**                        | `/handoff` starts a subagent on the task in a session of its own. This session keeps its run and its context, and the answer comes back as a report.     |
 | **Cache-friendly compaction**      | A long session compacts from its own prompt while the provider still holds it cached, so the summary is read at the cache price instead of billed again. |
 | **Changes, History, remote**       | One review for a folder of checkouts, each repository's commits with their diffs, and a fetch so ahead and behind are current.                           |

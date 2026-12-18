@@ -76,7 +76,15 @@ import { ExtensionSessions } from "./extension-sessions.ts";
 import { isolatedToolBlock } from "./isolated-workspace.ts";
 import { LinkedSessions } from "./linked-sessions.ts";
 import { removeAvatar, saveAvatar } from "./avatars.ts";
-import { APP_ROOT, ConfigStore, helloUser, modulesWith, type User } from "./config.ts";
+import {
+    APP_ROOT,
+    ConfigStore,
+    helloUser,
+    isQueueMode,
+    modulesWith,
+    type QueueMode,
+    type User,
+} from "./config.ts";
 import {
     ArtifactsDoc,
     AuthorsDoc,
@@ -218,9 +226,11 @@ import {
     setDefaultModel,
     setExtensionEnabled,
     setExtensionSettings,
+    setFollowUpMode,
     setLimitWaitHours,
     setModelAutoCompactAt,
     setPipCompactAt,
+    setSteeringMode,
     setSubagentModels,
     setThemeDefault,
     setWorktreeCleanupDelayHours,
@@ -2019,6 +2029,32 @@ export class PocketApp {
         };
     }
 
+    /**
+     * How Pi places waiting messages of one kind at a boundary: all of them together, or one at a time. The owner's
+     * Pi Pocket choice wins, else Pi's own setting, else all at once. Read at each boundary, so a change applies to
+     * the next one.
+     */
+    queueMode(kind: "steeringMode" | "followUpMode"): QueueMode {
+        const chosen =
+            kind === "steeringMode" ? this.config.steeringMode : this.config.followUpMode;
+
+        if (chosen !== undefined) {
+            return chosen;
+        }
+
+        try {
+            const value = this.settings.getSettings()[kind];
+
+            if (isQueueMode(value)) {
+                return value;
+            }
+        } catch {
+            // An unreadable Pi settings file leaves Pi Pocket's default: all at once.
+        }
+
+        return "all";
+    }
+
     #harnessSettings(): HarnessSettings {
         const settings = this.settings;
 
@@ -2032,6 +2068,7 @@ export class PocketApp {
 
         const registry = () => this.#registry;
         const stream = () => this.streamSettings();
+        const queueMode = (kind: "steeringMode" | "followUpMode") => this.queueMode(kind);
 
         const knownModels = (): readonly ReserveModel[] => {
             const now = Date.now();
@@ -2083,13 +2120,13 @@ export class PocketApp {
             get retry() {
                 return safe(() => settings.getRetrySettings()) ?? {};
             },
-            // Every message that waits goes in at once, so a queue of agents' messages and reports costs one turn, not
-            // one each. Pi's own setting, when the owner set one, still wins.
+            // By default every message that waits goes in at once, so a queue of agents' messages and reports costs one
+            // turn, not one each. The owner's choice in Pi Pocket wins, else Pi's own setting, else all at once.
             get steeringMode() {
-                return safe(() => settings.getSettings().steeringMode) ?? "all";
+                return queueMode("steeringMode");
             },
             get followUpMode() {
-                return safe(() => settings.getSettings().followUpMode) ?? "all";
+                return queueMode("followUpMode");
             },
         } as HarnessSettings;
     }
@@ -3819,6 +3856,9 @@ export class PocketApp {
                 modelAutoCompactAt: { ...this.config.modelAutoCompactAt },
                 // The most hours a run waits for a provider's limit to clear; 0: it does not wait (`limit-gate.ts`).
                 limitWaitHours: this.config.limitWaitHours,
+                // How waiting messages go in at a boundary: the owner's choice, else Pi's setting, else all together.
+                steeringMode: this.queueMode("steeringMode"),
+                followUpMode: this.queueMode("followUpMode"),
             },
             // Read after the guard's wait, so a connecting device does not replace a live update with an older list.
             folderFavorites: await this.folderFavorites.list(user),
@@ -4935,6 +4975,14 @@ export class PocketApp {
 
     setLimitWaitHours(user: User, hours: unknown): Promise<void> {
         return setLimitWaitHours(this, this.#owner, user, hours);
+    }
+
+    setSteeringMode(user: User, mode: unknown): Promise<void> {
+        return setSteeringMode(this, this.#owner, user, mode);
+    }
+
+    setFollowUpMode(user: User, mode: unknown): Promise<void> {
+        return setFollowUpMode(this, this.#owner, user, mode);
     }
 
     extensionSettings(user: User, module: string) {
