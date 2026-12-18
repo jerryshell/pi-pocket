@@ -205,6 +205,8 @@ export const actions = {
     createSession: (cwd, { worktree = false } = {}) =>
         api("sessions", { cwd, ...(worktree ? { worktree } : {}) }),
     updateSession: (id, patch) => api(`sessions/${id}`, patch),
+    /** A title written by the session's own model from its conversation, for the rename sheet. */
+    generateTitle: (id) => api(`sessions/${id}/generate-title`, {}),
     upload: (file) => api(`c/${current()}/upload?name=${encodeURIComponent(file.name)}`, file),
     fullEntry: (entryId) => api(`c/${current()}/entry/${entryId}`),
     /** Show a path in the server machine's file manager: the owner's only. */

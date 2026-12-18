@@ -29,6 +29,7 @@ import { ModelsSheet } from "./sheets/models.js";
 import { InviteSheet, MyPhoto, PeopleSheet } from "./sheets/people.js";
 import { AuthDialog, ProvidersSheet } from "./sheets/providers.js";
 import { QueueSheet } from "./sheets/queue.js";
+import { RenameSheet } from "./sheets/rename.js";
 import { UsageSheet } from "./sheets/usage.js";
 import { HooksSheet } from "./sheets/hooks.js";
 import { SchedulesSheet } from "./sheets/schedules.js";
@@ -584,14 +585,7 @@ function sheetBody(sheet) {
                 : view.conversation;
 
             body =
-                renamed &&
-                html`<${TextSheet}
-                title="Rename"
-                size="small"
-                label="Session title"
-                initial=${renamed.title ?? ""}
-                submit=${(value) => actions.updateSession(renamed.id, { title: value })}
-            />`;
+                renamed && html`<${RenameSheet} id=${renamed.id} initial=${renamed.title ?? ""} />`;
             break;
         }
 

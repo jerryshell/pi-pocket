@@ -23,7 +23,7 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { ProviderDoc, UsageDoc } from "@earendil-works/pi-durable";
 import type { ClientEntry } from "../src/server/projection.ts";
-import { cleanTitle, TITLE_PROMPT } from "../src/server/titles.ts";
+import { cleanTitle, RETITLE_PROMPT, TITLE_PROMPT, titleContext } from "../src/server/titles.ts";
 
 /**
  * Echoes, except that it names sessions when asked to: a command by what it sends, and with a model that thinks aloud,
@@ -31,6 +31,10 @@ import { cleanTitle, TITLE_PROMPT } from "../src/server/titles.ts";
  */
 const route: FauxResponseStep = (request) => {
     const { text } = lastText(request as never);
+
+    if (text.startsWith(RETITLE_PROMPT)) {
+        return fauxAssistantMessage([fauxText("Billing Refactor Plan")]);
+    }
 
     if (text.startsWith(TITLE_PROMPT)) {
         const thinking =
@@ -456,4 +460,101 @@ test("a reply that is no title leaves the first message's", async () => {
         app.models.completeSimple = complete;
         letGo();
     }
+});
+
+test("a renamed session's title context reads the original request and a bounded recent tail of text", () => {
+    const assistant = (id: number, text: string) => ({
+        id,
+        kind: "assistant" as const,
+        blocks: [
+            { type: "thinking" as const, text: "hidden thought" },
+            { type: "toolCall" as const, id: "call", name: "bash", args: { command: "secret" } },
+            { type: "text" as const, text },
+        ],
+    });
+    const entries: ClientEntry[] = [
+        { id: 1, kind: "user", text: "x".repeat(2500), images: 0 },
+        assistant(2, "first answer"),
+        {
+            id: 3,
+            kind: "toolResult",
+            callId: "call",
+            name: "bash",
+            text: "tool output",
+            isError: false,
+        },
+        { id: 4, kind: "user", text: "second question", images: 0 },
+        assistant(5, "second answer"),
+        { id: 6, kind: "note", text: "a note", name: "Someone" },
+        {
+            id: 7,
+            kind: "shell",
+            command: "echo hi",
+            by: "Owner",
+            name: "Owner",
+            context: true,
+            output: "hi\n",
+            status: "done",
+            taskId: 1,
+        },
+    ];
+    const contextText = titleContext(entries);
+
+    assert.ok(contextText.startsWith(`Original request:\n${"x".repeat(2000)}\n\n`));
+    assert.match(
+        contextText,
+        /Recent conversation:\nAssistant: first answer\nUser: second question\nAssistant: second answer$/,
+    );
+    assert.ok(!contextText.includes("hidden thought"));
+    assert.ok(!contextText.includes("tool output"));
+    assert.ok(!contextText.includes("secret"));
+    assert.ok(!contextText.includes("a note"));
+    assert.ok(!contextText.includes("echo hi"));
+    assert.equal(
+        titleContext([{ id: 1, kind: "user", text: "only request", images: 0 }]),
+        "Original request:\nonly request",
+    );
+    assert.equal(titleContext([]), "");
+    // The recent tail keeps the newest text and stays within its budget.
+    const many: ClientEntry[] = Array.from({ length: 20 }, (_, index) => ({
+        id: index + 1,
+        kind: "user",
+        text: `${index}:${"y".repeat(1000)}`,
+        images: 0,
+    }));
+    const recent = titleContext(many).split("Recent conversation:\n")[1] ?? "";
+
+    assert.ok(recent.length <= 8000);
+    assert.ok(recent.includes("19:"));
+    assert.ok(!recent.includes("0:"));
+});
+
+test("the rename sheet's AI title comes from the session's own model and counts in its spend", async () => {
+    const id = await newSession(app, folder);
+    const tokens = async (session: unknown) =>
+        (await app.harness.snapshot(UsageDoc, session as never, context))?.models["faux/faux-2"]
+            ?.totalTokens ?? 0;
+
+    await app.commands.configure(id, owner(app), {
+        model: { provider: "faux", modelId: "faux-2" },
+    });
+    await say(app, id, "fix the login bug");
+    await say(app, id, "please refactor the billing module and keep its existing tests passing");
+    const before = await tokens(id);
+    const { title } = await app.commands.generateTitle(id, owner(app));
+
+    assert.equal(title, "Billing Refactor Plan");
+    assert.ok((await tokens(id)) > before, "the title's usage counts as the session's");
+    assert.equal(
+        app.sessions().find((each) => each.id === Number(id))?.title,
+        "fix the login bug",
+        "suggesting a title does not rename the session",
+    );
+    assert.deepEqual(
+        Object.keys((await app.harness.snapshot(UsageDoc, id, context))?.models ?? {}),
+        ["faux/faux-2"],
+    );
+    const empty = await newSession(app, folder);
+
+    await assert.rejects(app.commands.generateTitle(empty, owner(app)), /no messages to name yet/);
 });

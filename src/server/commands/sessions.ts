@@ -34,6 +34,7 @@ import { isPrivateManagedWorktreePath } from "../file-policy.ts";
 import type { ManagedFolderProof } from "../managed-storage.ts";
 import { expandHome, homePath } from "../paths.ts";
 import { writePiSession } from "../pi-sessions.ts";
+import { suggestTitle } from "../titles.ts";
 import { globalModelSettings, projectModelDefault, rememberedLevel } from "../project-model.ts";
 import { canonicalOrResolved } from "../worktree-inventory.ts";
 import {
@@ -2004,5 +2005,22 @@ export class SessionCommands {
                 : 0;
 
         return { repeating };
+    }
+
+    /**
+     * A title for a session written by its own model from the conversation so far, for the rename sheet. It changes
+     * nothing: the person may edit it and save it as a rename.
+     */
+    async generateTitle(id: ConversationId, user: User): Promise<{ title: string }> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        app.requireSteer(user);
+
+        if (app.sessionMeta(id) === undefined) {
+            throw new HttpError(404, "Not a session");
+        }
+
+        return { title: await suggestTitle(app, id) };
     }
 }

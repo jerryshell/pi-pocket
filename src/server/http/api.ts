@@ -956,6 +956,19 @@ export function createApi(options: HttpOptions, auth: Auth) {
             return json(response, 200, await app.commands.createSession(user, body));
         }
 
+        if (
+            first === "sessions" &&
+            second !== undefined &&
+            third === "generate-title" &&
+            method === "POST"
+        ) {
+            return json(
+                response,
+                200,
+                await app.commands.generateTitle(conversationId(second), user),
+            );
+        }
+
         if (first === "sessions" && second !== undefined && method === "POST") {
             const body = await readJson<{ title?: string; archived?: boolean }>(request);
 

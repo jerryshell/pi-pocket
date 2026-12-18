@@ -285,6 +285,11 @@ export class Commands {
         return this.#sessions.updateSession(id, user, patch);
     }
 
+    /** A title for the rename sheet, written by the session's own model from its conversation; it renames nothing. */
+    generateTitle(id: ConversationId, user: User): Promise<{ title: string }> {
+        return this.#sessions.generateTitle(id, user);
+    }
+
     /**
      * Send a message to Pi as `user`. With `via`, an assistant (PiP) sends it for them: it is marked as sent through it,
      * and is theirs to pay for and steer, but not their own words (`requestFor`). Only server code passes `via`.

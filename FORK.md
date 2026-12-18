@@ -308,6 +308,26 @@ started stays, without a `linkedFrom` that points at a session that is gone.
 Code: `session-cleanup.ts` (`#removeOne`). Tests: `test/session-cleanup.test.ts`.
 Merge: `session-cleanup.ts`.
 
+## AI session titles
+
+The rename sheet can have the session's own model write a title from the conversation, as OpenCode regenerates
+session titles.
+
+- **Generate with AI** asks the session's own model for a title from the original request (the first 2,000
+  characters) and a recent tail of the people's and Pi's text (at most 8,000 characters, with tool calls, thoughts,
+  commands, notes, and compaction or reset markers left out). The title fills the rename sheet's field; **Save**
+  renames the session as usual, so the person can edit it first. It never renames by itself.
+- The reply's cost counts in the session's spend, as the first title's does. A spend limit, no model, no messages
+  yet, a failed request, or a reply that is no title (thought aloud or cut off) is reported in a notice and changes
+  nothing.
+
+Code: `src/server/titles.ts` (`RETITLE_PROMPT`, `titleContext`, `suggestTitle`), `src/server/commands/sessions.ts`
+(`generateTitle`), `src/server/commands.ts`, `src/server/http/api.ts`
+(`POST /api/sessions/:id/generate-title`), and in `web/`: `actions.js` (`generateTitle`), `sheets.js`, and
+`sheets/rename.js` (new). Tests: `test/qol.test.ts` and `test/rename-title-ui.test.ts`.
+Merge: `titles.ts`, `commands.ts`, `commands/sessions.ts`, `http/api.ts`, `web/actions.js`, `web/sheets.js`, and
+`web/sheets/rename.js` (new).
+
 ## Merging
 
 New files need no resolution. The files that each addition names above carry a fork change: take the fork's side,
