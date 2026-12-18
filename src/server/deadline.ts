@@ -1,10 +1,20 @@
 /**
- * The quiet limit of commands: a command that prints nothing for so long is stopped, with its process group, and its
- * call ends as timed out with what it printed. A command that keeps printing (a long build) runs on. A call that gives
- * its own `timeout` has that limit instead. The owner sets the limit (`extensions/background.ts`); 0 turns it off.
+ * The quiet limit of commands: a command that prints nothing for so long is stopped and its call ends as timed out with
+ * what it printed. A command that keeps printing (a long build) runs on. A call that gives its own `timeout` has that
+ * limit instead. The owner sets the limit (`extensions/background.ts`); 0 turns it off.
  */
 import { withCancel } from "@earendil-works/chord/context";
-import { ExecutionError, type ExecutionEnv } from "@earendil-works/pi-durable/env";
+import {
+    ExecutionError,
+    type ExecutionEnv,
+    type ShellExecOptions,
+} from "@earendil-works/pi-durable/env";
+
+/**
+ * Pi Pocket's own field on a command's options: `defaultTimeout` marks a timeout that the coding tools' default put
+ * there, not one the caller gave, so the quiet limit still applies. Environments ignore it.
+ */
+export type PocketShellOptions = ShellExecOptions & { defaultTimeout?: boolean };
 
 /** The default quiet limit: long enough for a slow step of a build, short enough to free a stuck helper. */
 export const DEFAULT_QUIET_MINUTES = 15;
@@ -20,15 +30,18 @@ export function quietMessage(ms: number): string {
     const minutes = Math.round(ms / 60_000);
     const span = minutes >= 1 ? `${minutes} min` : `${Math.round(ms / 1000)} s`;
 
-    return `Command timed out: it printed nothing for ${span}, so Pi Pocket stopped it and the processes it started. The output above is all it printed. For a long job that prints little, pass timeout (seconds); in a session, not a subagent, the background tool can also run it.`;
+    return `Command timed out: it printed nothing for ${span}, so Pi Pocket stopped it. The output above is all it printed. For a long job that prints little, pass timeout (seconds); in a session, not a subagent, the background tool can also run it.`;
 }
 
 /** `base`, with the quiet limit `quietMs()` (read at each command; 0 or less: none) on every command it runs. */
 export function withQuietLimit(base: ExecutionEnv, quietMs: () => number): ExecutionEnv {
     const exec: ExecutionEnv["exec"] = async (command, options, context) => {
         const limit = quietMs();
+        const hasOwnTimeout =
+            options?.timeout !== undefined &&
+            (options as PocketShellOptions).defaultTimeout !== true;
 
-        if (options?.timeout !== undefined || !(limit > 0)) {
+        if (hasOwnTimeout || !(limit > 0)) {
             return base.exec(command, options, context);
         }
 

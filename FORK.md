@@ -74,6 +74,32 @@ Code: `src/server/extensions/loop.ts`, `src/server/extensions/loop/`, `src/serve
 Merge: keep `loop.ts` in `reload.ts` (`ORDER`). `host.complete` lives in `src/server/host.ts`,
 `types/pocket.d.ts`, `docs/extensions/reference/host.md`, and `docs/extensions/policies/api-stability.md`.
 
+## Oppi tools
+
+Tool behavior ported from Hugging Face's Oppi (the Harness Leaderboard findings), in a built-in module that wraps
+Pi Durable's `bash`, `read`, `edit`, and `write`:
+
+- `bash` stops after 300 seconds unless the call sets `timeout` (Menu → Extensions → Oppi tools; 0 turns the default
+  off). The result says how long it ran, why it ended, and how to get more time. On a timeout, or the quiet limit,
+  only the foreground command stops; background jobs (`cmd > log 2>&1 &`, nohup, setsid) keep running. On local
+  POSIX workspaces output goes to a file, not pipes, so a background job can neither block the call nor die of
+  SIGPIPE; a Stop still kills the whole process group. Remote and isolated workspace providers keep their own
+  process handling.
+- Long output keeps the first third and last two thirds, on line boundaries, with a marker that says what was
+  omitted and where the complete output is saved (`grep -n` and `sed -n` hints); carriage-return progress bars are
+  collapsed; empty output says `(no output)`.
+- `read` names an image's file; `edit` shows the changed lines instead of a bare success; `write` says how many
+  lines and bytes it wrote.
+- All four accept other harnesses' argument names (`file_path`, `cmd`, `old_string`, `timeoutSeconds`, ...) and a
+  missing required argument names every parameter the tool takes.
+- PiP runs with it too: its `read` names image files (its tool list still leaves out `bash`, `edit`, and `write`).
+
+Code: `src/server/extensions/oppi.ts`, `src/server/local-shell.ts`, and the `withLocalShell` call in
+`src/server/app.ts` (`#env`). Tests: `test/oppi-tools.test.ts`. Merge: keep `oppi.ts` in `reload.ts` (`ORDER`,
+`TITLES`), `"pocket-oppi"` in `pip.ts` (`PIP_EXTENSIONS`), `withLocalShell` around the local `NodeExecutionEnv`
+in `app.ts`, the `defaultTimeout` field in `deadline.ts` (`PocketShellOptions`), and the `pip = true` export in
+`oppi.ts`.
+
 ## Handoff: starting a subagent
 
 A person can start a subagent on a session's work. It runs in a session of its own, and its answer comes back

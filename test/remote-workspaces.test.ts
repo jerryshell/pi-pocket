@@ -66,7 +66,7 @@ test("a URI cwd runs in its provider, without local AGENTS.md; a local cwd stays
         const id = await newSession(app, uri);
 
         await say(app, id, "run");
-        assert.ok((await modelTexts(app, id)).some((text) => text.includes(`${remote}\\n`)));
+        assert.ok((await modelTexts(app, id)).some((text) => text.includes(`"text":"${remote}"`)));
         assert.ok(sections.length > 0);
         assert.ok(!sections.some((text) => text.includes("LOCAL-ONLY-MARKER")));
         // An edit takes a queued message back to the composer: in a remote session too.

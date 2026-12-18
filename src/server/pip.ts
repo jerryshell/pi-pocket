@@ -76,6 +76,8 @@ export const PIP_EXTENSIONS = [
     "pocket-schedules",
     "pocket-guard",
     "pocket-codemode",
+    // Only its read wrap applies to PiP: an image PiP reads names its file.
+    "pocket-oppi",
 ];
 /**
  * The tools PiP goes without: Pi Durable's coding tools (it reads files, and changes nothing itself). Its `artifact`

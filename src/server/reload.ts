@@ -44,6 +44,7 @@ let imports = 0;
 /** Built-in extension modules, in install order. Other `.ts` files in the directory load after them, by name. */
 const ORDER = [
     "prompt.ts",
+    "oppi.ts",
     "artifacts.ts",
     "browser.ts",
     "diagrams.ts",
@@ -104,6 +105,7 @@ const OFF_BY_DEFAULT = new Set([
 ]);
 const TITLES: Record<string, string> = {
     "prompt.ts": "System prompt",
+    "oppi.ts": "Oppi tools",
     "artifacts.ts": "Artifacts",
     "browser.ts": "Browser",
     "diagrams.ts": "Diagrams",

@@ -74,6 +74,7 @@ import { Commands } from "./commands.ts";
 import { ExtensionCompaction } from "./extension-compaction.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
 import { isolatedToolBlock } from "./isolated-workspace.ts";
+import { withLocalShell } from "./local-shell.ts";
 import { LinkedSessions } from "./linked-sessions.ts";
 import { removeAvatar, saveAvatar } from "./avatars.ts";
 import {
@@ -2388,7 +2389,7 @@ export class PocketApp {
         let env = this.#envs.get(cwd);
 
         if (env === undefined) {
-            env = new NodeExecutionEnv({ cwd });
+            env = withLocalShell(new NodeExecutionEnv({ cwd }));
             this.#envs.set(cwd, env);
         }
 

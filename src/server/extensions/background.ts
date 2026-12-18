@@ -106,7 +106,7 @@ export default function createBackground(host: PocketHost, web: ExtensionWeb) {
 
         return [
             commandQuietMs > 0
-                ? ` A bash command that prints nothing for ${minutes(commandQuietMs)} is stopped as timed out, with what it printed, unless you pass timeout.`
+                ? ` A bash command that prints nothing for ${minutes(commandQuietMs)} is stopped as timed out, with what it printed (its default timeout may stop it earlier), unless you pass timeout.`
                 : "",
             taskQuietMs > 0
                 ? ` A background task that prints nothing${idle} for ${minutes(taskQuietMs)} is stopped too, unless you start it with quietMinutes (0 for a server or a watcher that can be quiet for hours).`

@@ -74,7 +74,7 @@ test("a module that says pip sends its extensions to PiP while it is on, and onl
     await app.setExtensionEnabled(owner(app), "plain-helper.ts", true);
     assert.equal(module("pip-helper.ts")?.pip, true);
     assert.equal(module("plain-helper.ts")?.pip, undefined);
-    assert.deepEqual(app.loader.pipExtensions(), ["pip-helper"]);
+    assert.deepEqual(app.loader.pipExtensions(), ["pocket-oppi", "pip-helper"]);
 
     // Each PiP gets it after PiP's own, and its model is offered the tool; the other module's stays out.
     await app.pip.ensure(owner(app));
@@ -178,13 +178,13 @@ test("a version that fails to load, or a file gone for a moment, leaves the one 
     helperSays("export const pip = true;", "hook(GenerationTask, { afterRun: () => undefined })");
     await assert.rejects(app.loader.reload("pip-helper.ts"), /afterRun hook/);
     assert.equal(module("pip-helper.ts")?.pip, true);
-    assert.deepEqual(app.loader.pipExtensions(), ["pip-helper"]);
+    assert.deepEqual(app.loader.pipExtensions(), ["pocket-oppi", "pip-helper"]);
     assert.deepEqual((await selected(pip)).stored, withIt);
     assert.ok((await selected(pip)).tools.includes("pip_helper_now"));
 
     // Its file gone for a moment, as some editors save: it is still installed, and a tune keeps it in PiP.
     rmSync(join(dropIns, "pip-helper.ts"));
-    assert.deepEqual(app.loader.pipExtensions(), ["pip-helper"]);
+    assert.deepEqual(app.loader.pipExtensions(), ["pocket-oppi", "pip-helper"]);
     await app.pip.ensure(owner(app));
     assert.deepEqual((await selected(pip)).stored, withIt);
     helperSays("export const pip = true;");

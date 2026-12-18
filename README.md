@@ -12,21 +12,22 @@ merged into `main`.
 
 The order is by how much each one changes a day of work.
 
-| Addition                           | What it does                                                                                                                                             |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Command Code**                   | A built-in provider with a live catalog, optional zero data retention, the Go plan's fallback, and a quota sheet. It takes an API key and nothing else.  |
-| **Loop**                           | `/loop-on [budget] [aim]` keeps Pi working round after round until someone stops it or the budget runs out. `/loop-llm` lets a judge model decide.       |
-| **Queue modes**                    | Menu → **Queue** sends waiting messages all at once (the default) or one at a time, for Queue and Steer separately.                                      |
-| **Handoff**                        | `/handoff` starts a subagent on the task in a session of its own. This session keeps its run and its context, and the answer comes back as a report.     |
-| **Cache-friendly compaction**      | A long session compacts from its own prompt while the provider still holds it cached, so the summary is read at the cache price instead of billed again. |
-| **Changes, History, remote**       | One review for a folder of checkouts, each repository's commits with their diffs, and a fetch so ahead and behind are current.                           |
-| **Related folders**                | A session can name up to 12 other local folders for Pi to read and change, with its working folder still its own.                                        |
-| **Cache miss notices**             | An answer that re-billed a large cached prompt says how many tokens it cost, with the session's total in the status line.                                |
-| **Artifact versions**              | Delete one version and keep the others. The chat says who removed it.                                                                                    |
-| **A browser page that closes**     | Pi's page closes when its run ends unless someone used it, and the tool takes `close`.                                                                   |
-| **A node that survives an update** | The server, npm, and a local model start on the node on `PATH` when an update removed the one Pi Pocket was running on.                                  |
-| **Session removal's links**        | A session that the removed one started stays, without a link to a session that is gone.                                                                  |
-| **AI session titles**              | The rename sheet's **Generate with AI** has the session's own model write a title from its original request and recent conversation.                     |
+| Addition                           | What it does                                                                                                                                                                                                               |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Command Code**                   | A built-in provider with a live catalog, optional zero data retention, the Go plan's fallback, and a quota sheet. It takes an API key and nothing else.                                                                    |
+| **Oppi tools**                     | Bash gets a 300 s default timeout that leaves background jobs running, head-and-tail output with the full log saved; edit shows its changed lines, read names image files, and tools take other harnesses' argument names. |
+| **Loop**                           | `/loop-on [budget] [aim]` keeps Pi working round after round until someone stops it or the budget runs out. `/loop-llm` lets a judge model decide.                                                                         |
+| **Queue modes**                    | Menu → **Queue** sends waiting messages all at once (the default) or one at a time, for Queue and Steer separately.                                                                                                        |
+| **Handoff**                        | `/handoff` starts a subagent on the task in a session of its own. This session keeps its run and its context, and the answer comes back as a report.                                                                       |
+| **Cache-friendly compaction**      | A long session compacts from its own prompt while the provider still holds it cached, so the summary is read at the cache price instead of billed again.                                                                   |
+| **Changes, History, remote**       | One review for a folder of checkouts, each repository's commits with their diffs, and a fetch so ahead and behind are current.                                                                                             |
+| **Related folders**                | A session can name up to 12 other local folders for Pi to read and change, with its working folder still its own.                                                                                                          |
+| **Cache miss notices**             | An answer that re-billed a large cached prompt says how many tokens it cost, with the session's total in the status line.                                                                                                  |
+| **Artifact versions**              | Delete one version and keep the others. The chat says who removed it.                                                                                                                                                      |
+| **A browser page that closes**     | Pi's page closes when its run ends unless someone used it, and the tool takes `close`.                                                                                                                                     |
+| **A node that survives an update** | The server, npm, and a local model start on the node on `PATH` when an update removed the one Pi Pocket was running on.                                                                                                    |
+| **Session removal's links**        | A session that the removed one started stays, without a link to a session that is gone.                                                                                                                                    |
+| **AI session titles**              | The rename sheet's **Generate with AI** has the session's own model write a title from its original request and recent conversation.                                                                                       |
 
 Run and update it as [upstream's README](https://github.com/TannerMidd/pi-pocket#readme) says.
 
