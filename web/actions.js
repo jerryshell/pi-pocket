@@ -150,6 +150,7 @@ export const actions = {
     setWorktreeCleanupDelayHours: (worktreeCleanupDelayHours) =>
         api("settings", { worktreeCleanupDelayHours }),
     compact: (instructions) => api(`c/${current()}/compact`, { instructions }),
+    cancelQueuedCompaction: (taskId, id = current()) => api(`c/${id}/compact/cancel`, { taskId }),
     reset: (note) => api(`c/${current()}/reset`, { note }),
     setInstructions: (text) => api(`c/${current()}/instructions`, { text }),
     /** A new session with this one's history through `entryId`. */

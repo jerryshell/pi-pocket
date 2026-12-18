@@ -302,6 +302,29 @@ export const HeldDoc = defineDoc<{ items: HeldMessage[] }>({
     initial: () => ({ items: [] }),
 });
 
+/** A `/compact` asked for while Pi was working or compacting, waiting for the conversation to be idle. */
+export type QueuedCompactionItem = {
+    /** The id of the durable `pocket.compact-when-idle` task. */
+    task: number;
+    /** Who asked: the compaction runs as them. */
+    by: string;
+    /** When it was queued. */
+    at: number;
+    /** What the summary should keep in mind. */
+    instructions?: string;
+};
+
+/** Compactions a person asked for while Pi was busy: the dock shows them until they start or are cancelled. */
+export const QueuedCompactionsDoc = defineDoc<{ items: QueuedCompactionItem[] }>({
+    kind: "pocket.queued-compactions",
+    version: 1,
+    ...rebased,
+    scope: "conversation",
+    history: "latest",
+    fork: "initial",
+    initial: () => ({ items: [] }),
+});
+
 /** Favorite working folders in shortcut order, private to each person and shared by their devices. */
 export const FolderFavoritesDoc = defineDoc<{ users: Record<string, string[]> }>({
     kind: "pocket.folder-favorites",

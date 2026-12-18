@@ -1346,6 +1346,14 @@ export function Composer({ focusOnOpen = true }) {
         }
     };
 
+    const cancelCompaction = async (item) => {
+        const cancelled = await attempt(() => actions.cancelQueuedCompaction(item.task));
+
+        if (cancelled !== undefined) {
+            notify("info", "Cancelled queued compaction.");
+        }
+    };
+
     // Withdraw a queued message; for the user's own text message, offer a one-tap restore into the box.
     const withdrawQueued = async (item) => {
         const ownText =
@@ -1992,6 +2000,14 @@ export function Composer({ focusOnOpen = true }) {
             ? "Queue a message for after compacting…"
             : "Ask Pi anything…";
     const inbox = view.inbox ?? [];
+    const queuedCompactions = view.queuedCompactions ?? [];
+    const waitingCount = inbox.length + queuedCompactions.length;
+    const waitingText =
+        inbox.length > 0 && queuedCompactions.length > 0
+            ? `${inbox.length} ${inbox.length === 1 ? "message" : "messages"} waiting, ${queuedCompactions.length} ${queuedCompactions.length === 1 ? "compaction" : "compactions"} queued`
+            : inbox.length > 0
+              ? `${inbox.length} ${inbox.length === 1 ? "message" : "messages"} waiting for Pi`
+              : `${queuedCompactions.length} ${queuedCompactions.length === 1 ? "compaction" : "compactions"} queued`;
     const released = release && !filled;
     const reserve = released && release.order === view.order && release.inbox === view.inbox;
     const { me, users } = store.state;
@@ -2080,12 +2096,7 @@ export function Composer({ focusOnOpen = true }) {
         return html`<footer class="composer-wrap" data-part="composer">
             <div class="dock" data-part="dock" ref=${dock}>
                 <${TypingLine} where="pi" />
-                ${
-                    inbox.length > 0 &&
-                    html`<div class="queue-count">
-                        ${inbox.length} ${inbox.length === 1 ? "message" : "messages"} waiting for Pi
-                    </div>`
-                }
+                ${waitingCount > 0 && html`<div class="queue-count">${waitingText}</div>`}
                 <${PlanBar} blocked=${true} />
                 <${GoalBar} />
                 <${WatchBar} />
@@ -2142,14 +2153,42 @@ export function Composer({ focusOnOpen = true }) {
             <${HeldBar} blocked=${blocked} onEdit=${editHeld} />
             ${
                 // How many wait: shown when the queue does not show them all (`dock.js`).
-                inbox.length > 0 &&
-                html`<div class="inbox-count">
-                    ${inbox.length} ${inbox.length === 1 ? "message" : "messages"} waiting for Pi
-                </div>`
+                waitingCount > 0 && html`<div class="inbox-count">${waitingText}</div>`
             }
             ${
-                inbox.length > 0 &&
+                waitingCount > 0 &&
                 html`<div class="inbox">
+                    ${queuedCompactions.map(
+                        (item) => html`<div
+                            class="queued"
+                            data-part="queued-compaction"
+                            data-task=${item.task}
+                            key=${`compact-${item.task}`}
+                            title="Starts when Pi is idle"
+                        >
+                            <span class="queued-mode">
+                                Compact queued
+                                <span class="muted">${queuedBy(item)}</span>
+                            </span>
+                            <span class="queued-text">
+                                <span class="queued-words">
+                                    ${item.instructions || "Starts when Pi is idle"}
+                                </span>
+                            </span>
+                            ${
+                                canSteer() &&
+                                (!blocked || item.by === me?.id) &&
+                                html`<button
+                                    class="icon-button small queued-remove"
+                                    aria-label="Cancel queued compaction"
+                                    title="Cancel queued compaction"
+                                    onClick=${() => void cancelCompaction(item)}
+                                >
+                                    <${Icon} name="close" size=${13} />
+                                </button>`
+                            }
+                        </div>`,
+                    )}
                     ${inbox.map((item) => {
                         const mine =
                             item.by !== undefined &&

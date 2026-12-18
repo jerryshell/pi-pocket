@@ -91,7 +91,8 @@ In the browser, `markSeen` (`web/seen.js`) keeps each look in `localStorage` as 
 
 `Commands.compact` starts a manual compaction at once only when no run and no compaction is active. While a run or a
 compaction goes, it records a durable `pocket.compact-when-idle` task that starts the compaction once the conversation is
-idle. A message sent while a session has no run and a compaction active is queued in `pi.inbox` as a follow-up, with a
+idle, and an entry in `QueuedCompactionsDoc` (`pocket.queued-compactions`) that the room projects as `queuedCompactions`
+for the dock and PiP until it starts, is cancelled (`Commands.cancelQueuedCompaction`), or fails. A message sent while a session has no run and a compaction active is queued in `pi.inbox` as a follow-up, with a
 durable `pocket.compact-resume` task: the compaction's summary write submission places it, and if the compaction ends
 without writing a summary (nothing to compact, declined, failed, or aborted) the task starts a `continue` to place the
 queue. `RunQueue.gate` makes other admissions wait for an active compaction to end. Both tasks are registered in

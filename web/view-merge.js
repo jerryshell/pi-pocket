@@ -117,6 +117,8 @@ export function mergeView(current, data) {
         held: data.held ?? base.held,
         // The handoff starting here, or null. The dock says so, and nothing waits on it (`handoff.ts`).
         handoff: data.handoff === undefined ? base.handoff : data.handoff,
+        // Compactions waiting to start, newest last: the dock lists them until they start or are cancelled.
+        queuedCompactions: data.queuedCompactions ?? base.queuedCompactions,
         // No goal is null, which the server sends too: only a missing field keeps the last value.
         goal: data.goal === undefined ? base.goal : data.goal,
         // The session's PR watch, or null: the same.

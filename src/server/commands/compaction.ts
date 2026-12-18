@@ -20,9 +20,19 @@ import {
     type UserInput,
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "../app.ts";
+import { QueuedCompactionsDoc, type QueuedCompactionItem } from "../docs.ts";
 import { HttpError } from "../errors.ts";
 
 export type CompactResumeInput = { requestId: string };
+
+/** Remove a task's entry from a session's queued compaction list, when it is there. */
+export function dropQueuedCompaction(doc: { items: QueuedCompactionItem[] }, task: number): void {
+    const at = doc.items.findIndex((item) => item.task === task);
+
+    if (at !== -1) {
+        doc.items.splice(at, 1);
+    }
+}
 
 /**
  * The durable task behind a message queued while a compaction ran: once no compaction (and no run) is left, it starts
@@ -228,6 +238,7 @@ export function queuedCompactionTask(app: PocketApp) {
         phases: {
             wait: async (task, runtime, context: Context) => {
                 const id = runtime.conversationId;
+                const taskId = Number(runtime.taskId);
                 let started: TaskId<CompactionResult> | undefined;
                 let failure: string | undefined;
                 let done = false;
@@ -235,6 +246,7 @@ export function queuedCompactionTask(app: PocketApp) {
                 const attempt = async () => {
                     await runtime.commit(async (tx) => {
                         const live = await tx.doc(LiveDoc, id);
+                        const queued = await tx.doc(QueuedCompactionsDoc, id);
 
                         if (live.run !== undefined || (live.compactions?.length ?? 0) > 0) {
                             return undefined;
@@ -245,6 +257,7 @@ export function queuedCompactionTask(app: PocketApp) {
                         if (user === undefined || app.steeringUser(id, user.id) === undefined) {
                             failure = "This person can no longer steer the session.";
                             done = true;
+                            dropQueuedCompaction(queued, taskId);
 
                             return {
                                 status: "terminal",
@@ -261,6 +274,7 @@ export function queuedCompactionTask(app: PocketApp) {
 
                             failure = error.message;
                             done = true;
+                            dropQueuedCompaction(queued, taskId);
 
                             return {
                                 status: "terminal",
@@ -287,6 +301,7 @@ export function queuedCompactionTask(app: PocketApp) {
                             blocking: false,
                             attempt: 1,
                         });
+                        dropQueuedCompaction(queued, taskId);
                         started = created;
                         done = true;
 
@@ -380,12 +395,16 @@ export function queuedCompactionTask(app: PocketApp) {
             },
         },
         abort: (_task, runtime, context) =>
-            runtime.commit(
-                () => ({
+            runtime.commit(async (tx) => {
+                dropQueuedCompaction(
+                    await tx.doc(QueuedCompactionsDoc, runtime.conversationId),
+                    Number(runtime.taskId),
+                );
+
+                return {
                     status: "terminal",
                     outcome: { status: "aborted" },
-                }),
-                context,
-            ),
+                } as const;
+            }, context),
     });
 }

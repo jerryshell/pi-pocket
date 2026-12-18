@@ -146,16 +146,22 @@ only where Pi Durable writes it.
 ## Queued compaction
 
 - `/compact` asked for while a session runs or compacts waits in a durable `pocket.compact-when-idle` task and starts
-  once no run and no compaction is active. The chat says the compaction is queued, then started.
+  once no run and no compaction is active. The chat says the compaction is queued, then started. It shows in the dock's
+  queue (Compact queued, who asked, what to keep) and in PiP's waiting list, with Cancel, until it starts.
 - A message sent while a session has no run and a compaction active is queued in Pi Durable's `pi.inbox` as a follow-up,
   with a durable `pocket.compact-resume` task behind it. It shows in the queue, can be withdrawn or edited, and goes
   after the compaction summary. If the compaction ends without writing a summary (nothing to compact, declined, failed,
   or aborted), the task starts a run that places the queue once the compaction ends. Other admissions gated by
   `RunQueue.gate` wait for an active compaction to end.
 - While Compacting context, the session's message box says the message will be queued.
-- Code: `src/server/commands/compaction.ts`, `commands.ts` (`compact`, `submit`), `commands/queue.ts` (`gate`,
-  `interrupt`, `sendHeld`), `resend.ts` (`interruptTask`), `turn-notes.ts` (`submit`, `#idle`), `app.ts` (task
-  registration), and `web/composer.js`. Tests: `test/compaction-queue.test.ts`.
+- The queued compactions ride in `QueuedCompactionsDoc` (`pocket.queued-compactions`), projected by the room as
+  `queuedCompactions`, and `POST /api/c/:id/compact/cancel` cancels one waiting in its task.
+- Code: `src/server/commands/compaction.ts`, `commands.ts` (`compact`, `queuedCompactions`,
+  `cancelQueuedCompaction`, `submit`), `commands/queue.ts` (`gate`, `interrupt`, `sendHeld`), `resend.ts`
+  (`interruptTask`), `turn-notes.ts` (`submit`, `#idle`), `docs.ts` (`QueuedCompactionsDoc`), `room.ts`
+  (`queuedCompactions`), `http/conversation-routes.ts`, `app.ts` (task registration), and `web/composer.js`,
+  `web/pip.js`, `web/actions.js`, `web/view-merge.js`, `web/store-state.js`. Tests: `test/compaction-queue.test.ts`,
+  `test/compaction-queue-ui.test.ts`.
 - Merge: keep the tasks registered in `pocket-core` (`app.ts`), and keep `test/context-integrity.test.ts` submitting its
   retry sentinel without waiting, because it queues behind the compaction.
 

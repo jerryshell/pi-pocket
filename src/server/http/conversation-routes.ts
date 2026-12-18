@@ -393,7 +393,7 @@ export async function conversationRoutes(
         return json(response, 200, await app.commands.resend(id, user, await readJson(request)));
     }
 
-    if (third === "compact" && method === "POST") {
+    if (third === "compact" && fourth === undefined && method === "POST") {
         const body = await readJson<{ instructions?: unknown }>(request);
 
         if (
@@ -409,6 +409,15 @@ export async function conversationRoutes(
             user,
             (body.instructions as string | null | undefined)?.trim() || undefined,
         );
+
+        return json(response, 200, { ok: true });
+    }
+
+    // Cancel a `/compact` still waiting to start.
+    if (third === "compact" && fourth === "cancel" && method === "POST") {
+        const body = await readJson<{ taskId?: unknown }>(request);
+
+        await app.commands.cancelQueuedCompaction(id, user, Number(body.taskId));
 
         return json(response, 200, { ok: true });
     }

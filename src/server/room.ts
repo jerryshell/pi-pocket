@@ -48,6 +48,8 @@ import {
     PinsDoc,
     PlanDoc,
     type PrWatch,
+    QueuedCompactionsDoc,
+    type QueuedCompactionItem,
     ReactionsDoc,
     type Schedule,
     ScheduleDoc,
@@ -107,6 +109,7 @@ export const ROOM_DOCS = new Set(
         HeldDoc,
         SurfacesDoc,
         HandoffsDoc,
+        QueuedCompactionsDoc,
     ].map((doc) => doc.definition.kind),
 );
 /** A typing indicator lasts this long unless the browser renews it. */
@@ -445,6 +448,8 @@ export class Room {
     goal: Goal | undefined;
     /** The handoff starting for this session, while the dock says so (`handoff.ts`). Messages go on. */
     handoff: HandoffPending | undefined;
+    /** Compactions a person asked for while Pi was busy: the dock shows them until they start. */
+    queuedCompactions: QueuedCompactionItem[] = [];
     watch: PrWatch | undefined;
     /** The sessions this one knows by an address (`linked-sessions.ts`): whom each linked session's message is from. */
     peers: Record<string, number> = {};
@@ -532,6 +537,7 @@ export class Room {
         this.held = [...((await harness.snapshot(HeldDoc, this.id, context))?.items ?? [])];
         this.goal = (await harness.snapshot(GoalDoc, this.id, context))?.goal;
         this.handoff = await this.#app.commands.handoffPending(this.id);
+        this.queuedCompactions = await this.#app.commands.queuedCompactions(this.id);
         this.watch = (await harness.snapshot(WatchDoc, this.id, context))?.watch;
         this.peers = {
             ...((await harness.snapshot(LinkedSessionPeersDoc, this.id, context))?.peers ?? {}),
@@ -610,6 +616,10 @@ export class Room {
             this.goal = (value?.goal as Goal | undefined) ?? undefined;
         } else if (kind === HandoffsDoc.definition.kind) {
             this.handoff = (value?.pending as HandoffPending | undefined) ?? undefined;
+        } else if (kind === QueuedCompactionsDoc.definition.kind) {
+            this.queuedCompactions = [
+                ...((value?.items as QueuedCompactionItem[] | undefined) ?? []),
+            ];
         } else if (kind === WatchDoc.definition.kind) {
             this.watch = (value?.watch as PrWatch | undefined) ?? undefined;
         } else if (kind === LinkedSessionPeersDoc.definition.kind) {
@@ -1044,6 +1054,15 @@ export class Room {
                 }),
             // The handoff starting here, while the dock says so (`handoff.ts`). Nothing waits on it.
             handoff: handoffView(this.handoff),
+            // Compactions waiting to start: the dock lists them until they start or are cancelled.
+            queuedCompactions: this.queuedCompactions.map((item) => ({
+                task: item.task,
+                by: item.by,
+                at: item.at,
+                ...(item.instructions === undefined
+                    ? {}
+                    : { instructions: cutQueued(item.instructions) }),
+            })),
             // What a Stop held: each message's start and who wrote it, as the queue shows them.
             held: this.held.map((item) => ({
                 key: item.key,

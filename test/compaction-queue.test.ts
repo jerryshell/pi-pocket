@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep, Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { InboxDoc, LiveDoc } from "@earendil-works/pi-durable";
+import { QueuedCompactionsDoc } from "../src/server/docs.ts";
 import {
     type App,
     cleanUp,
@@ -97,6 +98,13 @@ test("/compact while Pi is working is queued until the run ends, then compacts",
     );
     assert.equal(summaries.length, before, "no summary is asked for while the run is going");
 
+    const queued = (await app.harness.snapshot(QueuedCompactionsDoc, id, context))?.items ?? [];
+
+    assert.equal(queued.length, 1, "the queued compaction is in the session's queue");
+    assert.equal(queued[0]?.by, owner(app).id);
+    assert.equal(queued[0]?.instructions, "keep the plan");
+    assert.equal((await app.commands.queuedCompactions(id)).length, 1);
+
     holdRun = undefined;
     run.open();
     await (await app.harness.submission(submissionId, context))!.wait(context);
@@ -104,6 +112,11 @@ test("/compact while Pi is working is queued until the run ends, then compacts",
     await until(
         () => summaries.length === before + 1,
         "the queued compaction to ask for its summary",
+    );
+    assert.equal(
+        (await app.harness.snapshot(QueuedCompactionsDoc, id, context))?.items.length ?? 0,
+        0,
+        "the queue entry leaves when the compaction starts",
     );
     await until(
         async () =>
@@ -114,6 +127,45 @@ test("/compact while Pi is working is queued until the run ends, then compacts",
         (await app.transcripts.allEntries(id, true)).some((entry) => entry.kind === "compaction"),
         "the summary is placed",
     );
+});
+
+test("a queued compaction can be cancelled before it starts", async () => {
+    const id = await newSession(app);
+
+    await say(app, id, `old work: ${"x".repeat(4000)}`);
+    const run = gate();
+    const before = summaries.length;
+
+    holdRun = () => run.promise;
+
+    const { submissionId } = await app.commands.submit(id, owner(app), {
+        text: "hold this run",
+        requestId: crypto.randomUUID(),
+    });
+
+    await until(() => app.isBusy(id), "the run at work");
+    await app.commands.compact(id, owner(app), "keep the cancelled plan");
+
+    const [item] = (await app.harness.snapshot(QueuedCompactionsDoc, id, context))?.items ?? [];
+
+    assert.ok(item !== undefined, "the compaction is queued");
+    await app.commands.cancelQueuedCompaction(id, owner(app), item.task);
+
+    const task = await app.harness.getTask(item.task as never, context);
+
+    assert.equal(task?.state.status, "terminal");
+    assert.equal(task?.state.outcome.status, "aborted");
+    assert.equal(
+        (await app.harness.snapshot(QueuedCompactionsDoc, id, context))?.items.length ?? 0,
+        0,
+        "the cancelled compaction leaves the queue",
+    );
+
+    holdRun = undefined;
+    run.open();
+    await (await app.harness.submission(submissionId, context))!.wait(context);
+    await until(() => !app.isBusy(id), "the run to end");
+    assert.equal(summaries.length, before, "no summary is asked for after the cancellation");
 });
 
 test("a message sent while Compacting context is queued and goes after the summary", async () => {

@@ -34,7 +34,15 @@ import {
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
-import { type HandoffPending, PlanDoc, type Schedule, SessionsDoc, SubagentsDoc } from "./docs.ts";
+import {
+    type HandoffPending,
+    PlanDoc,
+    QueuedCompactionsDoc,
+    type QueuedCompactionItem,
+    type Schedule,
+    SessionsDoc,
+    SubagentsDoc,
+} from "./docs.ts";
 import { ATTACHMENTS_HEADING, NOTE_ENTRY } from "./entry-format.ts";
 import { describe, HttpError, optionalText } from "./errors.ts";
 import { type Attachment, checkedUploads, uploadInput } from "./upload-references.ts";
@@ -51,6 +59,7 @@ import { Automations } from "./commands/automations.ts";
 import {
     type CompactResumeInput,
     compactResumeTask,
+    dropQueuedCompaction,
     queueDuringCompaction,
     queuedCompactionTask,
 } from "./commands/compaction.ts";
@@ -1219,7 +1228,8 @@ export class Commands {
             const live = await tx.doc(LiveDoc, id);
 
             if (live.run !== undefined || (live.compactions?.length ?? 0) > 0) {
-                await tx.createTask(
+                const queued = await tx.doc(QueuedCompactionsDoc, id);
+                const task = await tx.createTask(
                     this.queuedCompactionTask,
                     {
                         by: user.id,
@@ -1231,6 +1241,13 @@ export class Commands {
                         background: false,
                     },
                 );
+
+                queued.items.push({
+                    task: Number(task),
+                    by: user.id,
+                    at: app.now(),
+                    ...(instructions === undefined ? {} : { instructions }),
+                });
 
                 return { queued: true as const };
             }
@@ -1265,6 +1282,80 @@ export class Commands {
         }
 
         await this.compacting(id, user, started.taskId, "started compacting the context");
+    }
+
+    /** The compactions queued for `id`, for the dock: stale entries (whose task already ended) are dropped. */
+    async queuedCompactions(id: ConversationId): Promise<QueuedCompactionItem[]> {
+        const app = this.#app;
+        const items = (await app.harness.snapshot(QueuedCompactionsDoc, id, context))?.items ?? [];
+
+        if (items.length === 0) {
+            return [];
+        }
+
+        const alive: QueuedCompactionItem[] = [];
+
+        for (const item of items) {
+            const task = await app.harness.getTask(item.task as never, context);
+
+            if (task !== undefined && task.state.status !== "terminal") {
+                alive.push(item);
+            }
+        }
+
+        if (alive.length !== items.length) {
+            await app.harness.commit(async (tx) => {
+                const doc = await tx.doc(QueuedCompactionsDoc, id);
+                const keep = new Set(alive.map((item) => item.task));
+
+                doc.items = doc.items.filter((item) => keep.has(item.task));
+            }, context);
+        }
+
+        return alive;
+    }
+
+    /** Cancel a `/compact` still waiting to start. Someone else's needs the right to drive. */
+    async cancelQueuedCompaction(id: ConversationId, user: User, taskId: number): Promise<void> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        app.requireSteer(user);
+
+        if (!Number.isInteger(taskId) || taskId <= 0) {
+            throw new HttpError(400, "Say which queued compaction to cancel.");
+        }
+
+        const item = (await app.harness.snapshot(QueuedCompactionsDoc, id, context))?.items.find(
+            (each) => each.task === taskId,
+        );
+
+        if (item === undefined) {
+            throw new HttpError(409, "That compaction is not queued any more.");
+        }
+
+        if (item.by !== user.id) {
+            await app.requireDriver(id, user);
+        }
+
+        const result = await app.harness.abortTask(taskId as never, context);
+
+        if (result === "marked") {
+            await app.harness.waitForTask(taskId as never, context);
+        }
+
+        await app.harness.commit(async (tx) => {
+            dropQueuedCompaction(await tx.doc(QueuedCompactionsDoc, id), taskId);
+        }, context);
+
+        const task = await app.harness.getTask(taskId as never, context);
+        const outcome = task?.state.status === "terminal" ? task.state.outcome.status : undefined;
+
+        if (result !== "marked" || outcome !== "aborted") {
+            throw new HttpError(409, "That compaction is not queued any more.");
+        }
+
+        await app.collab.activity(id, user, "cancelled a queued compaction");
     }
 
     /**

@@ -1303,31 +1303,62 @@ const FROM = /^\[from: [^\]\n]{1,60}\] /;
 /** Your messages in `view` (PiP's) that wait while PiP works: shown at once, as waiting, until PiP takes them. */
 function Waiting({ id, view, busy }) {
     const me = store.state.me;
-
-    return (view.inbox ?? [])
-        .filter((item) => item.by === me?.id && (item.mode === "steer" || item.mode === "followUp"))
-        .map(
-            (item) => html`<div class="pip-you pending" key=${`pending-${item.id}`}>
-                <div>
-                    ${
-                        typeof item.label === "string" && item.label !== ""
-                            ? `▸ ${item.label}${item.summary ? `: ${item.summary}` : ""}`
-                            : (item.text ?? "").replace(FROM, "")
-                    }
-                </div>
-                <div class="pip-pending-line">
-                    <span>${pendingWhen(item, busy)}</span>
-                    <button
+    const compactions = (view.queuedCompactions ?? []).map(
+        (item) => html`<div
+            class="pip-you pending"
+            data-part="queued-compaction"
+            data-task=${item.task}
+            key=${`compact-${item.task}`}
+        >
+            <div>
+                Compaction queued${item.instructions ? `: ${item.instructions}` : ""}
+            </div>
+            <div class="pip-pending-line">
+                <span>Starts when PiP is idle</span>
+                ${
+                    me?.role !== "viewer" &&
+                    html`<button
                         type="button"
                         class="pip-pending-withdraw"
                         onClick=${() =>
-                            attempt(() => api(`c/${id}/withdraw`, { submissionId: item.id }))}
+                            attempt(() => api(`c/${id}/compact/cancel`, { taskId: item.task }))}
                     >
-                        Withdraw
-                    </button>
-                </div>
-            </div>`,
-        );
+                        Cancel
+                    </button>`
+                }
+            </div>
+        </div>`,
+    );
+
+    return [
+        ...compactions,
+        ...(view.inbox ?? [])
+            .filter(
+                (item) => item.by === me?.id && (item.mode === "steer" || item.mode === "followUp"),
+            )
+            .map(
+                (item) => html`<div class="pip-you pending" key=${`pending-${item.id}`}>
+                    <div>
+                        ${
+                            typeof item.label === "string" && item.label !== ""
+                                ? `▸ ${item.label}${item.summary ? `: ${item.summary}` : ""}`
+                                : (item.text ?? "").replace(FROM, "")
+                        }
+                    </div>
+                    <div class="pip-pending-line">
+                        <span>${pendingWhen(item, busy)}</span>
+                        <button
+                            type="button"
+                            class="pip-pending-withdraw"
+                            onClick=${() =>
+                                attempt(() => api(`c/${id}/withdraw`, { submissionId: item.id }))}
+                        >
+                            Withdraw
+                        </button>
+                    </div>
+                </div>`,
+            ),
+    ];
 }
 
 /**

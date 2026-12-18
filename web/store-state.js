@@ -94,6 +94,8 @@ export const emptyView = () => ({
     held: [],
     /** The handoff starting for this session, or null, as `{ phase, title? }` (`handoff.ts`). Nothing waits on it. */
     handoff: null,
+    /** Compactions waiting to start, as `{ task, by, at, instructions? }` (`commands/compaction.ts`). */
+    queuedCompactions: [],
 });
 
 /**
