@@ -140,6 +140,44 @@ function reasoningStream(): string {
     );
 }
 
+/** An Anthropic Messages stream, as the Provider API sends one: one text block, then the finish. */
+function anthropicStream(text: string): string {
+    const frame = (event: { type: string; [key: string]: unknown }): string =>
+        `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+
+    return (
+        frame({
+            type: "message_start",
+            message: {
+                id: "msg_1",
+                type: "message",
+                role: "assistant",
+                model: "claude-sonnet-5-5",
+                content: [],
+                stop_reason: null,
+                usage: { input_tokens: 3, output_tokens: 0 },
+            },
+        }) +
+        frame({
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "text", text: "" },
+        }) +
+        frame({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text },
+        }) +
+        frame({ type: "content_block_stop", index: 0 }) +
+        frame({
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 2 },
+        }) +
+        frame({ type: "message_stop" })
+    );
+}
+
 /** Command Code's own generate stream: its events, one `data:` line each. */
 function generateStream(text: string): string {
     return [
@@ -179,7 +217,12 @@ const ACCOUNT: Record<string, unknown> = {
         periodStart: "2026-10-01T00:00:00.000Z",
     },
 };
-const calls: { path: string; authorization: string | undefined; zdr: string | undefined }[] = [];
+const calls: {
+    path: string;
+    authorization: string | undefined;
+    zdr: string | undefined;
+    sessionId: string | undefined;
+}[] = [];
 /** The bodies the Provider API's Responses endpoint received: the wire repairs are read from them. */
 const responses: string[] = [];
 /** Whether the account's endpoints refuse the key, as an expired one does. */
@@ -209,6 +252,7 @@ before(async () => {
             path,
             authorization: request.headers.authorization,
             zdr: request.headers["x-cmd-zdr"]?.toString(),
+            sessionId: request.headers["commandcode-session-id"]?.toString(),
         });
 
         if (accountFails && path.startsWith("/alpha/")) {
@@ -251,6 +295,13 @@ before(async () => {
 
             response.writeHead(200, { "content-type": "text/event-stream" });
             response.end(providerStream("from provider"));
+
+            return;
+        }
+
+        if (path === "/provider/v1/messages") {
+            response.writeHead(200, { "content-type": "text/event-stream" });
+            response.end(anthropicStream("from messages"));
 
             return;
         }
@@ -355,6 +406,11 @@ test("the cached catalog is registered on the provider's one stream, with its AP
     assert.equal(claude?.baseUrl, `${origin}/provider`, "Pi adds /v1/messages");
     assert.deepEqual(claude?.input, ["text", "image"]);
     assert.ok((claude?.thinkingLevelMap ?? {}) !== undefined);
+    assert.equal(
+        (claude?.compat as { sendSessionAffinityHeaders?: boolean })?.sendSessionAffinityHeaders,
+        true,
+        "Messages sends Pi's session-affinity header",
+    );
 
     const sol = app.models.getModel("commandcode", "gpt-5.6-sol");
 
@@ -363,6 +419,11 @@ test("the cached catalog is registered on the provider's one stream, with its AP
     assert.equal(
         (sol?.compat as { supportsDeveloperRole?: boolean })?.supportsDeveloperRole,
         false,
+    );
+    assert.equal(
+        (sol?.compat as { sessionAffinityFormat?: string })?.sessionAffinityFormat,
+        undefined,
+        "Responses keeps Pi's default session-id header",
     );
     assert.equal(sol?.cost.input, 5, "the provider's table prices it");
     assert.equal(sol?.cost.tiers?.[0]?.inputTokensAbove, 272_000, "and its long-prompt tier");
@@ -380,19 +441,23 @@ test("the cached catalog is registered on the provider's one stream, with its AP
         (flash?.compat as { supportsReasoningEffort?: boolean })?.supportsReasoningEffort,
         true,
     );
+    assert.equal(
+        (flash?.compat as { sendSessionAffinityHeaders?: boolean })?.sendSessionAffinityHeaders,
+        true,
+        "Chat Completions sends Pi's session-affinity header",
+    );
     assert.ok((flash?.cost.input ?? 0) > 0);
 });
 
-/** The text a model call streams back, read from the events Pi's own runtime gives. */
-async function streamText(
+/** The text a model call streams back with the options given, read from Pi's own runtime. */
+async function streamWith(
     model: NonNullable<ReturnType<App["models"]["getModel"]>>,
+    options: Parameters<App["models"]["streamSimple"]>[2],
 ): Promise<string> {
     const context = {
         messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
     };
-    const stream = app.models.streamSimple(model, context as never, {
-        sessionId: crypto.randomUUID(),
-    });
+    const stream = app.models.streamSimple(model, context as never, options);
     let text = "";
 
     for await (const event of stream) {
@@ -402,6 +467,13 @@ async function streamText(
     }
 
     return text;
+}
+
+/** The text a model call streams back, with a fresh conversation id. */
+async function streamText(
+    model: NonNullable<ReturnType<App["models"]["getModel"]>>,
+): Promise<string> {
+    return streamWith(model, { sessionId: crypto.randomUUID() });
 }
 
 test("a 503 that could not check the credit balance waits, then asks the same request again", async () => {
@@ -489,22 +561,113 @@ test("GLM-5.3's plaintext reasoning arrives as thinking through the stream repai
     }
 });
 
+test("every wire sends CommandCode-Session-Id, and compaction keeps the conversation's id", async () => {
+    const chat = app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash");
+    const claude = app.models.getModel("commandcode", "claude-sonnet-5-5");
+    const glm = app.models.getModel("commandcode", "zai-org/GLM-5.3");
+
+    assert.ok(chat && claude && glm, "the cached catalog lists all three wires");
+
+    const sessionId = `conversation-${crypto.randomUUID()}`;
+
+    responsesStream = true;
+
+    try {
+        assert.equal(await streamWith(chat, { sessionId }), "from provider");
+        assert.equal(calls.at(-1)?.path, "/provider/v1/chat/completions");
+        assert.equal(calls.at(-1)?.sessionId, sessionId, "Chat Completions carries the header");
+
+        assert.equal(await streamWith(claude, { sessionId }), "from messages");
+        assert.equal(calls.at(-1)?.path, "/provider/v1/messages");
+        assert.equal(calls.at(-1)?.sessionId, sessionId, "Messages carries the header");
+
+        await streamWith(glm, { sessionId });
+        assert.equal(calls.at(-1)?.path, "/provider/v1/responses");
+        assert.equal(calls.at(-1)?.sessionId, sessionId, "Responses carries the header");
+    } finally {
+        responsesStream = false;
+    }
+
+    // A summary or title with cacheRetention none keeps the conversation's id, not a fresh one.
+    assert.equal(await streamWith(chat, { sessionId, cacheRetention: "none" }), "from provider");
+    assert.equal(calls.at(-1)?.sessionId, sessionId, "compaction keeps the same header");
+    assert.equal(await streamWith(claude, { sessionId, cacheRetention: "none" }), "from messages");
+    assert.equal(calls.at(-1)?.sessionId, sessionId, "Messages compaction keeps it too");
+});
+
+test("a sessionless call gets one temporary id, and an existing header stays", async () => {
+    const model = app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash");
+
+    assert.ok(model);
+    assert.equal(await streamWith(model, {}), "from provider");
+
+    const temporary = calls.at(-1)?.sessionId;
+
+    assert.match(
+        temporary ?? "",
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        "a sessionless call gets a UUID",
+    );
+    assert.equal(await streamWith(model, {}), "from provider");
+    assert.equal(calls.at(-1)?.sessionId, temporary, "the bootstrap id is reused");
+
+    assert.equal(
+        await streamWith(model, {
+            sessionId: "conversation-id",
+            headers: { "CommandCode-Session-Id": "caller-chosen" },
+        }),
+        "from provider",
+    );
+    assert.equal(calls.at(-1)?.sessionId, "caller-chosen", "the caller's header is not overridden");
+
+    // The api-registry path sibling extensions use carries the header too.
+    const api = getApiProvider("commandcode");
+
+    assert.ok(api, "Pi's api registry knows the api");
+
+    const context = { messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] };
+
+    for await (const _event of api.streamSimple(model as never, context as never, {
+        apiKey: "user_test",
+        sessionId: "api-registry-session",
+    })) {
+        // The request and its header are what this test reads.
+    }
+
+    assert.equal(calls.at(-1)?.path, "/provider/v1/chat/completions");
+    assert.equal(calls.at(-1)?.sessionId, "api-registry-session");
+});
+
 test("a call streams through Pi's own transport, and the Go plan falls back to the generate endpoint", async () => {
     const model = app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash");
 
     assert.ok(model);
     assert.equal(
-        await streamText(model),
+        await streamWith(model, { sessionId: "entitled-session" }),
         "from provider",
         "an entitled account uses the Provider API",
     );
 
     // The same key, on a plan without API access: Command Code refuses it, and its own endpoint answers.
     goPlan = true;
-    assert.equal(await streamText(model), "from generate");
+
+    const fallbackSession = "go-plan-session";
+
+    assert.equal(await streamWith(model, { sessionId: fallbackSession }), "from generate");
     assert.ok(
         calls.some((call) => call.path === "/alpha/generate"),
         "the request went to the generate endpoint",
+    );
+    assert.equal(
+        calls.filter((call) => call.path === "/provider/v1/chat/completions").at(-1)?.sessionId,
+        fallbackSession,
+        "the refused Provider API attempt carried the session header",
+    );
+    assert.ok(
+        calls
+            .filter((call) => call.path === "/alpha/generate")
+            .every((call) => call.sessionId === undefined),
+        "the /alpha/generate fallback gets no session header",
     );
 
     const usage = await call(app.config.ownerToken, "/api/x/commandcode/usage");

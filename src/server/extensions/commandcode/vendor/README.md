@@ -4,9 +4,9 @@ This page is the provider's own source of truth: what is copied, what is adapted
 code must keep. The fork's overview is [FORK.md](../../../../../FORK.md).
 
 Vendored from [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider),
-under the MIT license in `LICENSE`. The catalog and the prices are upstream 0.8.9; the key lookup and the
-account's endpoints are 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12 (commit `0f568ff`), where the
-`/alpha/generate` client still shipped.
+under the MIT license in `LICENSE`. The catalog, the prices, and the session header are upstream 0.8.11
+(commit `ee46388`); the key lookup and the account's endpoints are 0.8.8 (commit `7d71cc7`); `generate/` is upstream
+0.7.12 (commit `0f568ff`), where the `/alpha/generate` client still shipped.
 
 **What a sync must keep.**
 
@@ -14,20 +14,26 @@ account's endpoints are 0.8.8 (commit `7d71cc7`); `generate/` is upstream 0.7.12
   `test/commandcode-generate.test.ts`.
 - Both Responses wirings. The body repairs go through Pi's `onPayload`; the frame repairs go through the
   transport's `fetch`. The vendored copy includes the 2026-12-16 DeepSeek V4.1 Flash repair: it rejects
-  untagged message items and sends plaintext reasoning in `encrypted_content` (upstream 0.8.9 has
+  untagged message items and sends plaintext reasoning in `encrypted_content` (upstream 0.8.11 has
   neither).
 - Zero data retention is off by default, with `CMD_ZDR` deciding first. It stays opt-in because, on
   DeepSeek, Command Code serves a ZDR request from a third-party upstream rather than DeepSeek's
   official API, and a report in Command Code's Discord measured about half the throughput with it on.
   The discussion: [message 1](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561064145657967),
   [message 2](https://discord.com/channels/1255220079029653626/1255220079029653629/1582561800279433267).
+- The session header, `CommandCode-Session-Id`, on every Provider API request through Pi's transports: the
+  conversation's `options.sessionId` (which Pi Durable and Pi Pocket's summaries and titles pass even with
+  `cacheRetention: "none"`), a cached temporary UUID when a call has none, and never over an existing header.
+  Upstream's `session-id.ts` tracks the active Pi session manager id from its hooks; Pi Pocket has no session
+  manager, so each request uses its own conversation id. The `/alpha/generate` fallback gets no such header.
 - API keys only: the fork removed upstream's sign-in, and a sync must not bring it back (see below).
 
 Copied: `models.ts` (the catalog, its cache, each model's wire and thinking levels),
-`api-key.ts` (the stored key, and the cleanup of a pasted one), `pricing.ts` (display prices),
-`commandcode-catalog.ts` with `commandcode-catalog-overrides.ts` (Pi's image input,
+`api-key.ts` (the stored key, and the cleanup of a pasted one), `pricing.ts` (display prices; dated promotions
+carry an `expiresAt` instant), `commandcode-catalog.ts` with `commandcode-catalog-overrides.ts` (Pi's image input,
 reasoning, and output limits per model, from Command Code's CLI catalog at
-`command-code@1.94.0`), `responses-compat.ts` (the Responses body repairs that
+`command-code@1.100.0`), `session-id.ts` (the `CommandCode-Session-Id` header, its temporary bootstrap id, and
+the option merging), `responses-compat.ts` (the Responses body repairs that
 `zai-org/GLM-5.3`, `deepseek/deepseek-v4.1-flash`, and `mistral/mistral-large-4` need, and the
 stream traits of the models whose thinking arrives as plaintext `encrypted_content`),
 `responses-stream.ts` (the Responses reasoning-frame adapter), `zdr.ts` (the zero-data-retention
@@ -68,6 +74,10 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   the header, and a model with no ZDR-capable upstream fails with `422 cmd_zdr_no_providers` instead of
   reaching a non-ZDR provider. The `/alpha/generate` fallback is Command Code's own endpoint, not the
   Provider API: it gets no such header, and its taste learning stays off while ZDR is on.
+- A model's compat also sends Pi's session-affinity headers: Responses keeps Pi's default `session-id` header,
+  and Chat Completions and Anthropic Messages set `sendSessionAffinityHeaders: true`. These are separate from
+  `CommandCode-Session-Id` and, as upstream 0.8.11 has it, are not sent when `cacheRetention: "none"` turns
+  caching off.
 - A model on the Responses wire gets two body repairs through Pi's `onPayload`, from
   `responses-compat.ts`, where upstream repairs the body at `fetch`: GLM-5.3 and DeepSeek V4.1
   Flash refuse Pi's untagged message items, and GLM-5.3 and Mistral Large 4 refuse

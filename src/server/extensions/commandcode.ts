@@ -59,6 +59,10 @@ import type { CommandCodeQuota, CommandCodeQuotaResult } from "./commandcode/ven
 import { modelWireTraits, repairResponsesPayload } from "./commandcode/vendor/responses-compat.ts";
 import { normalizeCommandCodeResponsesResponse } from "./commandcode/vendor/responses-stream.ts";
 import {
+    type CommandCodeSessionHeaderState,
+    withCommandCodeSessionHeaders,
+} from "./commandcode/vendor/session-id.ts";
+import {
     describeZdr,
     loadZdrSettings,
     resolveZdr,
@@ -140,15 +144,17 @@ function accountApiBase(providerApiBase: string): string {
  */
 function compatForModel(model: CommandCodeModel): ChatModelConfig["compat"] {
     if (model.api === "openai-responses") {
+        // Pi's Responses default sends session-id; openai-nosession only sends x-client-request-id,
+        // which Command Code does not accept as a session id.
         return {
             supportsDeveloperRole: false,
             supportsLongCacheRetention: false,
-            sessionAffinityFormat: "openai-nosession",
         };
     }
 
     if (model.api === "anthropic-messages") {
         return {
+            sendSessionAffinityHeaders: true,
             supportsEagerToolInputStreaming: false,
             supportsLongCacheRetention: false,
             supportsCacheControlOnTools: false,
@@ -157,6 +163,7 @@ function compatForModel(model: CommandCodeModel): ChatModelConfig["compat"] {
     }
 
     return {
+        sendSessionAffinityHeaders: true,
         supportsStore: false,
         supportsDeveloperRole: false,
         supportsReasoningEffort: MODEL_EFFORTS[model.id] !== undefined,
@@ -294,16 +301,28 @@ export default async function createCommandCode(
         tools: getCurrentTools(context.messages),
     });
 
+    /**
+     * The state behind `CommandCode-Session-Id`: Pi Pocket has no session manager to track, and every request
+     * carries the conversation's provider session id in `options.sessionId` (summaries and titles too, with
+     * `cacheRetention: "none"`). Calls without one get a temporary bootstrap UUID.
+     */
+    const sessionHeaderState: CommandCodeSessionHeaderState = {};
+
     /** One request: Pi's transport for the model's wire, and the generate endpoint when the account has no API access. */
     const router = createCommandCodeTransportRouter<Model<Api>, TranscriptContext>({
         createStream,
         streamProvider: (model, context, options) => {
             const wire = wires.get(model.id) ?? DEFAULT_WIRE;
+            // Only the Provider API carries `CommandCode-Session-Id`: the `/alpha/generate` fallback gets none.
+            const withHeaders = withCommandCodeSessionHeaders(
+                options as SimpleStreamOptions | undefined,
+                sessionHeaderState,
+            );
 
             return streamNative(
                 { ...model, api: wire },
                 context,
-                repairedStreamOptions(model.id, wire, options as SimpleStreamOptions | undefined),
+                repairedStreamOptions(model.id, wire, withHeaders),
             ) as unknown as GenerateStream;
         },
         streamGenerate: (model, context, options) =>

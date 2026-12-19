@@ -15,12 +15,13 @@ export interface CommandCodeModelCost extends CommandCodeModelCostRates {
 
 export interface TemporaryPricing {
     models: readonly string[];
-    expiresOn: string;
+    /** ISO 8601 UTC instant when the estimate first requires review. */
+    expiresAt: string;
     description: string;
 }
 
 export const PRICING_SOURCE_URL = "https://commandcode.ai/docs/resources/pricing-limits";
-export const PRICING_LAST_VERIFIED = "2026-12-03";
+export const PRICING_LAST_VERIFIED = "2026-12-18";
 
 export const ZERO_MODEL_COST: CommandCodeModelCost = {
     input: 0,
@@ -40,16 +41,22 @@ export const ZERO_MODEL_COST: CommandCodeModelCost = {
 export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
     // Free models
     // Free while the free tier lasts; no fixed expiry is published.
-    "recursive/flint-v1.0:free": { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    "recursive/flint-v1.1:free": ZERO_MODEL_COST,
+    "reflection/beam-contributor:free": ZERO_MODEL_COST,
+    // Dated free promo models (tracked in TEMPORARY_PRICING).
     // Free while the stealth preview lasts; no fixed expiry is published.
+    "stealth/crux-alpha:free": ZERO_MODEL_COST,
     "stealth/glyph-cluster:free": { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 
     // Open and open-weight models
+    // Keep the last published cache-write estimate pending confirmation; the current page omits it.
     "amazon/ergo-1.0": { input: 1, output: 3, cacheRead: 0.03, cacheWrite: 1.25 },
     "inclusionai/ling-3.1-flash-1019": { input: 0.3, output: 0.9, cacheRead: 0.06, cacheWrite: 0 },
     "ornith/ornith-1.5-122b": { input: 0.16, output: 0.64, cacheRead: 0.02, cacheWrite: 0 },
     "inclusionai/ling-3.1-flash": { input: 0.3, output: 0.9, cacheRead: 0.06, cacheWrite: 0 },
     "mistral/mistral-large-4": { input: 1.36, output: 4.18, cacheRead: 0.14, cacheWrite: 0 },
+    "mistral/mistral-5-flash": { input: 0.21, output: 0.6, cacheRead: 0.025, cacheWrite: 0 },
+    "mistral/mistral-5-nano": { input: 0.105, output: 0.3, cacheRead: 0.0125, cacheWrite: 0 },
     "tencent/hy3-paid": { input: 0.14, output: 0.58, cacheRead: 0.035, cacheWrite: 0 },
     "tencent/hy4": { input: 0.834, output: 2.501, cacheRead: 0.042, cacheWrite: 0 },
     "tencent/hy4-flash": { input: 0.07, output: 0.281, cacheRead: 0.003, cacheWrite: 0 },
@@ -118,9 +125,9 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
     },
     // Single published rate; no peak windows and no long-context tier.
     "deepseek/deepseek-v4.1-flash-ultrafast": {
-        input: 2.4,
-        output: 9.6,
-        cacheRead: 0.048,
+        input: 1.2,
+        output: 4.8,
+        cacheRead: 0.024,
         cacheWrite: 0,
     },
     "Qwen/Qwen4-Max": { input: 1.5, output: 4.5, cacheRead: 0.075, cacheWrite: 1.875 },
@@ -202,6 +209,7 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
         cacheWrite: 0,
     },
     "sakana/fugu-ultra": { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 0 },
+    "thinkingmachines/inkling-2-small": { input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0 },
     "thinkingmachines/inkling-2-mini": {
         input: 0.075,
         output: 0.3,
@@ -221,18 +229,8 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
     "meta/muse-spark-open": { input: 1.25, output: 4.25, cacheRead: 0.15, cacheWrite: 0 },
     "meta/muse-wonder-1.0": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0 },
     "meta/muse-ember": { input: 0.1, output: 0.5, cacheRead: 0.004, cacheWrite: 0 },
-    "meta/muse-spark-1.2-contributor": {
-        input: 0.1,
-        output: 0.2,
-        cacheRead: 0.002,
-        cacheWrite: 0,
-    },
-    "meta/muse-spark-1.3-contributor": {
-        input: 0.1,
-        output: 0.2,
-        cacheRead: 0.002,
-        cacheWrite: 0,
-    },
+    "meta/muse-ember-1.1": { input: 0.07, output: 0.35, cacheRead: 0.002, cacheWrite: 0 },
+    "subquadratic/subq-savant-1.4": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0 },
 
     // Anthropic
     "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
@@ -268,6 +266,15 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
     },
 
     // OpenAI
+    "gpt-6.3-astra": {
+        input: 8,
+        output: 40,
+        cacheRead: 0.4,
+        cacheWrite: 10,
+        tiers: [
+            { inputTokensAbove: 272_000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 },
+        ],
+    },
     "gpt-6.2-astra": {
         input: 8,
         output: 40,
@@ -422,4 +429,10 @@ export const MODEL_COSTS: Readonly<Record<string, CommandCodeModelCost>> = {
 };
 
 // Dated promotions only; remove an entry when the model leaves the API.
-export const TEMPORARY_PRICING: readonly TemporaryPricing[] = [];
+export const TEMPORARY_PRICING: readonly TemporaryPricing[] = [
+    {
+        models: ["stealth/crux-alpha:free"],
+        expiresAt: "2026-12-22T00:00:00Z",
+        description: "Crux Alpha free preview",
+    },
+];
