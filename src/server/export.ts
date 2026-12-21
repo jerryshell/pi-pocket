@@ -1,16 +1,21 @@
 /**
- * A session as a file people and programs can read: Markdown for sharing, HTML for a browser, JSON for tools and
- * backup, and a ZIP bundle with all three and the transcript's images. Pi's thinking is left out of Markdown and HTML.
+ * A session as a file people and programs can read: Markdown for sharing, an interactive HTML viewer modeled after Pi's
+ * HTML export, structured JSON, Pi session JSONL, and a ZIP bundle with Markdown, HTML, JSON, and the images. Markdown
+ * leaves Pi's thinking out; HTML includes it behind a toggle.
  */
 import { presentationLine } from "./entry-presentation.ts";
 import { FROM_PREFIX, splitAttachments } from "./entry-format.ts";
 import type { ClientBlock, ClientEntry } from "./projection.ts";
 
+export { transcriptHtml } from "./export-html.ts";
+export { transcriptJsonl } from "./export-session.ts";
+export type { SessionExport, SessionExportOptions } from "./export-session.ts";
+
 /** Tool output beyond this keeps its start and end. */
 const MAX_OUTPUT = 4000;
 
 /** The formats a conversation exports as, by their query parameter and file extension. */
-export const EXPORT_FORMATS = ["markdown", "html", "json", "zip"] as const;
+export const EXPORT_FORMATS = ["markdown", "html", "json", "jsonl", "zip"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** The image types a transcript carries, and their file extensions. */
@@ -50,6 +55,21 @@ export function parseExportFormat(value: string): ExportFormat | undefined {
         : undefined;
 }
 
+/** Token and cost totals of a conversation's model responses. */
+export type ExportUsage = {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    cost: {
+        input: number;
+        output: number;
+        cacheRead: number;
+        cacheWrite: number;
+        total: number;
+    };
+};
+
 export type ExportInput = {
     id?: number;
     title: string;
@@ -64,6 +84,10 @@ export type ExportInput = {
     images?: readonly ExportImage[];
     /** Where an image shows from in this file or bundle; without one, Markdown names the images it leaves out. */
     imageHref?: (image: ExportImage) => string;
+    /** The conversation's token and cost totals, when the caller knows them. */
+    usage?: ExportUsage;
+    /** Each entry's own usage, by entry id. */
+    entryUsage?: Readonly<Record<number, ExportUsage>>;
 };
 
 /** A fenced code block that no backtick run inside `text` can close early. */
@@ -92,87 +116,6 @@ function clipped(text: string): string {
 /** Text for a `<summary>`, which is HTML. */
 const escapeSummary = (text: string) =>
     text.replace(/[&<>]/g, (char) => `&#${char.charCodeAt(0)};`);
-
-/** Text or an attribute for HTML. */
-const escapeHtml = (text: string) =>
-    text.replace(
-        /[&<>"']/g,
-        (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!,
-    );
-
-/** Inline Markdown of one prose run, escaped first; only `https:`/`http:` links become anchors. */
-function inlineMarkdown(text: string): string {
-    return text
-        .split(/(`[^`\n]+`)/g)
-        .map((part) => {
-            if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
-                return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
-            }
-
-            return escapeHtml(part)
-                .replace(
-                    /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
-                    (whole, label: string, address: string) => {
-                        const href = address.replace(/&amp;/g, "&");
-
-                        if (!/^https?:\/\//i.test(href)) {
-                            return whole;
-                        }
-
-                        return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-                    },
-                )
-                .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-                .replace(/(^|[\s(])\*([^*\s][^*\n]*)\*(?=$|[\s).,;:!?])/g, "$1<em>$2</em>");
-        })
-        .join("");
-}
-
-/** A message as HTML: fenced code blocks become `<pre>`, and prose keeps its lines with inline Markdown. */
-function formatText(text: string): string {
-    const lines = text.split("\n");
-    const out: string[] = [];
-    let prose: string[] = [];
-
-    const flush = () => {
-        if (prose.length === 0) {
-            return;
-        }
-
-        out.push(`<div class="text">${inlineMarkdown(prose.join("\n"))}</div>`);
-        prose = [];
-    };
-
-    for (let at = 0; at < lines.length; at++) {
-        const fence = /^```\s*([\w+-]*)\s*$/.exec(lines[at]!);
-
-        if (fence === null) {
-            prose.push(lines[at]!);
-            continue;
-        }
-
-        flush();
-        const code: string[] = [];
-        const language = fence[1] ?? "";
-
-        at++;
-
-        while (at < lines.length && !/^```\s*$/.test(lines[at]!)) {
-            code.push(lines[at]!);
-            at++;
-        }
-
-        const attributes = language === "" ? "" : ` data-language="${language}"`;
-
-        out.push(
-            `<pre class="code"${attributes}><code>${escapeHtml(code.join("\n"))}</code></pre>`,
-        );
-    }
-
-    flush();
-
-    return out.join("\n");
-}
 
 /** One line naming a tool call, for its `<summary>`. HTML-escaped: summaries are HTML. */
 function summary(call: Extract<ClientBlock, { type: "toolCall" }>): string {
@@ -451,316 +394,6 @@ export function transcriptMarkdown(input: ExportInput): string {
     }
 
     return `${sections.join("\n\n")}\n`;
-}
-
-/** Images for HTML: embedded as data URIs unless the caller names where they sit beside the page. */
-function imageSrc(image: ExportImage, href: ((image: ExportImage) => string) | undefined): string {
-    return href === undefined
-        ? `data:${image.mimeType};base64,${image.data.toString("base64")}`
-        : href(image);
-}
-
-function htmlImages(
-    images: readonly ExportImage[],
-    href: ((image: ExportImage) => string) | undefined,
-): string {
-    if (images.length === 0) {
-        return "";
-    }
-
-    return `<div class="images">${images
-        .map(
-            (image, index) =>
-                `<img src="${escapeHtml(imageSrc(image, href))}" alt="Image ${index + 1}" loading="lazy">`,
-        )
-        .join("")}</div>`;
-}
-
-function userHtmlBody(
-    entry: Extract<ClientEntry, { kind: "user" }>,
-    author: string | undefined,
-    images: readonly ExportImage[],
-    href: ((image: ExportImage) => string) | undefined,
-): string {
-    const [written, files] = splitAttachments(entry.text);
-    const body = written.replace(FROM_PREFIX, "").trim();
-    const names =
-        entry.files ??
-        (files ?? "")
-            .split("\n")
-            .map((line) => /\((.*?), /.exec(line)?.[1])
-            .filter((name): name is string => name !== undefined);
-    const parts = [
-        `<div class="role">${escapeHtml(author ?? entry.from ?? "Someone")}</div>`,
-        body === ""
-            ? `<p class="files-only">(files only)</p>`
-            : `<div class="text">${escapeHtml(body)}</div>`,
-    ];
-
-    if (names.length > 0) {
-        parts.push(
-            `<p class="attachments">Attached: ${names
-                .map((name) => `<code>${escapeHtml(name)}</code>`)
-                .join(", ")}</p>`,
-        );
-    }
-
-    parts.push(htmlImages(images, href));
-
-    return parts.filter((part) => part !== "").join("\n");
-}
-
-function userHtml(
-    entry: Extract<ClientEntry, { kind: "user" }>,
-    author: string | undefined,
-    images: readonly ExportImage[],
-    href: ((image: ExportImage) => string) | undefined,
-): string {
-    const inner = userHtmlBody(entry, author, images, href);
-    const presentation = entry.presentation;
-
-    if (presentation === undefined) {
-        return `<section class="message user">\n${inner}\n</section>`;
-    }
-
-    const title = presentationLine(presentation.label, presentation.summary);
-
-    return `<section class="message user presented">\n<details open><summary>${escapeSummary(title)}</summary>\n${inner}\n</details>\n</section>`;
-}
-
-function callHtml(
-    call: Extract<ClientBlock, { type: "toolCall" }>,
-    result: Extract<ClientEntry, { kind: "toolResult" }> | undefined,
-    images: readonly ExportImage[],
-    href: ((image: ExportImage) => string) | undefined,
-): string {
-    const parts: string[] = [];
-
-    for (const part of callParts(call, result)) {
-        if (part.kind === "code" || part.kind === "diff") {
-            const language = part.kind === "diff" ? "diff" : (part.language ?? "");
-            const attributes = language === "" ? "" : ` data-language="${escapeHtml(language)}"`;
-            const className = part.kind === "diff" ? "code diff" : "code";
-
-            parts.push(
-                `<pre class="${className}"${attributes}><code>${escapeHtml(part.text)}</code></pre>`,
-            );
-        } else if (part.kind === "result") {
-            parts.push(
-                `<pre class="output${part.error ? " failed" : ""}">${escapeHtml(part.text)}</pre>`,
-            );
-        } else {
-            parts.push(`<p class="missing">No result: the call did not finish.</p>`);
-        }
-    }
-
-    const attached = htmlImages(images, href);
-
-    if (attached !== "") {
-        parts.push(attached);
-    }
-
-    return parts.join("\n");
-}
-
-const STYLES = `
-:root { color-scheme: light dark; }
-* { box-sizing: border-box; }
-body {
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    line-height: 1.55;
-    background: #f6f7f9;
-    color: #1d232b;
-}
-main { max-width: 860px; margin: 0 auto; padding: 36px 20px 64px; }
-header.page { margin-bottom: 28px; }
-header.page h1 { margin: 0 0 8px; font-size: 1.75rem; line-height: 1.25; }
-header.page p { margin: 4px 0; color: #5b6673; font-size: 0.875rem; }
-code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.9em;
-    background: rgba(127, 127, 127, 0.14);
-    border-radius: 4px;
-    padding: 0.1em 0.35em;
-}
-pre {
-    margin: 0.6em 0;
-    padding: 12px 14px;
-    overflow-x: auto;
-    border-radius: 8px;
-    background: #111820;
-    color: #e6edf3;
-    font-size: 0.85rem;
-    line-height: 1.45;
-}
-pre code { padding: 0; background: none; color: inherit; font-size: inherit; }
-.message { margin: 0 0 18px; padding: 14px 16px; border-radius: 12px; background: #ffffff; border: 1px solid #dfe4ea; }
-.message.user { background: #eef4ff; border-color: #cbdcff; }
-.message.assistant { background: #ffffff; }
-.role { margin-bottom: 6px; font-size: 0.8rem; font-weight: 650; color: #4a5665; }
-.text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.text a { color: inherit; }
-.entry + .entry { margin-top: 10px; }
-.files-only, .attachments, .note { color: #5b6673; font-size: 0.9rem; }
-.attachments code { margin-right: 2px; }
-.images { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
-.images img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid #dfe4ea; }
-.tool { margin: 8px 0; border: 1px solid #dfe4ea; border-radius: 8px; background: #fbfcfd; }
-.tool > summary { cursor: pointer; padding: 8px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; color: #3a4654; overflow-wrap: anywhere; }
-.tool-body { padding: 0 12px 10px; }
-.divider { margin: 20px 0; }
-.divider details, details.presented { border: 1px solid #dfe4ea; border-radius: 8px; padding: 8px 12px; background: #fbfcfd; }
-.divider summary, details.presented > summary { cursor: pointer; color: #4a5665; font-size: 0.88rem; }
-blockquote.error, .error-box { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid #d14343; background: #fff1f1; color: #8a1f1f; border-radius: 4px; }
-.stopped { color: #5b6673; font-style: italic; }
-.message.user.presented details { border: 0; background: none; padding: 0; }
-hr { border: 0; border-top: 1px solid #dfe4ea; margin: 24px 0; }
-.card { margin: 0 0 18px; padding: 12px 14px; border-radius: 10px; background: #ffffff; border: 1px solid #dfe4ea; }
-@media (prefers-color-scheme: dark) {
-    body { background: #10151b; color: #e6edf3; }
-    header.page p, .role, .files-only, .attachments, .note, .divider summary, details.presented > summary { color: #9aa7b4; }
-    .message, .card, .divider details, details.presented, .tool { background: #171e26; border-color: #2b3642; }
-    .message.user { background: #17243a; border-color: #2d456c; }
-    .tool > summary { color: #c3ced9; }
-    pre { background: #0b1016; }
-    blockquote.error, .error-box { background: #331a1c; color: #ffb3b3; }
-    .images img { border-color: #2b3642; }
-}
-`;
-
-export function transcriptHtml(input: ExportInput): string {
-    const results = new Map<string, Extract<ClientEntry, { kind: "toolResult" }>>();
-
-    for (const entry of input.entries) {
-        if (entry.kind === "toolResult") {
-            results.set(entry.callId, entry);
-        }
-    }
-
-    const images = groupImages(input.images);
-    const when = input.exportedAt.toISOString().slice(0, 16).replace("T", " ");
-    const meta = [
-        `Exported from Pi Pocket on ${when} UTC`,
-        `Folder <code>${escapeHtml(input.cwd)}</code>`,
-        ...(input.model === undefined ? [] : [`model <code>${escapeHtml(input.model)}</code>`]),
-    ].join(" · ");
-    const sections: string[] = [];
-    let piSpeaking = false;
-
-    const closeAssistant = () => {
-        if (piSpeaking) {
-            sections.push(`</section>`);
-            piSpeaking = false;
-        }
-    };
-
-    for (const entry of input.entries) {
-        if (entry.kind === "assistant") {
-            const parts: string[] = [];
-
-            for (const block of entry.blocks) {
-                if (block.type === "text") {
-                    parts.push(formatText(block.text));
-                } else if (block.type === "toolCall") {
-                    const result = results.get(block.id);
-                    const attached = result === undefined ? [] : (images.get(result.id) ?? []);
-
-                    parts.push(
-                        `<details class="tool"><summary>${summary(block)}</summary>\n<div class="tool-body">\n${callHtml(block, result, attached, input.imageHref)}\n</div>\n</details>`,
-                    );
-                }
-            }
-
-            if (entry.stopReason === "error") {
-                parts.push(
-                    `<blockquote class="error">Error: ${escapeHtml(entry.error ?? "the model request failed.")}</blockquote>`,
-                );
-            }
-
-            if (entry.stopReason === "aborted") {
-                parts.push(`<p class="stopped">Stopped.</p>`);
-            }
-
-            if (parts.length > 0) {
-                if (!piSpeaking) {
-                    sections.push(
-                        `<section class="message assistant">\n<div class="role">Pi</div>`,
-                    );
-                    piSpeaking = true;
-                }
-
-                sections.push(`<div class="entry">\n${parts.join("\n")}\n</div>`);
-            }
-
-            continue;
-        }
-
-        if (entry.kind === "toolResult" || entry.kind === "turnNote" || entry.kind === "other") {
-            continue;
-        }
-
-        closeAssistant();
-
-        if (entry.kind === "user") {
-            sections.push(
-                userHtml(
-                    entry,
-                    input.authors[entry.id],
-                    images.get(entry.id) ?? [],
-                    input.imageHref,
-                ),
-            );
-        } else if (entry.kind === "compaction") {
-            sections.push(
-                `<details class="divider"><summary>Context compacted</summary>\n${formatText(entry.summary)}\n</details>`,
-            );
-        } else if (entry.kind === "reset") {
-            sections.push(
-                `<hr>\n<div class="divider"><div class="role">New context.</div>${entry.text === undefined ? "" : `\n<div class="text">${escapeHtml(entry.text)}</div>`}\n</div>`,
-            );
-        } else if (entry.kind === "note") {
-            sections.push(
-                `<p class="note"><strong>${escapeHtml(entry.name)}</strong> ${escapeHtml(entry.text)}</p>`,
-            );
-        } else if (entry.kind === "fromPi") {
-            sections.push(
-                `<hr>\n<p class="note">Continued from Pi in the terminal (<code>${escapeHtml(entry.file)}</code>).</p>`,
-            );
-        } else if (entry.kind === "command") {
-            sections.push(
-                `<section class="card command">\n<div><strong>${escapeHtml(entry.name)}</strong> ran <code>/${escapeHtml(entry.command)}</code> (not shown to Pi):</div>\n<pre class="output">${escapeHtml(entry.output)}</pre>\n</section>`,
-            );
-        } else if (entry.kind === "shell") {
-            sections.push(
-                `<section class="card shell">\n<div><strong>${escapeHtml(entry.name)}</strong> ran <code>${escapeHtml(entry.command)}</code>${entry.context ? "" : " (not shown to Pi)"}:</div>\n<pre class="output">${escapeHtml(entry.output.replace(/\s+$/, ""))}</pre>\n</section>`,
-            );
-        }
-        // Tool results show inside their calls; system entries are not for people.
-    }
-
-    closeAssistant();
-
-    return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="Pi Pocket">
-<title>${escapeHtml(input.title)}</title>
-<style>${STYLES}</style>
-</head>
-<body>
-<main>
-<header class="page">
-<h1>${escapeHtml(input.title)}</h1>
-<p>${meta}</p>
-</header>
-${sections.join("\n")}
-</main>
-</body>
-</html>
-`;
 }
 
 export type JsonExportOptions = {

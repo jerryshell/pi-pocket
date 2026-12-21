@@ -376,7 +376,7 @@ const COMMANDS = [
     {
         name: "export",
         args: "[format]",
-        description: "Download this conversation as Markdown, HTML, JSON, or ZIP",
+        description: "Download this conversation as Markdown, HTML, JSON, JSONL, or ZIP",
         run: (arg) => {
             const requested = arg.trim().toLowerCase();
             const formats = {
@@ -385,13 +385,15 @@ const COMMANDS = [
                 markdown: "markdown",
                 html: "html",
                 json: "json",
+                jsonl: "jsonl",
+                ndjson: "jsonl",
                 zip: "zip",
             };
             const format = formats[requested];
 
             if (format === undefined) {
                 throw new Error(
-                    "Export as markdown, html, json, or zip: /export [markdown|html|json|zip]",
+                    "Export as markdown, html, json, jsonl, or zip: /export [markdown|html|json|jsonl|zip]",
                 );
             }
 

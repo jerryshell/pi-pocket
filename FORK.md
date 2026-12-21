@@ -356,22 +356,39 @@ Merge: `titles.ts`, `commands.ts`, `commands/sessions.ts`, `http/api.ts`, `web/a
 
 ## Session export formats
 
-Upstream exports a session as Markdown only. The fork also exports a styled HTML page, structured JSON, and a ZIP
-bundle with the transcript's images.
+Upstream exports a session as Markdown only. The fork also exports an interactive HTML viewer modeled after Pi's HTML
+export, structured JSON, Pi session JSONL, and a ZIP bundle with Markdown, HTML, JSON, and the transcript's images.
 
-- `GET /api/c/:id/export?format=markdown|html|json|zip` sends the file as an attachment; no format (or `markdown`)
-  is upstream's Markdown response, and the same access check who can see the session applies. An unknown format is a 400.
-- Markdown keeps upstream's transcript and names images when it has no place to embed them. HTML embeds images as
-  data URIs, JSON records their mime type, size, and base64 bytes, and the ZIP holds `conversation.md`,
-  `conversation.html`, `conversation.json`, and `images/entry-<id>-<index>.<ext>`, with relative paths in all three.
-- The session menu's **Export conversation…** and the launcher open a sheet with the four formats. `/export` keeps
-  downloading Markdown directly; `/export html`, `/export json`, and `/export zip` download the others.
+- `GET /api/c/:id/export?format=markdown|html|json|jsonl|zip` sends the file as an attachment; no format (or
+  `markdown`) is upstream's Markdown response, and the same access check who can see the session applies. An unknown
+  format is a 400.
+- Markdown keeps upstream's transcript and names images when it has no place to embed them; it leaves Pi's thinking
+  out.
+- HTML is a self-contained interactive viewer modeled after Pi coding agent's HTML export (`src/core/export-html/`):
+  a sidebar with search and filters (Default, No-tools, User, All), a resizable sidebar and mobile drawer, header
+  totals (date, models, messages, tool calls, tokens, cost from the conversation's `pi.usage` and entries), T/O/H
+  toggles for thinking, tool output, and hidden messages, copy links to entries, an image preview, deep links
+  (`#entry-<id>`, `?targetId=…`), and a **↓ JSONL** download reconstructed from the embedded session data. Markdown is
+  rendered with `marked` (raw HTML and unsafe links are escaped/filtered) and syntax-colored with `web/highlight.js`;
+  images are data URIs (relative paths inside a ZIP). Thinking blocks are included behind the T toggle.
+- JSON records entries, authors, metadata, and base64 image data. JSONL is Pi's session file format (version 3):
+  header `{type:"session",version:3,id,timestamp,cwd}`, a `session_info` title, `message` entries for user, assistant,
+  toolResult, and bashExecution records, `compaction` entries, and `custom_message` entries for Pi Pocket's reset,
+  note, turn-note, from-pi, and extension-command entries; authors, files, presentation labels, and usage ride along
+  as fields. It opens in Pi's `SessionManager`, and images are base64 (relative `href`s inside a ZIP HTML).
+- The ZIP holds `conversation.md`, `conversation.html`, `conversation.json`, and
+  `images/entry-<id>-<index>.<ext>`, with relative paths in the three files.
+- The session menu's **Export conversation…** and the launcher open a sheet with the five formats. `/export` keeps
+  downloading Markdown directly; `/export html`, `/export json`, `/export jsonl`, and `/export zip` download the others.
 
-Code: `src/server/export.ts`, `src/server/transcripts.ts` (`exportConversation`, `exportMarkdown`),
-`src/server/http/conversation-routes.ts`, `web/sheets/export.js` (new), `web/sheets.js`, `web/sheets/menu.js`,
-`web/launcher.js`, `web/commands.js`. Tests: `test/export.test.ts` and `test/sessions.test.ts`.
-Merge: `export.ts`, `transcripts.ts`, `http/conversation-routes.ts`, `web/sheets.js`, `web/sheets/menu.js`,
-`web/launcher.js`, `web/commands.js`, and `web/sheets/export.js` (new).
+Code: `src/server/export.ts`, `src/server/export-session.ts` (new), `src/server/export-html.ts` (new),
+`src/server/export-html/viewer.css` and `viewer.js` (new), `src/server/transcripts.ts` (`exportConversation`,
+`exportMarkdown`, usage totals), `src/server/http/conversation-routes.ts`, `web/highlight.d.ts` (new),
+`web/sheets/export.js` (new), `web/sheets.js`, `web/sheets/menu.js`, `web/launcher.js`, `web/commands.js`. Tests:
+`test/export.test.ts`, `test/export-ui.test.ts`, and `test/sessions.test.ts`.
+Merge: `export.ts`, `export-session.ts` (new), `export-html.ts` (new), `export-html/` (new), `transcripts.ts`,
+`http/conversation-routes.ts`, `web/highlight.d.ts` (new), `web/sheets.js`, `web/sheets/menu.js`, `web/launcher.js`,
+`web/commands.js`, and `web/sheets/export.js` (new).
 
 ## Merging
 

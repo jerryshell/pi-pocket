@@ -449,7 +449,7 @@ function actionItems() {
             },
         conversation && {
             label: "Export conversation…",
-            detail: "Markdown, HTML, JSON, or ZIP",
+            detail: "Markdown, HTML, JSON, JSONL, or ZIP",
             keywords: "download save backup",
             icon: "download",
             run: () => openSheet({ type: "export" }),

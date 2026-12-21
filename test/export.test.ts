@@ -1,4 +1,4 @@
-// Conversation export: Markdown, a standalone HTML page, structured JSON, and a ZIP bundle with the images.
+// Conversation export: Markdown, an interactive HTML page, structured JSON, Pi session JSONL, and a ZIP bundle.
 import {
     cleanUp,
     lastText,
@@ -15,14 +15,17 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { inflateRawSync } from "node:zlib";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import {
     transcriptHtml,
     transcriptJson,
+    transcriptJsonl,
     transcriptMarkdown,
     type ExportInput,
 } from "../src/server/export.ts";
+import { renderMarkdown } from "../src/server/export-html.ts";
 import type { ClientEntry } from "../src/server/projection.ts";
 import { issueUpload } from "../src/server/upload-references.ts";
 
@@ -140,6 +143,7 @@ test("the format writers escape text, fold tool calls, and include or name image
             id: 2,
             kind: "assistant",
             blocks: [
+                { type: "thinking", text: "plan <b>first</b>" },
                 {
                     type: "text",
                     text: "Answer <i>here</i> and **bold** code `x<y>`\n\n```js\nconst a = 1 < 2;\n```",
@@ -201,6 +205,13 @@ test("the format writers escape text, fold tool calls, and include or name image
                 path: "images/entry-1-0.png",
             },
         ],
+        usage: {
+            input: 1000,
+            output: 500,
+            cacheRead: 200,
+            cacheWrite: 0,
+            cost: { input: 0.01, output: 0.02, cacheRead: 0.001, cacheWrite: 0, total: 0.031 },
+        },
     };
     const markdown = transcriptMarkdown(input);
 
@@ -221,34 +232,65 @@ test("the format writers escape text, fold tool calls, and include or name image
 
     const page = transcriptHtml(input);
 
+    assert.match(page, /^<!doctype html>/);
     assert.match(page, /<title>Test &lt;script&gt;title&lt;\/script&gt; &amp; more<\/title>/);
-    assert.doesNotMatch(page, /<script>/);
+    assert.doesNotMatch(page, /<script>alert/);
+    assert.doesNotMatch(page, /<b>world<\/b>/);
+    assert.match(page, /id="tree-search"/);
+    assert.match(page, /data-filter="no-tools"/);
+    assert.match(page, /id="tree-container"/);
+    assert.match(page, /data-target="tool-call-c1"/);
+    assert.match(page, /data-action="toggle-thinking"/);
+    assert.match(page, /data-action="toggle-tools"/);
+    assert.match(page, /data-action="toggle-hidden-messages"/);
+    assert.match(page, /data-action="download-jsonl"/);
+    assert.match(page, /id="session-jsonl"/);
+    assert.match(page, /<script type="text\/javascript">/);
+    assert.match(page, /↑1\.0k/);
+    assert.match(page, /↓500/);
+    assert.match(page, /R200/);
+    assert.match(page, /\$0\.031/);
+    assert.match(page, /Models:<\/span><span class="info-value">faux\/faux-1<\/span>/);
     assert.match(
         page,
-        /Hi &lt;b&gt;world&lt;\/b&gt; &amp; &lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/,
+        /Hi &lt;b&gt;world&lt;\/b&gt; &amp; &lt;script&gt;alert\("x"\)&lt;\/script&gt;/,
     );
     assert.match(
         page,
         /Answer &lt;i&gt;here&lt;\/i&gt; and <strong>bold<\/strong> code <code>x&lt;y&gt;<\/code>/,
     );
-    assert.match(
-        page,
-        /<pre class="code" data-language="js"><code>const a = 1 &lt; 2;<\/code><\/pre>/,
-    );
+    assert.match(page, /<pre data-lang="js"><code class="hl">/);
+    assert.match(page, /<span class="hl-kw">const<\/span> a/);
+    assert.match(page, /plan &lt;b&gt;first&lt;\/b&gt;/);
+    assert.match(page, /class="thinking-text"/);
+    assert.match(page, /class="thinking-collapsed"/);
+    assert.doesNotMatch(markdown, /plan <b>first<\/b>/);
     assert.match(page, /data:image\/png;base64,/);
-    assert.match(page, /<details class="tool"><summary>bash: printf '&#60;x&#62;'<\/summary>/);
-    assert.match(page, /<pre class="output failed">&lt;output&gt;<\/pre>/);
+    assert.match(page, /<div class="tool-execution error" id="tool-call-c1">/);
+    assert.match(page, /\$ printf &#39;&lt;x&gt;&#39;/);
+    assert.match(page, /<pre>&lt;output&gt;<\/pre>/);
     assert.match(page, /After the call/);
-    assert.equal(page.match(/<section class="message assistant">/g)?.length, 2);
+    assert.equal(page.match(/<div class="assistant-message"/g)?.length, 3);
     assert.match(page, /Error: boom &lt;bad&gt;/);
     assert.match(page, /Context compacted/);
-    assert.match(page, /New context\.[\s\S]*Carry this/);
-    assert.match(page, /<strong>Ada<\/strong> commented/);
-    assert.match(page, /echo hi/);
-    assert.match(
-        transcriptHtml({ ...input, imageHref: (image) => image.path }),
-        /src="images\/entry-1-0\.png"/,
-    );
+    assert.match(page, /Short &lt;summary&gt;/);
+    assert.match(page, /New context[\s\S]*Carry this/);
+    assert.match(page, /<strong>Ada<\/strong> <span>commented<\/span>/);
+    assert.match(page, /\$ echo hi/);
+    assert.match(page, /class="tool-execution success" id="entry-7"/);
+    const pageWithPaths = transcriptHtml({
+        ...input,
+        imageHref: (image) => image.path,
+    });
+
+    assert.match(pageWithPaths, /src="images\/entry-1-0\.png"/);
+    const embedded = pageWithPaths.match(/id="session-jsonl"[^>]*>([^<]+)</);
+
+    assert.ok(embedded?.[1]);
+    const embeddedJsonl = Buffer.from(embedded[1], "base64").toString("utf8");
+
+    assert.match(embeddedJsonl, /"href":"images\/entry-1-0\.png"/);
+    assert.doesNotMatch(embeddedJsonl, /"data":"iVBORw0KGgo/);
 
     const json = JSON.parse(transcriptJson(input)) as {
         format: string;
@@ -276,9 +318,122 @@ test("the format writers escape text, fold tool calls, and include or name image
 
     assert.equal(bundled.images[0]!.data, undefined);
     assert.equal(bundled.images[0]!.path, "images/entry-1-0.png");
+
+    const jsonl = transcriptJsonl(input);
+    const lines = jsonl
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    assert.equal(lines.length, entries.length + 2);
+    assert.deepEqual(lines[0], {
+        type: "session",
+        version: 3,
+        id: "pocket-42",
+        timestamp: "2026-01-02T03:04:00.000Z",
+        cwd: "/work",
+    });
+    assert.deepEqual(lines[1], {
+        type: "session_info",
+        id: "session-info",
+        parentId: null,
+        timestamp: "2026-01-02T03:04:00.000Z",
+        name: "Test <script>title</script> & more",
+    });
+
+    let parentId = "session-info";
+
+    for (const line of lines.slice(2)) {
+        assert.equal(line.parentId, parentId);
+        parentId = line.id as string;
+    }
+
+    const userEntry = lines.find(
+        (line) => line.type === "message" && (line.message as { role?: string }).role === "user",
+    ) as { message: Record<string, unknown> };
+
+    assert.equal(userEntry.message.author, "Ada");
+    assert.deepEqual(userEntry.message.files, ["note.txt"]);
+    assert.equal(
+        (userEntry.message.content as { type: string; text?: string }[])[0]!.text,
+        'Hi <b>world</b> & <script>alert("x")</script>',
+    );
+    assert.equal(
+        (userEntry.message.content as { type: string; data?: string }[])[1]!.data,
+        PNG.toString("base64"),
+    );
+
+    const assistantEntry = lines.find(
+        (line) =>
+            line.type === "message" &&
+            (line.message as { role?: string }).role === "assistant" &&
+            Array.isArray((line.message as { content?: unknown[] }).content) &&
+            (line.message as { content: { type?: string }[] }).content.some(
+                (block) => block.type === "toolCall",
+            ),
+    ) as { message: { content: Record<string, unknown>[] } };
+    const blocks = assistantEntry.message.content;
+
+    assert.deepEqual(blocks[0], { type: "thinking", thinking: "plan <b>first</b>" });
+    assert.equal(blocks[2]!.type, "toolCall");
+    assert.equal(blocks[2]!.name, "bash");
+    assert.deepEqual(blocks[2]!.arguments, { command: "printf '<x>'" });
+
+    const resultEntry = lines.find(
+        (line) =>
+            line.type === "message" && (line.message as { role?: string }).role === "toolResult",
+    ) as { message: { toolCallId: string; isError: boolean } };
+
+    assert.equal(resultEntry.message.toolCallId, "c1");
+    assert.equal(resultEntry.message.isError, true);
+
+    const shellEntry = lines.find(
+        (line) =>
+            line.type === "message" && (line.message as { role?: string }).role === "bashExecution",
+    ) as { message: Record<string, unknown> };
+
+    assert.equal(shellEntry.message.command, "echo hi");
+    assert.equal(shellEntry.message.author, "Ada");
+
+    const custom = lines.filter((line) => line.type === "custom_message");
+    const customTypes = custom.map((line) => line.customType);
+
+    assert.ok(customTypes.includes("pocket.reset"));
+    assert.ok(customTypes.includes("pocket.note"));
+    assert.ok(lines.some((line) => line.type === "compaction"));
+
+    const bundledJsonl = transcriptJsonl({ ...input, imageHref: (image) => image.path });
+
+    assert.match(bundledJsonl, /"href":"images\/entry-1-0\.png"/);
+    assert.doesNotMatch(bundledJsonl, /"data":"iVBORw0KGgo/);
+
+    // Pi's own SessionManager opens the file and reads its title, branch, and context.
+    const file = join(work, "exported-session.jsonl");
+
+    writeFileSync(file, jsonl);
+    const manager = SessionManager.open(file);
+
+    assert.equal(manager.getSessionName(), input.title);
+    assert.equal(manager.getEntries().length, entries.length + 1);
+    assert.equal(manager.getBranch().length, entries.length + 1);
+    const contextMessages = manager.buildSessionContext().messages;
+
+    assert.ok(contextMessages.length > 0);
+    assert.ok(contextMessages.some((message) => message.role === "assistant"));
 });
 
-test("a conversation exports as Markdown, HTML, JSON, or a ZIP bundle with its images", async () => {
+test("exported Markdown escapes raw HTML and unsafe links", () => {
+    const rendered = renderMarkdown(
+        '<b>raw</b> [bad](javascript:alert(1)) ![bad image](data:image/svg+xml,<svg onload="alert(1)">) [good](https://example.com)',
+    );
+
+    assert.match(rendered, /&lt;b&gt;raw&lt;\/b&gt;/);
+    assert.doesNotMatch(rendered, /javascript:/);
+    assert.doesNotMatch(rendered, /<img/);
+    assert.match(rendered, /<a href="https:\/\/example\.com"/);
+});
+
+test("a conversation exports as Markdown, HTML, JSON, JSONL, or a ZIP bundle with its images", async () => {
     const markdown = await exportRequest();
 
     assert.equal(markdown.status, 200);
@@ -308,11 +463,16 @@ test("a conversation exports as Markdown, HTML, JSON, or a ZIP bundle with its i
 
     assert.match(page, /^<!doctype html>/);
     assert.doesNotMatch(page, /<script>/);
-    assert.match(page, /&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
+    assert.match(page, /&lt;script&gt;alert\("x"\)&lt;\/script&gt;/);
     assert.match(page, /note body &lt;raw&gt;/);
     assert.match(page, /read it: &lt;b&gt;note&lt;\/b&gt;/);
-    assert.match(page, /New context\.[\s\S]*keep the checklist/);
+    assert.match(page, /New context[\s\S]*keep the checklist/);
     assert.match(page, /data:image\/png;base64,/);
+    assert.match(page, /class="tool-execution success"/);
+    assert.match(page, /class="user-message"/);
+    assert.match(page, /class="assistant-message"/);
+    assert.match(page, /id="session-jsonl"/);
+    assert.match(page, new RegExp(`data-name="pocket-${id}"`));
 
     const json = await exportRequest("?format=json");
 
@@ -342,6 +502,40 @@ test("a conversation exports as Markdown, HTML, JSON, or a ZIP bundle with its i
     assert.equal(data.images.length, 1);
     assert.equal(data.images[0]!.mimeType, "image/png");
     assert.equal(data.images[0]!.data, PNG.toString("base64"));
+
+    const jsonl = await exportRequest("?format=jsonl");
+
+    assert.equal(jsonl.status, 200);
+    assert.match(jsonl.headers.get("content-type") ?? "", /^application\/x-ndjson/);
+    assert.match(
+        jsonl.headers.get("content-disposition") ?? "",
+        /^attachment; filename=".+\.jsonl"$/,
+    );
+    assert.equal(jsonl.headers.get("x-content-type-options"), "nosniff");
+    const jsonlLines = (await jsonl.text())
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    assert.equal(jsonlLines[0]!.type, "session");
+    assert.equal(jsonlLines[0]!.version, 3);
+    assert.equal(jsonlLines[0]!.id, `pocket-${id}`);
+    assert.ok(
+        jsonlLines.some(
+            (line) =>
+                line.type === "message" &&
+                (line.message as { role?: string }).role === "assistant" &&
+                (line.message as { content?: { type: string }[] }).content?.some(
+                    (block) => block.type === "toolCall",
+                ),
+        ),
+    );
+    assert.ok(
+        jsonlLines.some(
+            (line) =>
+                line.type === "message" && (line.message as { role?: string }).role === "user",
+        ),
+    );
 
     const zip = await exportRequest("?format=zip");
 

@@ -533,7 +533,7 @@ export async function conversationRoutes(
         const format = parseExportFormat(url.searchParams.get("format") ?? "markdown");
 
         if (format === undefined) {
-            throw new HttpError(400, "format must be markdown, html, json, or zip");
+            throw new HttpError(400, "format must be markdown, html, json, jsonl, or zip");
         }
 
         const exported = await app.transcripts.exportConversation(id, user, format);

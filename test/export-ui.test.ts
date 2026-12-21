@@ -1,7 +1,9 @@
-// The session menu opens the export sheet, whose four links download each format of the open session.
+// The session menu opens the export sheet, whose five links download each format of the open session.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import {
     cleanUp,
@@ -18,7 +20,7 @@ import { findBrowser } from "../src/server/browser/discovery.ts";
 import { VIEWPORTS } from "../src/server/browser/viewport.ts";
 import { createHandler } from "../src/server/http.ts";
 
-test("the session menu exports a conversation in four formats", async (t) => {
+test("the session menu exports a conversation in five formats", async (t) => {
     if (!findBrowser()) {
         t.skip("Chromium not installed");
 
@@ -80,11 +82,57 @@ test("the session menu exports a conversation in four formats", async (t) => {
 
     assert.deepEqual(
         links.map((each) => each.label),
-        ["Markdown", "HTML page", "JSON", "ZIP bundle"],
+        ["Markdown", "HTML page", "JSON", "JSONL", "ZIP bundle"],
     );
     assert.ok(links.every((each) => each.download));
     assert.deepEqual(
         links.map((each) => each.href),
-        ["markdown", "html", "json", "zip"].map((format) => `/api/c/${id}/export?format=${format}`),
+        ["markdown", "html", "json", "jsonl", "zip"].map(
+            (format) => `/api/c/${id}/export?format=${format}`,
+        ),
+    );
+
+    const exported = await page.evaluate(
+        `return await fetch("/api/c/${id}/export?format=html").then((response) => response.text());`,
+    );
+    const file = join(root, "export-viewer.html");
+
+    writeFileSync(file, exported);
+    const viewer = await browsers.open(2);
+
+    await viewer.setViewport(VIEWPORTS.desktop);
+
+    const opened = await viewer.navigate(pathToFileURL(file).href);
+
+    assert.equal(opened.error, undefined);
+    await until(
+        async () =>
+            (await viewer.evaluate(
+                `return String(/^\\d+ \\/ \\d+ entries$/.test(document.getElementById("tree-status").textContent))`,
+            )) === "true",
+        "the export viewer filtered its sidebar",
+    );
+    await viewer.evaluate(`document.querySelector('[data-filter="user-only"]').click();`);
+
+    const visible = Number(
+        await viewer.evaluate(
+            `return Array.from(document.querySelectorAll(".tree-node")).filter((node) => !node.hidden).length`,
+        ),
+    );
+
+    assert.equal(visible, 1);
+    await viewer.evaluate(`document.querySelector('[data-action="toggle-thinking"]').click();`);
+    assert.equal(
+        await viewer.evaluate(`return String(document.body.classList.contains("hide-thinking"))`),
+        "true",
+    );
+    await viewer.evaluate(
+        `document.querySelector('[data-action="toggle-hidden-messages"]').click();`,
+    );
+    assert.equal(
+        await viewer.evaluate(
+            `return String(document.body.classList.contains("show-hidden-messages"))`,
+        ),
+        "true",
     );
 });

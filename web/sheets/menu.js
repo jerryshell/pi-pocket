@@ -725,7 +725,7 @@ function commands() {
                 item(
                     "Export conversation…",
                     () => openSheet({ type: "export" }),
-                    "Markdown, HTML, JSON, or ZIP",
+                    "Markdown, HTML, JSON, JSONL, or ZIP",
                 ),
             session &&
                 steer &&

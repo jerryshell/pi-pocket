@@ -18,9 +18,11 @@ import {
     type ExportFormat,
     type ExportImage,
     type ExportInput,
+    type ExportUsage,
     exportImagePath,
     transcriptHtml,
     transcriptJson,
+    transcriptJsonl,
     transcriptMarkdown,
 } from "./export.ts";
 import { presentationOptions } from "./entry-presentation.ts";
@@ -36,8 +38,82 @@ const EXPORT_TYPES: Record<ExportFormat, { extension: string; contentType: strin
     markdown: { extension: "md", contentType: "text/markdown; charset=utf-8" },
     html: { extension: "html", contentType: "text/html; charset=utf-8" },
     json: { extension: "json", contentType: "application/json; charset=utf-8" },
+    jsonl: { extension: "jsonl", contentType: "application/x-ndjson; charset=utf-8" },
     zip: { extension: "zip", contentType: "application/zip" },
 };
+
+const ZERO_USAGE = (): ExportUsage => ({
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+});
+
+function numberField(value: unknown): number {
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** The token and cost usage of one stored record's model messages. */
+function recordUsage(record: { model?: readonly unknown[] }): ExportUsage | undefined {
+    if (record.model === undefined || record.model.length === 0) {
+        return undefined;
+    }
+
+    const total = ZERO_USAGE();
+    let found = false;
+
+    for (const message of record.model) {
+        const usage = (message as { usage?: unknown } | undefined)?.usage;
+
+        if (typeof usage !== "object" || usage === null) {
+            continue;
+        }
+
+        const fields = usage as Record<string, unknown>;
+        const cost =
+            typeof fields.cost === "object" && fields.cost !== null
+                ? (fields.cost as Record<string, unknown>)
+                : {};
+        const input = numberField(fields.input);
+        const output = numberField(fields.output);
+        const cacheRead = numberField(fields.cacheRead);
+        const cacheWrite = numberField(fields.cacheWrite);
+        const costInput = numberField(cost.input);
+        const costOutput = numberField(cost.output);
+        const costCacheRead = numberField(cost.cacheRead);
+        const costCacheWrite = numberField(cost.cacheWrite);
+        const costTotal =
+            typeof cost.total === "number" && Number.isFinite(cost.total)
+                ? cost.total
+                : costInput + costOutput + costCacheRead + costCacheWrite;
+
+        found = true;
+        total.input += input;
+        total.output += output;
+        total.cacheRead += cacheRead;
+        total.cacheWrite += cacheWrite;
+        total.cost.input += costInput;
+        total.cost.output += costOutput;
+        total.cost.cacheRead += costCacheRead;
+        total.cost.cacheWrite += costCacheWrite;
+        total.cost.total += costTotal;
+    }
+
+    return found ? total : undefined;
+}
+
+function addUsage(target: ExportUsage, value: ExportUsage): void {
+    target.input += value.input;
+    target.output += value.output;
+    target.cacheRead += value.cacheRead;
+    target.cacheWrite += value.cacheWrite;
+    target.cost.input += value.cost.input;
+    target.cost.output += value.cost.output;
+    target.cost.cacheRead += value.cost.cacheRead;
+    target.cost.cacheWrite += value.cost.cacheWrite;
+    target.cost.total += value.cost.total;
+}
 
 function exportSlug(title: string): string {
     return (
@@ -322,12 +398,22 @@ export class Transcripts {
 
         const entries: ClientEntry[] = [];
         const images: ExportImage[] = [];
+        const usage = ZERO_USAGE();
+        const entryUsage: Record<number, ExportUsage> = {};
         let cursor: Cursor | undefined;
 
         do {
             const page = await conversation.entries({}, 256, cursor, context);
 
             for (const record of page.items) {
+                const entryId = record.id as unknown as number;
+                const used = recordUsage(record);
+
+                if (used !== undefined) {
+                    addUsage(usage, used);
+                    entryUsage[entryId] = used;
+                }
+
                 const entry = this.#project(record, true, authorIds);
 
                 if (entry === undefined) {
@@ -359,7 +445,6 @@ export class Transcripts {
                         continue;
                     }
 
-                    const entryId = record.id as unknown as number;
                     const path = exportImagePath(entryId, index, part.mimeType);
 
                     if (path === undefined) {
@@ -395,10 +480,12 @@ export class Transcripts {
             entries,
             authors,
             images,
+            usage,
+            entryUsage,
         };
     }
 
-    /** A session as a downloadable file: Markdown, HTML, JSON, or a ZIP bundle with all three and its images. */
+    /** A session as a downloadable file: Markdown, HTML, JSON, JSONL, or a ZIP bundle with all three and its images. */
     async exportConversation(
         id: ConversationId,
         user: User,
@@ -414,19 +501,15 @@ export class Transcripts {
         }
 
         if (format === "html") {
-            return {
-                filename,
-                body: transcriptHtml({
-                    ...input,
-                    imageHref: (image) =>
-                        `data:${image.mimeType};base64,${image.data.toString("base64")}`,
-                }),
-                contentType,
-            };
+            return { filename, body: transcriptHtml(input), contentType };
         }
 
         if (format === "json") {
             return { filename, body: transcriptJson(input, { inlineImages: true }), contentType };
+        }
+
+        if (format === "jsonl") {
+            return { filename, body: transcriptJsonl(input), contentType };
         }
 
         const entries = [

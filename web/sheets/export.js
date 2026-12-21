@@ -1,5 +1,5 @@
-// Exporting a conversation: Markdown for reading, HTML for a browser, JSON for tools and backup, or one ZIP bundle
-// with all three and the transcript's images.
+// Exporting a conversation: Markdown for reading, an interactive HTML viewer, JSON for tools and backup, a Pi session
+// JSONL file, or one ZIP bundle with Markdown, HTML, JSON, and the transcript's images.
 import { closeSheet, store } from "../store.js";
 import { html, Sheet } from "../ui.js";
 
@@ -12,12 +12,17 @@ const FORMATS = [
     {
         format: "html",
         label: "HTML page",
-        hint: "Styled page that opens in any browser, images included.",
+        hint: "Interactive viewer: sidebar, search, thinking and tool toggles, images.",
     },
     {
         format: "json",
         label: "JSON",
         hint: "Structured entries, authors, and image data for tools or backup.",
+    },
+    {
+        format: "jsonl",
+        label: "JSONL",
+        hint: "Pi session format (JSON Lines) for Pi and compatible tools.",
     },
     {
         format: "zip",
@@ -36,7 +41,7 @@ export function ExportSheet() {
     return html`<${Sheet} title="Export conversation" onClose=${closeSheet} size="form">
         <p class="muted small">
             The whole history, including inherited messages and tool calls. Images are included in HTML,
-            JSON, and the ZIP bundle.
+            JSON, and the ZIP bundle. HTML opens with a sidebar, search, and toggles for thinking and tools.
         </p>
         <div class="sheet-list" data-section="export-formats">
             ${FORMATS.map(
@@ -51,8 +56,8 @@ export function ExportSheet() {
             )}
         </div>
         <p class="muted small">
-            <code>/export markdown</code>, <code>/export html</code>, <code>/export json</code>, or
-            <code>/export zip</code> downloads one directly.
+            <code>/export markdown</code>, <code>/export html</code>, <code>/export json</code>,
+            <code>/export jsonl</code>, or <code>/export zip</code> downloads one directly.
         </p>
     <//>`;
 }
