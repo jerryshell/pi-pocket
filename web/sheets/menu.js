@@ -722,10 +722,11 @@ function commands() {
                     "this browser",
                 ),
             conversation &&
-                html`<a class="list-item" href=${`/api/c/${conversation.id}/export`} download>
-                    <span>Export as Markdown</span>
-                    <span class="muted small">full history</span>
-                </a>`,
+                item(
+                    "Export conversation…",
+                    () => openSheet({ type: "export" }),
+                    "Markdown, HTML, JSON, or ZIP",
+                ),
             session &&
                 steer &&
                 item(conversation.archived ? "Unarchive" : "Archive", () => {

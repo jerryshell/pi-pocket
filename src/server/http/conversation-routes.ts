@@ -9,6 +9,7 @@ import { artifactDownload } from "../artifact-download.ts";
 import { readState, writeState } from "../artifact-state.ts";
 import { deleteArtifact, deleteArtifactVersion } from "../artifacts.ts";
 import { outcome } from "../background.ts";
+import { parseExportFormat } from "../export.ts";
 import { readJobSupervision } from "../job-supervision.ts";
 import { openNoFollow } from "../no-follow.ts";
 import type { Attachment, SubmitRequest } from "../commands.ts";
@@ -529,10 +530,17 @@ export async function conversationRoutes(
     }
 
     if (third === "export" && method === "GET") {
-        const { filename, markdown } = await app.transcripts.exportMarkdown(id, user);
+        const format = parseExportFormat(url.searchParams.get("format") ?? "markdown");
 
-        return send(response, 200, markdown, "text/markdown; charset=utf-8", {
-            "content-disposition": `attachment; filename="${filename}"`,
+        if (format === undefined) {
+            throw new HttpError(400, "format must be markdown, html, json, or zip");
+        }
+
+        const exported = await app.transcripts.exportConversation(id, user, format);
+
+        return send(response, 200, exported.body, exported.contentType, {
+            "content-disposition": `attachment; filename="${exported.filename}"`,
+            "x-content-type-options": "nosniff",
         });
     }
 

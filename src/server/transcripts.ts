@@ -1,6 +1,7 @@
 /**
  * A conversation's stored history, as people read it: single entries (its own, or ones a fork inherited), the images
- * in them, what came before the active context, and the whole session as Markdown.
+ * in them, what came before the active context, and the whole session exported as Markdown, HTML, JSON, or a ZIP
+ * bundle with its images.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type {
@@ -13,14 +14,40 @@ import type {
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { AuthorsDoc } from "./docs.ts";
-import { transcriptMarkdown } from "./export.ts";
+import {
+    type ExportFormat,
+    type ExportImage,
+    type ExportInput,
+    exportImagePath,
+    transcriptHtml,
+    transcriptJson,
+    transcriptMarkdown,
+} from "./export.ts";
 import { presentationOptions } from "./entry-presentation.ts";
 import { homePath } from "./paths.ts";
 import { type ClientEntry, projectEntry } from "./projection.ts";
+import { zip } from "./zip.ts";
 
 const context = BACKGROUND_CONTEXT;
 /** How far before the transcript a jump window may start and still join it; the client's history page size. */
 const HISTORY_JOIN = 400;
+
+const EXPORT_TYPES: Record<ExportFormat, { extension: string; contentType: string }> = {
+    markdown: { extension: "md", contentType: "text/markdown; charset=utf-8" },
+    html: { extension: "html", contentType: "text/html; charset=utf-8" },
+    json: { extension: "json", contentType: "application/json; charset=utf-8" },
+    zip: { extension: "zip", contentType: "application/zip" },
+};
+
+function exportSlug(title: string): string {
+    return (
+        title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 60) || "session"
+    );
+}
 
 type AuthorMap = Readonly<Record<string, string>>;
 
@@ -283,24 +310,82 @@ export class Transcripts {
         return { entries: entries.reverse(), last };
     }
 
-    /** A session as a Markdown file: its whole history, with who wrote what. */
-    async exportMarkdown(
-        id: ConversationId,
-        user: User,
-    ): Promise<{ filename: string; markdown: string }> {
-        this.#app.requireSee(user, id);
-        const entries = await this.allEntries(id, true);
+    /** The whole conversation as export input: full entries, names, metadata, and images. */
+    async #exportInput(id: ConversationId): Promise<ExportInput> {
+        const conversation = await this.#app.conversation(id);
+        const authorIds = await this.#authors(id);
         const authors: Record<number, string> = {};
 
-        for (const [entryId, userId] of Object.entries(
-            (await this.#app.harness.snapshot(AuthorsDoc, id, context))?.entries ?? {},
-        )) {
+        for (const [entryId, userId] of Object.entries(authorIds)) {
             authors[Number(entryId)] = this.#app.config.userById(userId)?.name ?? "Someone";
         }
 
+        const entries: ClientEntry[] = [];
+        const images: ExportImage[] = [];
+        let cursor: Cursor | undefined;
+
+        do {
+            const page = await conversation.entries({}, 256, cursor, context);
+
+            for (const record of page.items) {
+                const entry = this.#project(record, true, authorIds);
+
+                if (entry === undefined) {
+                    continue;
+                }
+
+                entries.push(entry);
+
+                const count =
+                    entry.kind === "user"
+                        ? entry.images
+                        : entry.kind === "toolResult"
+                          ? (entry.images ?? 0)
+                          : 0;
+                const content = (record.model?.[0] as { content?: unknown } | undefined)?.content;
+
+                if (count === 0 || !Array.isArray(content)) {
+                    continue;
+                }
+
+                const parts = (
+                    content as { type?: unknown; data?: unknown; mimeType?: unknown }[]
+                ).filter((part) => part?.type === "image");
+
+                for (let index = 0; index < parts.length && index < count; index++) {
+                    const part = parts[index]!;
+
+                    if (typeof part.data !== "string" || typeof part.mimeType !== "string") {
+                        continue;
+                    }
+
+                    const entryId = record.id as unknown as number;
+                    const path = exportImagePath(entryId, index, part.mimeType);
+
+                    if (path === undefined) {
+                        continue;
+                    }
+
+                    images.push({
+                        entryId,
+                        index,
+                        mimeType: part.mimeType,
+                        data: Buffer.from(part.data, "base64"),
+                        path,
+                    });
+                }
+            }
+
+            cursor = page.next;
+        } while (cursor !== undefined);
+
+        entries.reverse();
+
         const agent = await this.#app.agentState(id);
         const title = await this.#app.conversationTitle(id);
-        const markdown = transcriptMarkdown({
+
+        return {
+            id: Number(id),
             title,
             cwd: homePath(this.#app.cwdOf(id)),
             ...(agent?.model === undefined
@@ -309,14 +394,69 @@ export class Transcripts {
             exportedAt: new Date(),
             entries,
             authors,
-        });
-        const slug =
-            title
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, "-")
-                .replace(/^-+|-+$/g, "")
-                .slice(0, 60) || "session";
+            images,
+        };
+    }
 
-        return { filename: `${slug}.md`, markdown };
+    /** A session as a downloadable file: Markdown, HTML, JSON, or a ZIP bundle with all three and its images. */
+    async exportConversation(
+        id: ConversationId,
+        user: User,
+        format: ExportFormat,
+    ): Promise<{ filename: string; body: string | Buffer; contentType: string }> {
+        this.#app.requireSee(user, id);
+        const input = await this.#exportInput(id);
+        const { extension, contentType } = EXPORT_TYPES[format];
+        const filename = `${exportSlug(input.title)}.${extension}`;
+
+        if (format === "markdown") {
+            return { filename, body: transcriptMarkdown(input), contentType };
+        }
+
+        if (format === "html") {
+            return {
+                filename,
+                body: transcriptHtml({
+                    ...input,
+                    imageHref: (image) =>
+                        `data:${image.mimeType};base64,${image.data.toString("base64")}`,
+                }),
+                contentType,
+            };
+        }
+
+        if (format === "json") {
+            return { filename, body: transcriptJson(input, { inlineImages: true }), contentType };
+        }
+
+        const entries = [
+            {
+                name: "conversation.md",
+                bytes: Buffer.from(
+                    transcriptMarkdown({ ...input, imageHref: (image) => image.path }),
+                ),
+            },
+            {
+                name: "conversation.html",
+                bytes: Buffer.from(transcriptHtml({ ...input, imageHref: (image) => image.path })),
+            },
+            {
+                name: "conversation.json",
+                bytes: Buffer.from(transcriptJson(input, { inlineImages: false })),
+            },
+            ...(input.images ?? []).map((image) => ({ name: image.path, bytes: image.data })),
+        ];
+
+        return { filename, body: zip(entries), contentType };
+    }
+
+    /** A session as a Markdown file: its whole history, with who wrote what. */
+    async exportMarkdown(
+        id: ConversationId,
+        user: User,
+    ): Promise<{ filename: string; markdown: string }> {
+        const { filename, body } = await this.exportConversation(id, user, "markdown");
+
+        return { filename, markdown: String(body) };
     }
 }

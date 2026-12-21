@@ -28,6 +28,7 @@ The order is by how much each one changes a day of work.
 | **A node that survives an update** | The server, npm, and a local model start on the node on `PATH` when an update removed the one Pi Pocket was running on.                                                                                                    |
 | **Session removal's links**        | A session that the removed one started stays, without a link to a session that is gone.                                                                                                                                    |
 | **AI session titles**              | The rename sheet's **Generate with AI** has the session's own model write a title from its original request and recent conversation.                                                                                       |
+| **Session export**                 | Export a session as Markdown, a standalone HTML page, structured JSON, or a ZIP bundle with its images, from the menu, launcher, or `/export [format]`.                                                                    |
 
 Run and update it as [upstream's README](https://github.com/TannerMidd/pi-pocket#readme) says.
 

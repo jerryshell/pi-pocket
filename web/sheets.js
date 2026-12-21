@@ -12,6 +12,7 @@ import { AllArtifactsSheet } from "./sheets/all-artifacts.js";
 import { BackgroundSheet } from "./sheets/background.js";
 import { BranchPicker } from "./sheets/branch.js";
 import { ExtensionsContent, ExtensionsSheet } from "./sheets/extensions.js";
+import { ExportSheet } from "./sheets/export.js";
 import { FileSheet } from "./sheets/file.js";
 import { FindSheet } from "./sheets/find.js";
 import {
@@ -594,6 +595,9 @@ function sheetBody(sheet) {
             break;
         case "queue":
             body = html`<${QueueSheet} />`;
+            break;
+        case "export":
+            body = view.conversation ? html`<${ExportSheet} />` : null;
             break;
         case "trust":
             body = view.conversation ? html`<${TrustSheet} />` : null;

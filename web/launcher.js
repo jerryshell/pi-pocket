@@ -448,17 +448,11 @@ function actionItems() {
                 run: () => attempt(() => watchPr()),
             },
         conversation && {
-            label: "Export as Markdown",
-            detail: "the whole history",
-            keywords: "download",
-            icon: "external",
-            run: () => {
-                const link = document.createElement("a");
-
-                link.href = `/api/c/${conversation.id}/export`;
-                link.download = "";
-                link.click();
-            },
+            label: "Export conversation…",
+            detail: "Markdown, HTML, JSON, or ZIP",
+            keywords: "download save backup",
+            icon: "download",
+            run: () => openSheet({ type: "export" }),
         },
         schedulesAvailable() && {
             label: "Scheduled messages",

@@ -373,8 +373,28 @@ const COMMANDS = [
     { name: "session", description: "Show the model, context use, and cost", run: showSession },
     {
         name: "export",
-        description: "Download this conversation as Markdown",
-        run: () => location.assign(`/api/c/${store.state.view.conversation.id}/export`),
+        args: "[format]",
+        description: "Download this conversation as Markdown, HTML, JSON, or ZIP",
+        run: (arg) => {
+            const requested = arg.trim().toLowerCase();
+            const formats = {
+                "": "markdown",
+                md: "markdown",
+                markdown: "markdown",
+                html: "html",
+                json: "json",
+                zip: "zip",
+            };
+            const format = formats[requested];
+
+            if (format === undefined) {
+                throw new Error(
+                    "Export as markdown, html, json, or zip: /export [markdown|html|json|zip]",
+                );
+            }
+
+            location.assign(`/api/c/${store.state.view.conversation.id}/export?format=${format}`);
+        },
     },
     {
         name: "resume",

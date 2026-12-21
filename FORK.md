@@ -354,6 +354,25 @@ Code: `src/server/titles.ts` (`RETITLE_PROMPT`, `titleContext`, `suggestTitle`),
 Merge: `titles.ts`, `commands.ts`, `commands/sessions.ts`, `http/api.ts`, `web/actions.js`, `web/sheets.js`, and
 `web/sheets/rename.js` (new).
 
+## Session export formats
+
+Upstream exports a session as Markdown only. The fork also exports a styled HTML page, structured JSON, and a ZIP
+bundle with the transcript's images.
+
+- `GET /api/c/:id/export?format=markdown|html|json|zip` sends the file as an attachment; no format (or `markdown`)
+  is upstream's Markdown response, and the same access check who can see the session applies. An unknown format is a 400.
+- Markdown keeps upstream's transcript and names images when it has no place to embed them. HTML embeds images as
+  data URIs, JSON records their mime type, size, and base64 bytes, and the ZIP holds `conversation.md`,
+  `conversation.html`, `conversation.json`, and `images/entry-<id>-<index>.<ext>`, with relative paths in all three.
+- The session menu's **Export conversation…** and the launcher open a sheet with the four formats. `/export` keeps
+  downloading Markdown directly; `/export html`, `/export json`, and `/export zip` download the others.
+
+Code: `src/server/export.ts`, `src/server/transcripts.ts` (`exportConversation`, `exportMarkdown`),
+`src/server/http/conversation-routes.ts`, `web/sheets/export.js` (new), `web/sheets.js`, `web/sheets/menu.js`,
+`web/launcher.js`, `web/commands.js`. Tests: `test/export.test.ts` and `test/sessions.test.ts`.
+Merge: `export.ts`, `transcripts.ts`, `http/conversation-routes.ts`, `web/sheets.js`, `web/sheets/menu.js`,
+`web/launcher.js`, `web/commands.js`, and `web/sheets/export.js` (new).
+
 ## Merging
 
 New files need no resolution. The files that each addition names above carry a fork change: take the fork's side,
