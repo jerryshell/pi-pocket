@@ -44,6 +44,8 @@ node --test test/<name>.test.ts  # the tests of what changed
 - **A patch release merge from upstream** (`git diff --name-only v0.28.1 v0.28.2 -- test/`): `npm run check`, `npm run lint`, and the tests the release touches are enough, since most of what it changes is version strings.
 - **A small upstream sync of the vendored `src/server/extensions/commandcode/vendor/` provider:** `test/commandcode*.test.ts`.
 
+Tests that check a Git error message should accept both the older and current wording, as `test/branches.test.ts` does for a branch checked out in another worktree.
+
 If you do not run a check, say which.
 
 **Finding the tests.** The table says where to start; a test file that imports the module you changed belongs in the run too.

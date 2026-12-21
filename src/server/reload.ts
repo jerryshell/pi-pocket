@@ -45,6 +45,7 @@ let imports = 0;
 const ORDER = [
     "prompt.ts",
     "oppi.ts",
+    "freehand.ts",
     "artifacts.ts",
     "browser.ts",
     "diagrams.ts",
@@ -90,6 +91,7 @@ export const BUILT_IN_MODULES: ReadonlySet<string> = new Set(
 const REQUIRED = new Set(["prompt.ts"]);
 /** Fallback for profiles with no saved choice. ConfigStore seeds new-profile defaults; drop-ins stay off. */
 const OFF_BY_DEFAULT = new Set([
+    "freehand.ts",
     "guard.ts",
     "agent-teams.ts",
     "anthropic-subscription.ts",
@@ -106,6 +108,7 @@ const OFF_BY_DEFAULT = new Set([
 const TITLES: Record<string, string> = {
     "prompt.ts": "System prompt",
     "oppi.ts": "Oppi tools",
+    "freehand.ts": "Freehand (experimental)",
     "artifacts.ts": "Artifacts",
     "browser.ts": "Browser",
     "diagrams.ts": "Diagrams",
@@ -188,6 +191,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "design_export",
     "design_system",
     "relay_reply",
+    "relay_fetch",
 ]);
 
 /** Pi Pocket's own modules, or the owner's from the drop-in folder. */
