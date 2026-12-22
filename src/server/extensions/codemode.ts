@@ -64,6 +64,8 @@ const DECLARED = new Set([
     TOOL_SEARCH_TOOL_NAME,
     "artifact",
     "ask",
+    "read_plan",
+    "write_plan",
     "ui",
     "antigravity",
 ]);

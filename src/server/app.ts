@@ -75,6 +75,7 @@ import { ExtensionCompaction } from "./extension-compaction.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
 import { isolatedToolBlock } from "./isolated-workspace.ts";
 import { withLocalShell } from "./local-shell.ts";
+import { workerCardPolicy } from "./team-tool-policy.ts";
 import { LinkedSessions } from "./linked-sessions.ts";
 import { removeAvatar, saveAvatar } from "./avatars.ts";
 import {
@@ -1188,6 +1189,7 @@ export class PocketApp {
         await this.syncUsageEligibility();
 
         const registry = createRegistry();
+        const cards = workerCardPolicy(this);
 
         registry.install(await codingTools(this.#log));
         // Durable work of the app itself, whatever extension modules are on.
@@ -1204,7 +1206,9 @@ export class PocketApp {
                     this.commands.handoffTask,
                     this.extensionCommands.task,
                 ],
-                // Core security hooks: isolate untrusted workspaces before tool execution, and hide secrets on results.
+                sections: cards.sections,
+                wraps: cards.wraps,
+                // Core security hooks: restrict worker cards, isolate workspaces and hide secrets on results.
                 hooks: [
                     // Before PiP's extension hook: a session's summary repeats its own prompt, which PiP's never
                     // could, so PiP's is left to that hook (`compact-cache.ts`).
@@ -1212,6 +1216,7 @@ export class PocketApp {
                         beforeCompact: (compaction, api, context) =>
                             this.compactCache.summarize(compaction, api, context),
                     }),
+                    ...cards.hooks,
                     hook(ToolTask, {
                         beforeTool: async (call, api, context) => {
                             const agent = await api.snapshot(AgentDoc, api.conversationId, context);

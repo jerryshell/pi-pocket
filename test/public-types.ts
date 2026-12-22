@@ -86,6 +86,7 @@ type Internal =
     | "browsers"
     | "surfaces"
     | "canSteer"
+    | "canDraftPlan"
     | "toolNames"
     | "stopToolCall"
     | "waitsForLimit"
