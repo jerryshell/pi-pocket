@@ -70,7 +70,7 @@ test("a pasted key loses its terminal paste wrappers and control characters", ()
 });
 
 test("the prices carry the free tiers' zero rates, the dated Ling preview's list rates, and the ultrafast model's single rate", () => {
-    assert.equal(PRICING_LAST_VERIFIED, "2026-12-18");
+    assert.equal(PRICING_LAST_VERIFIED, "2026-12-22");
     assert.deepEqual(MODEL_COSTS["recursive/flint-v1.1:free"], {
         input: 0,
         output: 0,
@@ -78,12 +78,6 @@ test("the prices carry the free tiers' zero rates, the dated Ling preview's list
         cacheWrite: 0,
     });
     assert.deepEqual(MODEL_COSTS["reflection/beam-contributor:free"], {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-    });
-    assert.deepEqual(MODEL_COSTS["stealth/crux-alpha:free"], {
         input: 0,
         output: 0,
         cacheRead: 0,
@@ -99,13 +93,8 @@ test("the prices carry the free tiers' zero rates, the dated Ling preview's list
         assert.equal(MODEL_COSTS[id], undefined, `${id} left the API`);
     }
 
-    assert.deepEqual(TEMPORARY_PRICING, [
-        {
-            models: ["stealth/crux-alpha:free"],
-            expiresAt: "2026-12-22T00:00:00Z",
-            description: "Crux Alpha free preview",
-        },
-    ]);
+    assert.equal(MODEL_COSTS["stealth/crux-alpha:free"], undefined, "the Crux Alpha preview ended");
+    assert.deepEqual(TEMPORARY_PRICING, []);
     assert.deepEqual(MODEL_COSTS["tencent/hy4-flash"], {
         input: 0.07,
         output: 0.281,
@@ -198,6 +187,30 @@ test("the prices carry the free tiers' zero rates, the dated Ling preview's list
         cacheRead: 0.15,
         cacheWrite: 0,
     });
+    assert.deepEqual(MODEL_COSTS["google/gemini-helium"], {
+        input: 1.5,
+        output: 7.5,
+        cacheRead: 0.075,
+        cacheWrite: 0,
+    });
+    assert.deepEqual(MODEL_COSTS["claude-sonnet-5-6"], {
+        input: 2,
+        output: 10,
+        cacheRead: 0.1,
+        cacheWrite: 2.5,
+    });
+    assert.deepEqual(MODEL_COSTS["claude-opus-5-6"], {
+        input: 4,
+        output: 20,
+        cacheRead: 0.2,
+        cacheWrite: 5,
+    });
+    assert.deepEqual(MODEL_COSTS["subquadratic/subq-savant-1.5"], {
+        input: 0.1,
+        output: 0.5,
+        cacheRead: 0.01,
+        cacheWrite: 0,
+    });
     assert.deepEqual(MODEL_COSTS["gpt-6.2-sol"], {
         input: 2,
         output: 10,
@@ -225,10 +238,15 @@ test("the prices carry the free tiers' zero rates, the dated Ling preview's list
     });
 });
 
-test("the CLI 1.100.0 catalog adds Astra 6.3, Mistral 5, and the new open and preview models", () => {
-    assert.equal(COMMAND_CODE_CLI_VERSION, "1.100.0");
+test("the CLI 1.100.1 catalog adds Gemini Helium, Astra 6.3, Mistral 5, and the new open and preview models", () => {
+    assert.equal(COMMAND_CODE_CLI_VERSION, "1.100.1");
 
     const added = [
+        {
+            id: "google/gemini-helium",
+            input: ["text", "image"],
+            efforts: ["low", "medium", "high", "xhigh"],
+        },
         {
             id: "gpt-6.3-astra",
             input: ["text", "image"],
