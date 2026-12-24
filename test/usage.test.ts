@@ -37,6 +37,7 @@ import {
     openApp,
     owner,
     scriptedModel,
+    oldProfile,
 } from "./helpers.ts";
 
 const AT = 1_800_000_000_000;
@@ -1093,6 +1094,7 @@ test("PocketApp snapshot, getToken, and POST /api/usage/refresh support OpenCode
     mkdirSync(homeDir, { recursive: true });
     mkdirSync(workDir, { recursive: true });
 
+    await oldProfile(dataDir);
     const testApp = await PocketApp.open({
         dataDir,
         defaultCwd: workDir,
@@ -1956,6 +1958,7 @@ test("PocketApp snapshot, GET /api/usage, and POST /api/usage/refresh enforce OA
     mkdirSync(homeDir, { recursive: true });
     mkdirSync(workDir, { recursive: true });
 
+    await oldProfile(dataDir);
     const testApp = await PocketApp.open({
         dataDir,
         defaultCwd: workDir,

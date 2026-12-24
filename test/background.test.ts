@@ -93,6 +93,7 @@ function quick(): void {
 
 before(async () => {
     app = await openApp(model, dataDir);
+    await app.setExtensionEnabled(owner(app), "tool-search.ts", true);
     quick();
 });
 
@@ -568,7 +569,8 @@ test(
         const id = await session();
         const item = await app.background.start(id, {
             requestedBy: owner(app).id,
-            command: "seq 1 4000",
+            // A long command, as a script given inline is, is taken too.
+            command: `seq 1 4000 # ${"x".repeat(12_000)}`,
             notify: false,
         });
 
@@ -2381,7 +2383,10 @@ test("background_tasks section is gated on background tool availability and note
     const gatingApp = await openApp(gatingModel, join(root, "background-section-gating"));
 
     try {
-        await gatingApp.setExtensionEnabled(owner(gatingApp), "tool-search.ts", false);
+        assert.equal(
+            gatingApp.loader.list().find((each) => each.file === "tool-search.ts")!.enabled,
+            false,
+        );
         const parent = await newSession(gatingApp);
         const parentAgent = await (await gatingApp.conversation(parent)).agent(context);
         const backgroundTool = parentAgent.tools.find((tool) => tool.name === "background");
@@ -2393,7 +2398,7 @@ test("background_tasks section is gated on background tool availability and note
             }
         ).properties?.command?.description;
 
-        assert.match(commandDescription ?? "", /4,000 characters/);
+        assert.match(commandDescription ?? "", /16,000 characters/);
 
         const spawnAndObserve = async (name: string) => {
             await sayIn(gatingApp, parent, `spawn:${name}`);

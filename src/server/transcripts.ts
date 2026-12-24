@@ -27,7 +27,7 @@ import {
 } from "./export.ts";
 import { presentationOptions } from "./entry-presentation.ts";
 import { homePath } from "./paths.ts";
-import { type ClientEntry, projectEntry } from "./projection.ts";
+import { type ClientEntry, projectEntry, sharedEntry } from "./projection.ts";
 import { zip } from "./zip.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -355,11 +355,13 @@ export class Transcripts {
     /**
      * The entries of a conversation's history newer than `after`, oldest first, as browsers get them, and the newest id
      * read (`after` when there is none). Entries never change, and a later one has a larger id, inherited ones too.
+     * `newest`: read about that many of the newest at most.
      */
     async entriesAfter(
         id: ConversationId,
         after: number,
         full: boolean,
+        newest = Number.POSITIVE_INFINITY,
     ): Promise<{ entries: ClientEntry[]; last: number }> {
         const conversation = await this.#app.conversation(id);
         const authors = await this.#authors(id);
@@ -367,6 +369,7 @@ export class Transcripts {
         const entries: ClientEntry[] = [];
         let last = after;
         let cursor: Cursor | undefined;
+        let read = 0;
 
         do {
             const page = await conversation.entries(query, 256, cursor, context);
@@ -380,14 +383,15 @@ export class Transcripts {
                 }
             }
 
+            read += page.items.length;
             cursor = page.next;
-        } while (cursor !== undefined);
+        } while (cursor !== undefined && read < newest);
 
         return { entries: entries.reverse(), last };
     }
 
     /** The whole conversation as export input: full entries, names, metadata, and images. */
-    async #exportInput(id: ConversationId): Promise<ExportInput> {
+    async #exportInput(id: ConversationId, user: User): Promise<ExportInput> {
         const conversation = await this.#app.conversation(id);
         const authorIds = await this.#authors(id);
         const authors: Record<number, string> = {};
@@ -477,7 +481,7 @@ export class Transcripts {
                 ? {}
                 : { model: `${agent.model.provider}/${agent.model.modelId}` }),
             exportedAt: new Date(),
-            entries,
+            entries: user.role === "owner" ? entries : entries.map(sharedEntry),
             authors,
             images,
             usage,
@@ -492,7 +496,7 @@ export class Transcripts {
         format: ExportFormat,
     ): Promise<{ filename: string; body: string | Buffer; contentType: string }> {
         this.#app.requireSee(user, id);
-        const input = await this.#exportInput(id);
+        const input = await this.#exportInput(id, user);
         const { extension, contentType } = EXPORT_TYPES[format];
         const filename = `${exportSlug(input.title)}.${extension}`;
 

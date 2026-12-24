@@ -62,6 +62,7 @@ function delivery(kind: Delivery) {
     let report!: (event: object) => Promise<void>;
     const app = {
         now: () => 1,
+        guardOff: () => false,
         hidden: { replace: (text: string) => text },
         sessions: () => sessions,
         sessionMeta: (id: ConversationId) => sessions.find((session) => session.id === id),

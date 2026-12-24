@@ -20,6 +20,8 @@ import {
     SHELL_ENTRY,
     type ShellData,
     splitAttachments,
+    WIDGET_SEND_ENTRY,
+    type WidgetSendData,
 } from "./entry-format.ts";
 import {
     type EntryPresentationView,
@@ -93,6 +95,17 @@ export type ClientEntry =
     | ({ id: number; kind: "command"; truncated?: number } & CommandData)
     | { id: number; kind: "note"; text: string; name: string }
     | { id: number; kind: "turnNote"; text: string; source: string }
+    | {
+          id: number;
+          kind: "widgetSend";
+          thing: string;
+          name: string;
+          version: number;
+          json: string;
+          by: string;
+          byName: string;
+          at?: number;
+      }
     | { id: number; kind: "fromPi"; title: string; file: string }
     | { id: number; kind: "other"; entryKind: string };
 
@@ -106,6 +119,7 @@ const ROW_KINDS = new Set([
     "command",
     "note",
     "turnNote",
+    "widgetSend",
     "fromPi",
 ]);
 
@@ -298,6 +312,50 @@ export type ClientLive = {
         retry?: { at: number; error: string };
     }[];
 };
+
+// Tool arguments can precede a review, including in streamed partial calls. A script can construct
+// an owner request dynamically, so it is not safe to decide which scripts to publish by parsing JS.
+function sharedBlocks(blocks: ClientBlock[], streaming: boolean): ClientBlock[] {
+    return blocks.map((block) => {
+        if (block.type !== "toolCall") {
+            return block;
+        }
+
+        const { name, args } = block;
+
+        if (
+            name === "codemode" ||
+            (name === "team" &&
+                (streaming || args.command !== undefined || args.action === "runApproved")) ||
+            (name === "antigravity" &&
+                (streaming || args.action === "start" || args.action === "steer"))
+        ) {
+            return { type: "toolCall", name, id: block.id, args: {} };
+        }
+
+        return block;
+    });
+}
+
+export function sharedEntry(entry: ClientEntry): ClientEntry {
+    return entry.kind === "assistant"
+        ? { ...entry, blocks: sharedBlocks(entry.blocks, false) }
+        : entry;
+}
+
+export function sharedLive(live: ClientLive): ClientLive {
+    const generation = live.generation;
+
+    return generation?.message === undefined
+        ? live
+        : {
+              ...live,
+              generation: {
+                  ...generation,
+                  message: { blocks: sharedBlocks(generation.message.blocks, true) },
+              },
+          };
+}
 
 const ARG_LIMIT = 1500;
 const OUTPUT_LIMIT = 8000;
@@ -712,6 +770,22 @@ export function projectEntry(
                 kind: "turnNote",
                 text: String(data?.text ?? ""),
                 source: String(data?.source ?? ""),
+            };
+        }
+
+        case WIDGET_SEND_ENTRY: {
+            const data = entry.data as Partial<WidgetSendData> | undefined;
+
+            return {
+                id,
+                kind: "widgetSend",
+                thing: String(data?.thing ?? ""),
+                name: String(data?.name ?? "Widget"),
+                version: Number(data?.version ?? 1),
+                json: String(data?.json ?? "null"),
+                by: String(data?.by ?? ""),
+                byName: String(data?.byName ?? "Someone"),
+                ...madeAt(message),
             };
         }
 

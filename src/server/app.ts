@@ -107,12 +107,17 @@ import {
     type SubagentRecord,
     SubagentsDoc,
     SurfacesDoc,
+    ThingsDoc,
+    type ThingRecord,
     TurnsDoc,
+    WorkspaceNamesDoc,
+    type WorktreeReleaseRecord,
 } from "./docs.ts";
 import { describe, HttpError } from "./errors.ts";
 import { ExtensionCommands } from "./extension-commands.ts";
 import { ExtensionWebs, mayUse } from "./extension-web.ts";
 import { FolderFavorites } from "./folder-favorites.ts";
+import { WorkspaceNames } from "./workspace-names.ts";
 import { Gallery } from "./gallery.ts";
 import { Goals } from "./goals.ts";
 import {
@@ -194,6 +199,8 @@ import { BackgroundTasks } from "./background.ts";
 import { SessionCleanup } from "./session-cleanup.ts";
 import { runStartupPurgeIfScheduled } from "./sqlite-purge.ts";
 import { Shares } from "./share.ts";
+import { ThingHub } from "./thing-hub.ts";
+import { Things } from "./things.ts";
 import { CommandEnvs, HiddenValues, wrapEnv } from "./hidden.ts";
 import { TurnNotes } from "./turn-notes.ts";
 import { withQuietLimit } from "./deadline.ts";
@@ -234,6 +241,7 @@ import {
     setFollowUpMode,
     setLimitWaitHours,
     setModelAutoCompactAt,
+    setOnboarding,
     setPipCompactAt,
     setSteeringMode,
     setSubagentModels,
@@ -495,6 +503,10 @@ export interface OpenOptions {
     appRoot?: string;
 }
 
+/** Why a session whose worktree went takes no work, and where its work is. */
+const releasedMessage = ({ branch, saved = [] }: WorktreeReleaseRecord) =>
+    `This session's folder is gone: this worker's worktree was released after completion (branch ${branch} stays in the repository${saved.length === 0 ? "" : `, and uncommitted work is saved as ${saved.join(" and ")}`}). Start a new session or worker to continue.`;
+
 export class PocketApp {
     readonly config: ConfigStore;
     /** Push subscriptions and their keys; undefined until the server opened. */
@@ -592,10 +604,13 @@ export class PocketApp {
     readonly inbox = new Inbox(this);
     /** Each person's favorite working folders, shared by their devices. */
     readonly folderFavorites = new FolderFavorites(this);
+    readonly workspaceNames = new WorkspaceNames(this);
     /** When each person last looked at each session, shared by their devices, in memory (`seen.ts`). */
     readonly seen = new SeenLooks(this);
     /** Artifacts published to anyone with their address (`share.ts`), which needs no sign-in. */
     readonly shares = new Shares(this);
+    readonly thingHub = new ThingHub(this);
+    readonly things: Things = new Things(this, this.thingHub);
     readonly sessionCleanup = new SessionCleanup(this);
     /** Extension modules' pages for anyone with the address (`public-links.ts`), which need no sign-in. */
     readonly publicLinks = new PublicLinks(this);
@@ -1207,7 +1222,7 @@ export class PocketApp {
                     this.extensionCommands.task,
                 ],
                 sections: cards.sections,
-                wraps: cards.wraps,
+                wraps: [...cards.wraps, this.linkedSessions.ownerApprovals.bash],
                 // Core security hooks: restrict worker cards, isolate workspaces and hide secrets on results.
                 hooks: [
                     // Before PiP's extension hook: a session's summary repeats its own prompt, which PiP's never
@@ -1380,6 +1395,7 @@ export class PocketApp {
 
         this.background.startSweeping();
         await this.spend.load(conversations);
+        this.things.indexCommitted((await this.harness.snapshot(ThingsDoc, context))?.items);
 
         // An observer that throws is detached for good: one commit's error must not stop the app hearing of the rest.
         const commits = this.harness.observeCommits({
@@ -1489,6 +1505,11 @@ export class PocketApp {
         void sweepAssets(this).catch((error: unknown) =>
             this.#log(`Unused artifact assets could not be removed: ${describe(error)}`),
         );
+        void this.things
+            .sweep()
+            .catch((error: unknown) =>
+                this.#log(`Unused widget data could not be removed: ${describe(error)}`),
+            );
     }
 
     /**
@@ -1592,6 +1613,10 @@ export class PocketApp {
 
         for (const change of publication.changes) {
             if (change.type === "entry") {
+                if (change.value.kind === "pi.reset") {
+                    this.linkedSessions.ownerApprovals.invalidate(change.value.conversationId);
+                }
+
                 touched.add(change.value.conversationId);
                 const at = (change.value.model?.[0] as { timestamp?: number } | undefined)
                     ?.timestamp;
@@ -1610,6 +1635,10 @@ export class PocketApp {
             touched.add(change.value.conversationId);
 
             if (change.value.status === "done" || change.value.status === "unanswered") {
+                this.linkedSessions.ownerApprovals.settled(
+                    change.value.conversationId,
+                    change.value.requestId,
+                );
                 const settled = settledNow.get(change.value.conversationId) ?? new Set<number>();
 
                 settled.add(Number(change.value.id));
@@ -1799,6 +1828,12 @@ export class PocketApp {
         const value = change.kind === "change" ? change.value : null;
         let sessionsChanged = false;
 
+        if (kind === ThingsDoc.definition.kind) {
+            this.things.indexCommitted(
+                (value as { items: Record<string, ThingRecord> } | null)?.items,
+            );
+        }
+
         if (
             kind === BackgroundDoc.definition.kind &&
             id !== undefined &&
@@ -1949,6 +1984,7 @@ export class PocketApp {
             sessionsChanged = true;
         } else if (kind === SessionsDoc.definition.kind) {
             const before = this.#sessions;
+            let removed = false;
 
             this.#sessions = {
                 ...((value as { items?: Record<string, SessionMeta> } | null)?.items ?? {}),
@@ -1960,7 +1996,12 @@ export class PocketApp {
 
                     this.#steps.delete(num as unknown as ConversationId);
                     this.seen.forgetSession(num);
+                    removed = true;
                 }
+            }
+
+            if (removed) {
+                this.things.revalidateAll();
             }
 
             this.#rebuildLinkedChildren();
@@ -1994,6 +2035,8 @@ export class PocketApp {
             }
         } else if (kind === FolderFavoritesDoc.definition.kind) {
             this.folderFavorites.committed(value as { users: Record<string, string[]> } | null);
+        } else if (kind === WorkspaceNamesDoc.definition.kind) {
+            this.workspaceNames.committed(value as Parameters<WorkspaceNames["committed"]>[0]);
         } else if (ROOM_DOCS.has(kind) && id !== undefined) {
             if (kind === ChatDoc.definition.kind) {
                 if (this.#noteChat(id, (value as { messages?: ChatMessage[] } | null)?.messages)) {
@@ -3543,9 +3586,12 @@ export class PocketApp {
     }
 
     /** Whether a session (or any of its subagents) currently waits on a tool approval or an open waiting card. */
-    waitingForPerson(id: ConversationId): boolean {
+    waitingForPerson(id: ConversationId, user?: User): boolean {
         for (const approval of this.approvals.all()) {
-            if (this.rootOf(approval.conversationId) === id) {
+            if (
+                (!approval.ownerOnly || !user || user.role === "owner") &&
+                this.rootOf(approval.conversationId) === id
+            ) {
                 return true;
             }
         }
@@ -3702,11 +3748,14 @@ export class PocketApp {
      * Every subagent, by the session it works in (its parent's, or the session its parent's chain started from), as the
      * subagents board shows it: the subagents bar's view, with the session and the call it waits on, if any.
      */
-    #subagentsBySession(): Map<string, SubagentEntry[]> {
+    #subagentsBySession(user?: User): Map<string, SubagentEntry[]> {
         const asks = new Map<ConversationId, ApprovalRequest>();
 
         for (const approval of this.approvals.all()) {
-            if (!asks.has(approval.conversationId)) {
+            if (
+                (!approval.ownerOnly || user?.role === "owner") &&
+                !asks.has(approval.conversationId)
+            ) {
                 asks.set(approval.conversationId, approval);
             }
         }
@@ -3760,7 +3809,7 @@ export class PocketApp {
     subagents(user?: User): SubagentEntry[] {
         const all: SubagentEntry[] = [];
 
-        for (const [id, list] of this.#subagentsBySession()) {
+        for (const [id, list] of this.#subagentsBySession(user)) {
             if (user?.sessions !== undefined && !user.sessions.includes(id)) {
                 continue;
             }
@@ -3881,6 +3930,7 @@ export class PocketApp {
                 home: homedir(),
                 defaultCwd: this.defaultCwd,
                 extensions: this.loader.extensionNames(),
+                choices: this.#extensionChoices(user),
                 // The shortest repeat, so the Schedules sheet's editor keeps Save off for one the server refuses.
                 scheduleRepeatMinutes: this.schedules.limits.repeatMinutes,
                 // The browser modules this person's tabs load (`extension-ui.js`), each with the tools its module
@@ -3927,6 +3977,10 @@ export class PocketApp {
                           subagentModels: [...this.config.subagentModels],
                           classifierModel: this.config.classifierModel ?? null,
                           localClassifier: this.localClassifier.status(),
+                          // The first-run walkthrough: "pending" opens it; absent in a profile older than it.
+                          ...(this.config.onboarding === undefined
+                              ? {}
+                              : { onboarding: this.config.onboarding }),
                       }
                     : {}),
                 // This person may have a PiP, the assistant over every screen (`pip.ts`).
@@ -3943,9 +3997,22 @@ export class PocketApp {
             },
             // Read after the guard's wait, so a connecting device does not replace a live update with an older list.
             folderFavorites: await this.folderFavorites.list(user),
+            workspaces: await this.workspaceNames.list(user),
             // Every theme folder, for Appearance and for the look this tab uses (`theme.js`).
             themes: this.themes.list(user.role === "owner"),
         };
+    }
+
+    /**
+     * The modules the owner turned on or off: an open list of switches reads itself again when they change, also for a
+     * module that has no extension name or did not load. Others learn only of the two whose saved work stays in reach.
+     */
+    #extensionChoices(user: User) {
+        const off = this.config.disabledExtensions;
+
+        return user.role === "owner"
+            ? { on: [...this.config.enabledExtensions], off: [...off] }
+            : { off: off.filter((file) => file === "artifacts.ts" || file === "things.ts") };
     }
 
     #browserModules(user: User) {
@@ -3982,12 +4049,13 @@ export class PocketApp {
 
             const all = this.sessions();
             const allJson = JSON.stringify(all);
+            const privateReview = this.approvals.all().some((review) => review.ownerOnly);
             let board: SubagentEntry[] | undefined;
 
             for (const client of this.#clients) {
                 const scope = client.user.sessions;
 
-                if (scope === undefined) {
+                if (scope === undefined && (!privateReview || client.user.role !== "owner")) {
                     this.#sendSessions(client, all, allJson);
                 } else {
                     // Scoped lists need their own metadata projection, not just a filter over the global list.
@@ -3997,6 +4065,11 @@ export class PocketApp {
                 this.#sendPip(client);
 
                 if (client.board === true) {
+                    if (privateReview && client.user.role === "owner") {
+                        this.#sendBoard(client, this.subagents(client.user));
+                        continue;
+                    }
+
                     board ??= this.subagents();
                     this.#sendBoard(
                         client,
@@ -4021,10 +4094,14 @@ export class PocketApp {
         }
     }
 
-    #oldestAsks(): Map<string, SessionAsk> {
+    #oldestAsks(user?: User): Map<string, SessionAsk> {
         const asks = new Map<string, SessionAsk>();
 
         for (const request of this.approvals.all()) {
+            if (request.ownerOnly && user?.role !== "owner") {
+                continue;
+            }
+
             const session = String(this.rootOf(request.conversationId));
             const kept = asks.get(session);
 
@@ -4106,9 +4183,6 @@ export class PocketApp {
 
     /** The session list, with who is in each session and its newest chat message. Scoped people see only theirs. */
     sessions(user?: User) {
-        const waiting = new Set(
-            this.approvals.all().map((approval) => String(this.rootOf(approval.conversationId))),
-        );
         // The oldest card Pi waits on in each session, its subagents' included: it needs a person, as an approval does.
         const cards = new Map<string, { title: string; at: number; conversationId: number }>();
 
@@ -4122,8 +4196,8 @@ export class PocketApp {
         }
 
         const people = new Map<string, Map<string, string>>();
-        const subagents = this.#subagentsBySession();
-        const asks = this.#oldestAsks();
+        const subagents = this.#subagentsBySession(user);
+        const asks = this.#oldestAsks(user);
         const spentBySession = this.spend.spentBySession();
         const teams = this.freehand
             ? undefined
@@ -4206,7 +4280,7 @@ export class PocketApp {
                     ...(teams?.strictDelegation(Number(id)) ? { strictDelegation: true } : {}),
                     ...(step === undefined ? {} : { step }),
                     busy,
-                    waiting: waiting.has(id) || card !== undefined,
+                    waiting: ask !== undefined || card !== undefined,
                     ...(card === undefined ? {} : { card }),
                     ...(runAt === undefined ? {} : { runAt }),
                     ...(stopped === undefined ? {} : { stopped }),
@@ -4361,6 +4435,8 @@ export class PocketApp {
 
             this.#removedForks.set(key, record.forkedFrom);
         }
+
+        this.things.revalidateAll();
     }
 
     /** Removed conversations never create log folders. A missing catalogue entry grants no access before recovery. */
@@ -4580,6 +4656,9 @@ export class PocketApp {
                           branch: meta.worktreeReleased.branch,
                           at: meta.worktreeReleased.at,
                           state: meta.worktreeReleased.state,
+                          ...(meta.worktreeReleased.saved === undefined
+                              ? {}
+                              : { saved: [...meta.worktreeReleased.saved] }),
                       },
                   }),
             // Whether a fork could get a worktree of its own.
@@ -4610,7 +4689,7 @@ export class PocketApp {
 
     /**
      * Why this person may not allow a call, or undefined when they may. With the "others" rule, a guest cannot allow a
-     * call their own message led to; the owner always can. Denying is open to anyone who can steer.
+     * call their own message led to; the owner always can. Anyone who can steer can deny a call unless it is owner-only.
      */
     cannotAllow(user: User, request: ApprovalRequest): string | undefined {
         if (user.role === "viewer") {
@@ -4664,6 +4743,10 @@ export class PocketApp {
             return false;
         }
 
+        if (!allow && request.ownerOnly && current.role !== "owner") {
+            throw new HttpError(403, "Only the owner can decline this call.");
+        }
+
         const refused = allow ? this.cannotAllow(current, request) : undefined;
 
         if (refused !== undefined) {
@@ -4685,6 +4768,7 @@ export class PocketApp {
             !this.approvals.answer(id, {
                 allow,
                 by: user.name,
+                ...(request.ownerOnly === true ? { userId: current.id } : {}),
                 ...(given === undefined ? {} : { values: given }),
             })
         ) {
@@ -4703,10 +4787,16 @@ export class PocketApp {
                         by: user.name,
                         userId: user.id,
                         at: Date.now(),
+                        ...(request.ownerOnly ? { ownerOnly: true as const } : {}),
                         ...(request.form === undefined ? {} : { ask: true as const }),
                     };
                 }, context)
                 .catch((error: unknown) => this.#log(`decision not recorded: ${describe(error)}`));
+        }
+
+        // Activity is shared chat, including notices to everyone else in the room.
+        if (request.ownerOnly) {
+            return true;
         }
 
         const form = request.form;
@@ -4749,6 +4839,11 @@ export class PocketApp {
         const denied = [...this.#agents.keys()].filter(
             (id) => this.steeringUser(id, personId) === undefined,
         );
+
+        for (const id of denied) {
+            this.linkedSessions.ownerApprovals.invalidate(id, personId);
+        }
+
         const cleanup = this.#cancelRevoked(denied, personId);
 
         void cleanup.catch((error: unknown) =>
@@ -4825,6 +4920,7 @@ export class PocketApp {
             }
         }
 
+        this.things.revalidateAll();
         void this.#refreshUser(userId);
         this.#peopleChanged();
 
@@ -4866,9 +4962,16 @@ export class PocketApp {
         this.config.removeUser(userId);
         const cleanup = this.#accessChanged(userId);
 
+        this.things.revalidateAll();
+
         removeAvatar(this.dataDir, userId);
         this.pushStore?.removeUser(userId);
         this.seen.forget(userId);
+        const forgotten = this.workspaceNames
+            .forget(userId)
+            .catch((error: unknown) =>
+                this.log(`Cannot delete a removed person's workspaces: ${describe(error)}`),
+            );
 
         // Their open tabs end now; reconnecting fails, so they land on the sign-in screen.
         for (const client of [...this.#clients]) {
@@ -4883,7 +4986,7 @@ export class PocketApp {
 
         this.#peopleChanged();
 
-        return cleanup;
+        return Promise.all([cleanup, forgotten]).then(() => {});
     }
 
     /** Take a tab out of a conversation it may no longer see; it keeps app-wide events. */
@@ -4981,6 +5084,11 @@ export class PocketApp {
         return this.loader.enabled(GUARD_FILE);
     }
 
+    /** Whether the owner has Lancet Guard off, here or in Pi's own setting. One that is on but not ready, or missing, is not off. */
+    guardOff(): boolean {
+        return this.config.extensionChoice(GUARD_FILE) !== true || this.guard.switchedOff;
+    }
+
     guardStatus(): Promise<GuardStatus> {
         return guardStatus(this);
     }
@@ -5005,6 +5113,10 @@ export class PocketApp {
 
     setApprovalRule(user: User, rule: unknown): Promise<void> {
         return setApprovalRule(this, this.#owner, user, rule);
+    }
+
+    setOnboarding(user: User, status: unknown): Promise<void> {
+        return setOnboarding(this, this.#owner, user, status);
     }
 
     setWorktreesEnabled(user: User, enabled: unknown): Promise<void> {
@@ -5033,7 +5145,7 @@ export class PocketApp {
             return undefined;
         }
 
-        return `This worker's worktree was released after completion (branch ${released.branch} stays in the repository). Start a new session or worker to continue.`;
+        return releasedMessage(released);
     }
 
     requireWorktreeNotReleased(id: ConversationId): void {
@@ -5045,20 +5157,21 @@ export class PocketApp {
     }
 
     /** Transaction-scoped fail-closed guard against races between execution admission and completion release. */
-    async requireWorktreeNotReleasedInTx(tx: Tx, id: ConversationId): Promise<void> {
+    async requireWorktreeNotReleasedInTx(
+        tx: Tx,
+        id: ConversationId,
+        options: { keepRelease?: boolean } = {},
+    ): Promise<void> {
         const root = this.rootOf(id);
         const meta = (await tx.doc(SessionsDoc)).items[String(root)];
         const released = meta?.worktreeReleased;
 
         if (released !== undefined) {
-            throw new HttpError(
-                409,
-                `This worker's worktree was released after completion (branch ${released.branch} stays in the repository). Start a new session or worker to continue.`,
-            );
+            throw new HttpError(409, releasedMessage(released));
         }
 
         // Admitting any new execution durably revokes any pending completion-release handoff.
-        if (meta?.worktreeReleaseHandoff !== undefined) {
+        if (meta?.worktreeReleaseHandoff !== undefined && options.keepRelease !== true) {
             delete meta.worktreeReleaseHandoff;
         }
     }
@@ -5267,6 +5380,7 @@ export class PocketApp {
             this.limits.close();
             this.background.close();
             this.#unsetComponents?.();
+            this.thingHub.closeAll();
             this.#unsubscribeApprovals?.();
             this.#unsubscribeBrowsers?.();
             this.guard.close();

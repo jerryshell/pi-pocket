@@ -5,7 +5,7 @@
  * command checks who may do it, and changes others should know about become activity lines in the session's chat.
  * `Commands` sends messages, configures a conversation, and sets plan mode itself; the rest is in `commands/`.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -44,7 +44,13 @@ import {
     SessionsDoc,
     SubagentsDoc,
 } from "./docs.ts";
-import { ATTACHMENTS_HEADING, NOTE_ENTRY } from "./entry-format.ts";
+import {
+    ATTACHMENTS_HEADING,
+    NOTE_ENTRY,
+    WIDGET_SEND_ENTRY,
+    type WidgetSendData,
+    widgetSendTag,
+} from "./entry-format.ts";
 import { describe, HttpError, optionalText } from "./errors.ts";
 import { type Attachment, checkedUploads, uploadInput } from "./upload-references.ts";
 import type { WorktreePreviewView } from "./worktree-storage.ts";
@@ -190,6 +196,17 @@ export class Commands {
         return this.#sessions.createSession(user, request, options);
     }
 
+    /** Start a worktree session that the person can cancel (`SessionCommands.createCancellable`). */
+    createCancellable(
+        ...args: Parameters<SessionCommands["createCancellable"]>
+    ): Promise<{ id: ConversationId }> {
+        return this.#sessions.createCancellable(...args);
+    }
+
+    cancelStart(user: User, key: string): boolean {
+        return this.#sessions.cancelStart(user, key);
+    }
+
     /**
      * Run `create` with the folder a new session works in: `cwd` itself, or, when `isolated`, the matching folder in a
      * new git worktree of its own, discarded when `create` fails (`SessionCommands.inPlace`).
@@ -199,7 +216,7 @@ export class Commands {
         isolated: boolean,
         label: string,
         create: (place: Place) => Promise<T>,
-        options?: { isOwner?: boolean },
+        options?: { isOwner?: boolean; signal?: AbortSignal },
     ): Promise<T> {
         return this.#sessions.inPlace(cwd, isolated, label, create, options);
     }
@@ -242,7 +259,7 @@ export class Commands {
         id: ConversationId,
         worktree: Worktree,
         options: Parameters<SessionCommands["releaseCompletedWorktree"]>[2],
-    ): Promise<void> {
+    ): ReturnType<SessionCommands["releaseCompletedWorktree"]> {
         return this.#sessions.releaseCompletedWorktree(id, worktree, options);
     }
 
@@ -266,6 +283,13 @@ export class Commands {
 
     recoverWorktrees(): Promise<void> {
         return this.#sessions.recoverWorktrees();
+    }
+
+    /** Go on with the removal of a released worktree that began (`SessionCommands.continueWorktreeRelease`). */
+    continueWorktreeRelease(
+        ...args: Parameters<SessionCommands["continueWorktreeRelease"]>
+    ): ReturnType<SessionCommands["continueWorktreeRelease"]> {
+        return this.#sessions.continueWorktreeRelease(...args);
     }
 
     /** At start: finish the worktree removals that a stop cut off (`SessionCommands.finishWorktreeRemovals`). */
@@ -689,6 +713,109 @@ export class Commands {
             },
             context,
         );
+    }
+
+    /**
+     * Deliver a Saved Widget Thing's value to Pi as the signed-in person's input (`things.ts`, `pi.send` in a frame):
+     * one visible `pocket.widget-send` entry, queued behind a running turn (followUp), attributed to `user`. Retries
+     * with the same `(person, thing, requestId)` return the same submission without a second entry.
+     */
+    async sendWidget(
+        id: ConversationId,
+        user: User,
+        widget: { thing: string; name: string; version: number; json: string; requestId: string },
+        checkPolicy: (tx: Tx) => Promise<void>,
+    ): Promise<{ submissionId: number; requestId: string; entryId?: number }> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        app.requireSteer(user);
+        user = this.#queue.requireRequester(id, user.id);
+        await app.requireDriver(id, user);
+        app.requireWorktreeNotReleased(id);
+
+        if (app.pip.ownerOf(id) !== undefined && !app.pip.available(user)) {
+            throw new HttpError(409, "PiP is turned off in Extensions.");
+        }
+
+        const workspaceUnavailable =
+            typeof app.workspaceUnavailable === "function" && typeof app.cwdOf === "function"
+                ? app.workspaceUnavailable(app.cwdOf(id))
+                : undefined;
+
+        if (workspaceUnavailable !== undefined) {
+            throw new HttpError(409, workspaceUnavailable);
+        }
+
+        const agent = await app.agentState(id);
+        const model =
+            agent?.model === undefined
+                ? undefined
+                : app.models.getModel(agent.model.provider, agent.model.modelId);
+
+        if (model === undefined) {
+            throw new HttpError(409, "Pick a model for this conversation first.");
+        }
+
+        app.spend.check(user, id);
+
+        const data: WidgetSendData = {
+            thing: widget.thing,
+            name: app.hidden.replace(widget.name, id),
+            version: widget.version,
+            json: app.hidden.replaceJson(widget.json, id),
+            by: user.id,
+            byName: app.hidden.replace(user.name, id),
+        };
+        const tag = app.hidden.replace(widgetSendTag(data), id);
+        const content = app.hidden.replace(this.messageText(user, tag), id);
+        const key = createHash("sha256").update(widget.requestId).digest("hex").slice(0, 32);
+        const requestId = ownRequest(user.id, `widget-${widget.thing}-${key}`);
+        const draft = {
+            type: "input" as const,
+            content,
+            entry: { kind: WIDGET_SEND_ENTRY, data },
+            whenBusy: "followUp" as const,
+            requestId,
+        };
+        const conversation = await app.conversation(id);
+
+        await this.#queue.stopped(id);
+        const known =
+            app.turnNotes.hasAnnotators &&
+            (await app.harness.commit((tx) => tx.submissionByRequest(id, requestId), context)) !==
+                undefined;
+        const admitted = await this.#submitInput(
+            conversation,
+            draft,
+            user,
+            undefined,
+            tag,
+            known,
+            context,
+            undefined,
+            checkPolicy,
+        );
+        const submission = (await app.harness.submission(admitted.submissionId, context))!;
+        const record = await submission.status(context);
+
+        app.collab.setTyping(id, user, null);
+        this.#prep.reportUnanswered(id, submission.wait(context));
+
+        if (!admitted.known && app.pip.ownerOf(id) === undefined && this.#announce(submission.id)) {
+            app.events.emit("message.sent", {
+                conversationId: Number(id),
+                by: user.id,
+                submissionId: String(submission.id),
+                text: tag,
+            });
+        }
+
+        return {
+            submissionId: submission.id as unknown as number,
+            requestId,
+            ...(record?.entry === undefined ? {} : { entryId: Number(record.entry) }),
+        };
     }
 
     /**

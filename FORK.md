@@ -97,8 +97,9 @@ Pi Durable's `bash`, `read`, `edit`, and `write`:
 Code: `src/server/extensions/oppi.ts`, `src/server/local-shell.ts`, and the `withLocalShell` call in
 `src/server/app.ts` (`#env`). Tests: `test/oppi-tools.test.ts`. Merge: keep `oppi.ts` in `reload.ts` (`ORDER`,
 `TITLES`), `"pocket-oppi"` in `pip.ts` (`PIP_EXTENSIONS`), `withLocalShell` around the local `NodeExecutionEnv`
-in `app.ts`, the `defaultTimeout` field in `deadline.ts` (`PocketShellOptions`), and the `pip = true` export in
-`oppi.ts`.
+in `app.ts`, the `defaultTimeout` field in `deadline.ts` (`PocketShellOptions`), the `pip = true` export in
+`oppi.ts`, and the `ownerApprovals.bash` wrap at the end of its `wraps`: its replacement `bash` would otherwise
+skip core's linked-approval check.
 
 ## Handoff: starting a subagent
 

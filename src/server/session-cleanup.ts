@@ -390,6 +390,16 @@ export class SessionCleanup {
         return scanWorktreeInventory(this.#app, { signal });
     }
 
+    oldReleasesNotice(
+        ...args: Parameters<WorktreeAutoCleanup["oldReleasesNotice"]>
+    ): ReturnType<WorktreeAutoCleanup["oldReleasesNotice"]> {
+        return this.autoWorktreeCleanup.oldReleasesNotice(...args);
+    }
+
+    closeOldReleasesNotice(userId: string): void {
+        this.autoWorktreeCleanup.closeOldReleasesNotice(userId);
+    }
+
     autoWorktreeCleanupStatus(userId: string): AutoCleanupStatus {
         return this.autoWorktreeCleanup.status(userId);
     }
@@ -1280,7 +1290,6 @@ export class SessionCleanup {
                 }
 
                 heir[1].worktree = { ...own };
-                delete heir[1].worktreeAutoRelease;
                 delete heir[1].worktreeReleaseHandoff;
                 heirs.push({ id: Number(heir[0]), worktree: { ...own } });
             }
@@ -1569,7 +1578,6 @@ export class SessionCleanup {
             }
 
             next[1].worktree = { ...tree };
-            delete next[1].worktreeAutoRelease;
             delete next[1].worktreeReleaseHandoff;
             heir = Number(next[0]);
             const item = (await tx.doc(DeletedDoc)).items[String(id)];

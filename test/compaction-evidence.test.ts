@@ -348,7 +348,7 @@ test("12 successive compactions preserve original citations, handle errors/clipp
                                   (source) =>
                                       new RegExp(
                                           source === "CLIPPED_BASH"
-                                              ? String.raw`\[Tool result e#(\d+) \(bash, ok\)\]:[\s\S]*?Full output:`
+                                              ? String.raw`\[Tool result e#(\d+) \(bash, ok\)\]:[\s\S]*?(?:CLIPPED_HEAD_TOKEN|Full output(?: \(|:))`
                                               : String.raw`\[User e#(\d+)\]:[^\n]*${source}`,
                                       ).exec(promptText)?.[1],
                               )
@@ -405,7 +405,8 @@ test("12 successive compactions preserve original citations, handle errors/clipp
                 return fauxAssistantMessage(
                     [
                         fauxToolCall("bash", {
-                            command: "echo 'CLIPPED_HEAD_TOKEN'; seq 1 2500",
+                            command:
+                                "echo 'CLIPPED_HEAD_TOKEN'; seq 1 2500 | sed 's/$/ padding padding padding padding padding/'",
                         }),
                     ],
                     { stopReason: "toolUse" },

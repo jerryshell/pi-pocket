@@ -264,6 +264,29 @@ export async function setApprovalRule(
     );
 }
 
+/** The owner finished (or skipped) the first-run walkthrough: it closes in all of their tabs. */
+export async function setOnboarding(
+    app: PocketApp,
+    internal: OwnerSettingsAccess,
+    user: User,
+    status: unknown,
+): Promise<void> {
+    if (user.role !== "owner") {
+        throw new HttpError(403, "Only the owner can do that");
+    }
+
+    if (status !== "done") {
+        throw new HttpError(400, "status must be done");
+    }
+
+    if (status === app.config.onboarding) {
+        return;
+    }
+
+    app.config.onboarding = status;
+    await internal.refreshClients((person) => person.role === "owner");
+}
+
 /**
  * The owner chooses how waiting messages of one kind go in at a Pi boundary: all together, or one at a time. Read at
  * each boundary, so a change applies to the next one.

@@ -438,6 +438,26 @@ export class LancetGuard {
         }
     }
 
+    /**
+     * Whether the guard is turned off here on purpose: by the environment, or a settings file that says so. The guard
+     * also stays out of the way with a missing or damaged file, but that is no choice (a setup may still go on).
+     */
+    get switchedOff(): boolean {
+        if (this.disabled) {
+            return true;
+        }
+
+        try {
+            const parsed = JSON.parse(
+                readFileSync(this.settingsFile, "utf8").replace(/^\uFEFF/, ""),
+            ) as { enabled?: unknown } | null;
+
+            return parsed?.enabled === false && !Array.isArray(parsed);
+        } catch {
+            return false;
+        }
+    }
+
     async status(options: { verifyClassifier?: boolean } = {}): Promise<GuardStatus> {
         if (this.disabled) {
             return {
@@ -454,13 +474,11 @@ export class LancetGuard {
                 available: false,
                 enabled: false,
                 detail:
-                    model?.state === "downloading"
-                        ? model.detail
-                        : model?.state === "unavailable"
-                          ? model.detail
-                          : model !== undefined
-                            ? "Lancet Guard is not set up yet. Click Set up below to install it and download the LANCET Nano model."
-                            : "Lancet Guard is not installed in Pi; tools run unguarded.",
+                    model === undefined
+                        ? "Lancet Guard is not installed in Pi; tools run unguarded."
+                        : model.state === "unavailable"
+                          ? "Lancet Guard does not work on this machine, so tools run unguarded."
+                          : "Lancet Guard is not set up yet, so tools run unguarded.",
                 ...(model === undefined ? {} : { model }),
             };
         }

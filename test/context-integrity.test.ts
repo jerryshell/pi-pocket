@@ -70,6 +70,14 @@ import { parseAgentMessage } from "../web/agent-messages.js";
 process.env.PI_POCKET_COMPACT_CACHE = "off";
 after(cleanUp);
 
+const open = async (...args: Parameters<typeof openApp>) => {
+    const opened = await openApp(...args);
+
+    await opened.setExtensionEnabled(owner(opened), "tool-search.ts", true);
+
+    return opened;
+};
+
 // =============================================================================
 // CE-03: Ordinary session compaction serialization & integrated path
 // =============================================================================
@@ -281,7 +289,7 @@ test("CE-03 integrated: ordinary session compaction preserves tails/labels/image
     );
 
     const dataDir = join(dir, "data");
-    const app1 = await openApp(faux as never, dataDir);
+    const app1 = await open(faux as never, dataDir);
 
     try {
         const me = owner(app1);
@@ -352,7 +360,7 @@ test("CE-03 integrated: ordinary session compaction preserves tails/labels/image
         await app1.close();
 
         // Reopen on the same dataDir: summary survives restart.
-        const app2 = await openApp(faux as never, dataDir);
+        const app2 = await open(faux as never, dataDir);
 
         try {
             const view = await (await app2.conversation(id)).context(context);
@@ -669,7 +677,7 @@ export default () =>
         return fauxAssistantMessage([fauxText("ok")]);
     });
 
-    let app = await openApp(model, dir);
+    let app = await open(model, dir);
 
     try {
         const me = owner(app);
@@ -709,7 +717,7 @@ export default () =>
 
         // Close and reopen on the same dataDir to verify precedence and stability across restart.
         await app.close();
-        app = await openApp(model, dir);
+        app = await open(model, dir);
         step = "n8_after_restart";
         await say(app, nativeId, "after restart");
 
@@ -1020,7 +1028,7 @@ test("CE-02 integrated: OpenAI Responses and Kimi models load deferred tools nat
         }),
     );
 
-    const app = await openApp(faux as never, dir);
+    const app = await open(faux as never, dir);
 
     try {
         const me = owner(app);
@@ -1131,7 +1139,7 @@ test("CE-05 & CE-07 integrated: linked report pins stable report ref, team read 
     let firstReportRef = "";
     let workerAddrFromReport = "";
 
-    const app = await openApp(
+    const app = await open(
         scriptedModel((req) => {
             const messages = (req as { messages: Message[] }).messages;
             const sys = getCurrentSystemMessage(messages);
@@ -1969,7 +1977,7 @@ test("CE-07 integrated: clean chat & restricted subagents omit unused sections, 
 
         return fauxAssistantMessage([fauxText("ok")]);
     });
-    let app = await openApp(model, dataDir);
+    let app = await open(model, dataDir);
 
     try {
         const me = owner(app);
@@ -2036,7 +2044,7 @@ test("CE-07 integrated: clean chat & restricted subagents omit unused sections, 
         });
         await app.close();
         phase = "scheduled_delivery";
-        app = await openApp(model, dataDir, () => Date.now() + 2 * 60_000);
+        app = await open(model, dataDir, () => Date.now() + 2 * 60_000);
         await until(
             () => captured.get("scheduled_delivery")?.schedules !== undefined,
             "scheduled message receives [scheduled] provenance section",
@@ -2051,7 +2059,7 @@ test("CE-07 integrated: clean chat & restricted subagents omit unused sections, 
 
         // Reopen again AFTER one-shot delivery: `relevant()` still returns true in O(1) via ScheduleDoc.delivered!
         await app.close();
-        app = await openApp(model, dataDir, () => Date.now() + 3 * 60_000);
+        app = await open(model, dataDir, () => Date.now() + 3 * 60_000);
         assert.equal(await app.schedules.relevant(schedId), true);
     } finally {
         await app.close();
@@ -2161,7 +2169,7 @@ export default () =>
     );
 
     let modelSummarizerCalled = false;
-    const app = await openApp(
+    const app = await open(
         scriptedModel((req) => {
             const first = (req as { messages: Message[] }).messages[0];
 
@@ -2412,7 +2420,7 @@ test("CE-03 integrated: permanent compaction error makes NO second unbounded cal
         }),
     );
 
-    const app = await openApp(faux as never, join(root, "ce03-permanent-error"));
+    const app = await open(faux as never, join(root, "ce03-permanent-error"));
 
     try {
         const id = await newSession(app);
@@ -2503,7 +2511,7 @@ test("CE-03 integrated: retryable compaction error uses durable sleep, pins rang
         return faux;
     };
 
-    const app1 = await openApp(makeFaux() as never, dir, () => nowMs);
+    const app1 = await open(makeFaux() as never, dir, () => nowMs);
     let id: ConversationId;
     let taskId: Awaited<ReturnType<Awaited<ReturnType<typeof app1.conversation>>["compact"]>>;
     let beforeTokens = 0;
@@ -2566,7 +2574,7 @@ test("CE-03 integrated: retryable compaction error uses durable sleep, pins rang
 
         // Reopen on the same dataDir with clock advanced past backoff deadline!
         nowMs += 60_000;
-        const app2 = await openApp(makeFaux() as never, dir, () => nowMs);
+        const app2 = await open(makeFaux() as never, dir, () => nowMs);
 
         try {
             const settled = await app2.harness.waitForTask(taskId, context);
@@ -2645,7 +2653,7 @@ test("CE-03 integrated: abort during compaction ends cleanly and context overflo
             ) as never,
         );
 
-        const app = await openApp(faux as never, join(root, "ce03-abort"));
+        const app = await open(faux as never, join(root, "ce03-abort"));
 
         try {
             const id = await newSession(app);
@@ -2715,7 +2723,7 @@ test("CE-03 integrated: abort during compaction ends cleanly and context overflo
             }),
         );
 
-        const app = await openApp(faux as never, join(root, "ce03-overflow-tighten"));
+        const app = await open(faux as never, join(root, "ce03-overflow-tighten"));
 
         try {
             const me = owner(app);

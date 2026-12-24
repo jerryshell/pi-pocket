@@ -292,6 +292,7 @@ export const handoffTask = (app: PocketApp) =>
                             ...(task.input.worktree === true ? { worktree: true } : {}),
                         },
                         task.input.request,
+                        undefined,
                         user,
                     );
 

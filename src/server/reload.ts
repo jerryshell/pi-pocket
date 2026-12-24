@@ -47,6 +47,7 @@ const ORDER = [
     "oppi.ts",
     "freehand.ts",
     "artifacts.ts",
+    "things.ts",
     "browser.ts",
     "diagrams.ts",
     "subagents.ts",
@@ -89,7 +90,10 @@ export const BUILT_IN_MODULES: ReadonlySet<string> = new Set(
 );
 /** Modules the app cannot work without: always on. */
 const REQUIRED = new Set(["prompt.ts"]);
-/** Fallback for profiles with no saved choice. ConfigStore seeds new-profile defaults; drop-ins stay off. */
+/**
+ * The built-in modules that are off in a profile older than 0.37.0 with no saved choice. In a newer profile every module
+ * is off until the owner turns it on (`cleanSlate` in `config.ts`). Drop-ins are off in both.
+ */
 const OFF_BY_DEFAULT = new Set([
     "freehand.ts",
     "guard.ts",
@@ -100,6 +104,7 @@ const OFF_BY_DEFAULT = new Set([
     "pocket-relay.ts",
     "relay-triage.ts",
     "run-outcomes.ts",
+    "tool-search.ts",
     "gondolin.ts",
     "hush.ts",
     "pippen-voice.ts",
@@ -110,6 +115,7 @@ const TITLES: Record<string, string> = {
     "oppi.ts": "Oppi tools",
     "freehand.ts": "Freehand (experimental)",
     "artifacts.ts": "Artifacts",
+    "things.ts": "Widgets",
     "browser.ts": "Browser",
     "diagrams.ts": "Diagrams",
     "subagents.ts": "Subagents",
@@ -164,6 +170,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "artifact",
     // Not a tool since 0.28.0, but kept: old sessions hold its calls, and a drop-in must not take the name (`legacyInline`).
     "artifact_inline",
+    "widget",
     "browser",
     "subagent",
     "team",

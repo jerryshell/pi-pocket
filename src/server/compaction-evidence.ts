@@ -44,6 +44,7 @@ const EXCLUDED_STOP_REASONS: ReadonlySet<string> = new Set(["aborted", "error", 
 const CODE_FENCE_LINE = /^[ \t]*(`{3,}|~{3,})/;
 const INLINE_CODE_SPAN = /(`+)([^`\n]*?)\1/g;
 const RUNTIME_OMITTED_MARKER = /\[\.\.\.\s+\d+\s+characters omitted/i;
+const OPPI_OMITTED_MARKER = /\[\.\.\.\s+\d+\s+chars omitted/i;
 const RUNTIME_MIDDLE_OMITTED = /\b\d+\s+middle characters omitted/i;
 
 const WRAPPED_HISTORY_FOOTER =
@@ -141,7 +142,8 @@ export function detectClippedSource(
             sourceText.includes("Showing lines ") ||
             sourceText.includes("more lines") ||
             MORE_LINES_MARKER.test(sourceText) ||
-            sourceText.includes("characters omitted")
+            sourceText.includes("characters omitted") ||
+            OPPI_OMITTED_MARKER.test(sourceText)
         ) {
             return { clipped: true, reason: "tool output truncated before storage" };
         }

@@ -44,6 +44,7 @@ import {
     readJson,
 } from "./io.ts";
 import { pushRoutes } from "./push-routes.ts";
+import { thingsRoutes } from "./things.ts";
 
 /** How long a symlink's target may take to answer before the folder picker leaves it out. */
 const SYMLINK_STAT_MS = 1000;
@@ -471,6 +472,25 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
         if (first === "folder-favorites" && second === undefined && method === "POST") {
             await app.folderFavorites.set(user, await readJson(request));
+
+            return json(response, 200, { ok: true });
+        }
+
+        // The person's own workspaces (`workspace-names.ts`): one saved, one deleted, or one put back.
+        if (first === "workspaces" && method === "POST") {
+            const body = (await readJson(request)) as Record<string, unknown>;
+
+            if (second === undefined) {
+                return json(response, 200, {
+                    workspaces: await app.workspaceNames.save(user, body),
+                });
+            } else if (second === "delete") {
+                return json(response, 200, await app.workspaceNames.remove(user, body.id));
+            } else if (second === "restore") {
+                await app.workspaceNames.restore(user, body);
+            } else {
+                throw new HttpError(404, "Not found");
+            }
 
             return json(response, 200, { ok: true });
         }
@@ -950,11 +970,28 @@ export function createApi(options: HttpOptions, auth: Auth) {
         }
 
         if (first === "sessions" && second === undefined && method === "POST") {
-            const body = await readJson<{ cwd?: string; title?: string; worktree?: unknown }>(
-                request,
-            );
+            const body = await readJson<{
+                cwd?: string;
+                title?: string;
+                worktree?: unknown;
+                start?: unknown;
+            }>(request);
 
-            return json(response, 200, await app.commands.createSession(user, body));
+            return json(
+                response,
+                200,
+                typeof body.start === "string" && body.worktree === true
+                    ? await app.commands.createCancellable(user, body, body.start)
+                    : await app.commands.createSession(user, body),
+            );
+        }
+
+        if (first === "sessions" && second === "cancel" && method === "POST") {
+            const body = await readJson<{ start?: unknown }>(request);
+
+            return json(response, 200, {
+                cancelled: app.commands.cancelStart(user, String(body.start)),
+            });
         }
 
         if (
@@ -980,6 +1017,10 @@ export function createApi(options: HttpOptions, auth: Auth) {
             );
 
             return json(response, 200, { ok: true, repeating });
+        }
+
+        if (first === "things") {
+            return thingsRoutes(route, parts.slice(1));
         }
 
         if (first === "c" && second !== undefined) {
@@ -1261,6 +1302,16 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     app.setExtensionSettings(user, second, await readJson(request)),
                 );
             }
+        }
+
+        // The first-run walkthrough is finished: it closes in every tab of the owner's.
+        if (first === "onboarding" && second === undefined && method === "POST") {
+            requireOwner(user);
+            const body = await readJson<{ status?: unknown } | null>(request);
+
+            await app.setOnboarding(user, body?.status);
+
+            return json(response, 200, { onboarding: app.config.onboarding });
         }
 
         if (first === "extensions" && second === undefined && method === "GET") {

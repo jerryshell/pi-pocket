@@ -626,14 +626,23 @@ function wrapRead(base: ToolRegistration): ToolRegistration {
         }
 
         const path = String((args as unknown as ReadInput).path ?? "");
-        const diagnostics = result.diagnostics.map((diagnostic) =>
-            diagnostic.message.startsWith("Read image file [")
-                ? {
-                      ...diagnostic,
-                      message: diagnostic.message.replace(/^Read image file \[/, `Image ${path} [`),
-                  }
-                : diagnostic,
-        );
+
+        const renameImage = (message: string): string => {
+            if (!message.startsWith("Read image file ")) {
+                return message;
+            }
+
+            const rest = message.slice("Read image file ".length);
+            const bracket = rest.startsWith("[") ? rest : rest.replace(/^.*? (\[[^\]]+\])/, "$1");
+
+            return `Image ${path} ${bracket}`;
+        };
+
+        const diagnostics = result.diagnostics.map((diagnostic) => {
+            const message = renameImage(diagnostic.message);
+
+            return message === diagnostic.message ? diagnostic : { ...diagnostic, message };
+        });
 
         return { ...(result as ToolExecutionResult), diagnostics };
     };
@@ -741,7 +750,7 @@ function wrapWrite(base: ToolRegistration): ToolRegistration {
     return { ...base, prepareArguments, execute } as unknown as ToolRegistration;
 }
 
-export default function oppi(_host: PocketHost, web: ExtensionWeb) {
+export default function oppi(host: PocketHost, web: ExtensionWeb) {
     web.settings([
         {
             name: "bashTimeoutSeconds",
@@ -772,6 +781,10 @@ export default function oppi(_host: PocketHost, web: ExtensionWeb) {
             wrapTool({ name: "read" } as ToolRegistration, (base) => wrapRead(base)),
             wrapTool({ name: "edit" } as ToolRegistration, (base) => wrapEdit(base)),
             wrapTool({ name: "write" } as ToolRegistration, (base) => wrapWrite(base)),
+            // This bash replaces the tools under it, so the core's own bash gate wraps it again, outermost.
+            ...(host.linkedSessions.ownerApprovals?.bash === undefined
+                ? []
+                : [host.linkedSessions.ownerApprovals.bash]),
         ],
     });
 }

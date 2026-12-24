@@ -17,6 +17,7 @@ import { HttpError } from "../errors.ts";
 import type { CommandRequest } from "../extension-commands.ts";
 import { createUpload } from "../upload-references.ts";
 import { prepareModelImage } from "../model-images.ts";
+import { sharedEntry } from "../projection.ts";
 import { reveal } from "../reveal.ts";
 import { actOnSurface } from "../surfaces/act.ts";
 import { serveImage, TYPES } from "./assets.ts";
@@ -467,7 +468,12 @@ export async function conversationRoutes(
             throw new HttpError(400, "path is required");
         }
 
-        await reveal(app.workspace.conversationPath(id, body.path));
+        // What the viewer opens for the same path; one it does not find is told as written.
+        const found = await app.workspace.locate(id, user, body.path);
+
+        await reveal(
+            typeof found === "string" ? found : app.workspace.conversationPath(id, body.path),
+        );
 
         return json(response, 200, { ok: true });
     }
@@ -543,7 +549,7 @@ export async function conversationRoutes(
             throw new HttpError(404, "No such entry");
         }
 
-        return json(response, 200, entry);
+        return json(response, 200, user.role === "owner" ? entry : sharedEntry(entry));
     }
 
     if (third === "export" && method === "GET") {
@@ -759,7 +765,14 @@ export async function conversationRoutes(
             throw new HttpError(400, "path is required");
         }
 
-        return json(response, 200, await app.workspace.viewFile(id, user, requested));
+        // `find`: a path as a message has it, which may mean a file elsewhere (`find-file.ts`).
+        return json(
+            response,
+            200,
+            url.searchParams.get("find") === "1"
+                ? await app.workspace.findFile(id, user, requested)
+                : await app.workspace.viewFile(id, user, requested),
+        );
     }
 
     if (third === "changes" && fourth === "revert" && method === "POST") {
@@ -901,25 +914,21 @@ export async function conversationRoutes(
 
             const until = url.searchParams.get("until");
 
-            return json(
-                response,
-                200,
-                await app.transcripts.historyAround(
-                    id,
-                    around,
-                    until === null ? undefined : Number(until),
-                ),
+            const entries = await app.transcripts.historyAround(
+                id,
+                around,
+                until === null ? undefined : Number(until),
             );
+
+            return json(response, 200, user.role === "owner" ? entries : entries.map(sharedEntry));
         }
 
-        return json(
-            response,
-            200,
-            await app.transcripts.history(
-                id,
-                Number(url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER),
-            ),
+        const entries = await app.transcripts.history(
+            id,
+            Number(url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER),
         );
+
+        return json(response, 200, user.role === "owner" ? entries : entries.map(sharedEntry));
     }
 
     // Earlier entries of the active context, for a tab that got only the newest with its view (protocol 4).
@@ -949,7 +958,9 @@ export async function conversationRoutes(
         const room = await app.room(id);
 
         try {
-            return json(response, 200, room.entriesBefore(before, { rows, from }));
+            const entries = room.entriesBefore(before, { rows, from });
+
+            return json(response, 200, user.role === "owner" ? entries : entries.map(sharedEntry));
         } finally {
             app.releaseRoom(room);
         }
