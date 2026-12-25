@@ -126,6 +126,8 @@ const PEEK_ENTRIES = PEEK_LINES * 3;
 const HISTORY_PAGE = 512;
 /** How often an open view looks at its folder's branch, for one switched outside the app while the session is quiet. */
 const HEAD_MS = 3000;
+/** How long a view that opens waits for its folder's branch. */
+const HEAD_WAIT_MS = 300;
 /** How much of a waiting call's command and reason a tile gets: the tile allows only short commands anyway. */
 const PEEK_SUBJECT = 500;
 const PEEK_REASON = 300;
@@ -421,8 +423,6 @@ export class Room {
     #timer: NodeJS.Timeout | undefined;
     #closeTimer: NodeJS.Timeout | undefined;
     #headTimer: NodeJS.Timeout | undefined;
-    /** The branch this view last read, as JSON. */
-    #head = "";
     readonly #projected = new Map<number, ClientEntry | null>();
     /** The live run as tabs get it, projected once for each state of it, not once for each tab. */
     #live: { from: LiveState | undefined; limit: string; projected: ClientLive } | undefined;
@@ -564,14 +564,12 @@ export class Room {
 
         // Every update reads the branch; this catches a switch made in a terminal while nothing else changes. Started
         // last, so a room that failed to open leaves no timer behind.
-        this.#readHead();
-        this.#headTimer = setInterval(() => {
-            const before = this.#head;
-
-            if (JSON.stringify(this.#readHead()) !== before) {
-                this.schedule();
-            }
-        }, HEAD_MS);
+        // A folder that answers slowly does not hold the view: its branch comes with a later update.
+        await Promise.race([
+            this.#app.workspace.refreshHead(this.#app.cwdOf(this.id)),
+            new Promise((resolve) => setTimeout(resolve, HEAD_WAIT_MS).unref()),
+        ]);
+        this.#headTimer = setInterval(() => void this.#readHead(), HEAD_MS);
         this.#headTimer.unref();
     }
 
@@ -668,13 +666,18 @@ export class Room {
         this.schedule();
     }
 
-    /** What the folder has checked out now, null outside a repository; kept as the branch this view last read. */
+    /** What the folder has checked out, null outside a repository, as last read; reads it again for the next update. */
     #readHead(): Head | null {
-        const head = this.#app.workspace.head(this.id) ?? null;
+        const { workspace } = this.#app;
 
-        this.#head = JSON.stringify(head);
+        // The folder is read in the background: a change shows with the update after.
+        void workspace.refreshHead(this.#app.cwdOf(this.id)).then((changed) => {
+            if (changed && this.#view !== undefined) {
+                this.schedule();
+            }
+        });
 
-        return head;
+        return workspace.head(this.id) ?? null;
     }
 
     get value(): ActiveView | undefined {
@@ -1089,10 +1092,11 @@ export class Room {
                 ...(item.by === undefined ? {} : { by: item.by }),
                 text: cutQueued(queuedText(item.content)),
             })),
-            // The branch is read from the repository each time, so one Pi or a person switched to shows on the next update.
+            // The branch is read again with each update, so one Pi or a person switched to shows soon.
             branch: this.#readHead(),
             workspaceUnavailable:
                 this.#app.workspaceUnavailable(agentState.cwd ?? this.#app.cwdOf(this.id)) ?? null,
+            folderWait: this.#app.folderWaits.of(this.id) ?? null,
             goal:
                 this.goal === undefined
                     ? null

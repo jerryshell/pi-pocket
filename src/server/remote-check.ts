@@ -4,8 +4,8 @@
  * show is not days old. A look answers for a while from what it found (longer after it failed), one runs at a time for
  * each repository, and it never throws: the sheet says why the remote could not be checked, and the rest reads on.
  */
-import { basename, dirname, resolve } from "node:path";
-import { gitDirOf } from "./branches.ts";
+import { resolve } from "node:path";
+import { folders } from "./folders.ts";
 import { git } from "./git.ts";
 
 /** What a look at a repository's remote found. */
@@ -35,17 +35,11 @@ const MAX_SAID = 160;
 const checks = new Map<string, RemoteCheck>();
 const running = new Map<string, Promise<RemoteCheck>>();
 
-/** The repository's `.git` folder, which its worktrees share: `.git/worktrees/x` is `.git`. */
-function repoKey(cwd: string): string | undefined {
-    const gitDir = gitDirOf(cwd);
+/** The repository's shared `.git` folder, which its worktrees share: `.git/worktrees/x` is `.git`. */
+async function repoKey(cwd: string): Promise<string | undefined> {
+    const gitDir = await folders.read(cwd, "gitCommonDir", cwd).catch(() => undefined);
 
-    if (gitDir === undefined) {
-        return undefined;
-    }
-
-    const dir = resolve(gitDir);
-
-    return basename(dirname(dir)) === "worktrees" ? dirname(dirname(dir)) : dir;
+    return gitDir === undefined ? undefined : resolve(gitDir);
 }
 
 /** The remote the checked-out branch follows, as git names it; empty for a detached HEAD, or a branch that follows none. */
@@ -151,7 +145,7 @@ export async function checkRemote(
     cwd: string,
     options: { wait?: boolean } = {},
 ): Promise<RemoteCheck | undefined> {
-    const key = repoKey(cwd);
+    const key = await repoKey(cwd);
 
     if (key === undefined) {
         return undefined;

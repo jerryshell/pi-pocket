@@ -1,51 +1,50 @@
 /**
  * Saves what a worktree holds and no branch has, before the worktree goes. Changed, untracked, and staged files, and
  * commits of a detached HEAD, go into one commit under `refs/pocket/saved/`, on top of HEAD; no branch, no file, and not
- * the worktree's own index changes. Env files that git does not track never go into git: they are copied to
- * `saved-env/` in the data folder for 30 days. Other files that git ignores are not saved. The same content gives the
- * same answer, so a second save tells whether anything changed since the first.
+ * the worktree's own index changes. `settleReleasedBranch` puts it on the branch once the folder is gone. Files that git
+ * ignores are not saved, and neither are env files that nobody committed: they can hold secrets. The same content gives
+ * the same answer, so a second save tells whether anything changed since the first.
  */
 import { createHash } from "node:crypto";
-import {
-    chmodSync,
-    constants,
-    copyFileSync,
-    type Dirent,
-    lstatSync,
-    mkdirSync,
-    readdirSync,
-    readFileSync,
-    rmSync,
-    utimesSync,
-    writeFileSync,
-} from "node:fs";
-import { access, open, readdir } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { constants, copyFileSync, type Dirent, rmSync } from "node:fs";
+import { access, copyFile, readdir, readFile, utimes } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import { folders } from "./folders.ts";
 import { git, type GitOptions } from "./git.ts";
-import { isEnvFile } from "./secrets.ts";
 
 /** A large file is saved as any other, so it takes its size again in the repository; a save that takes longer fails. */
 const SAVE_TIMEOUT_MS = 10 * 60 * 1000;
+/** For what a clone inside the worktree gets from its remote. */
+const REMOTE_TIMEOUT_MS = 60_000;
 const MAX_LIST_BYTES = 512 * 1024 * 1024;
 /** The files in the git folder that name the work that a rebase or merge put aside. */
 const AUTOSTASH = ["rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH"];
-const ENV_FOLDER = "saved-env";
-const KEEP_ENV_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type SavedWork = {
     /** The refs of what no branch has: the files and commits, and the work that a stopped rebase or merge put aside. */
     refs: string[];
-    /** The folder of the env files, from the data folder. */
-    env?: string;
+    /** Whether env files that nobody committed, and that git does not ignore, are left out. */
+    envLeft?: true;
     /** The files as they were before the save read them (`filesOf`). */
     files: string;
 };
 
-const isThere = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+/** The ones of these paths that are there. */
+async function present(folder: string, paths: string[]): Promise<string[]> {
+    const there = await folders.read(folder, "present", paths);
+
+    return paths.filter((_, at) => there[at]);
+}
+
 const lines = (output: string) => output.split("\0").filter((line) => line !== "");
 
-/** Git gets none of these from here, unless it tracks them already. */
-const isEnv = (name: string) => isEnvFile(name) || /^\.env/i.test(name);
+/**
+ * Git gets none of these from here, unless a commit has them already. An exact list, with the names that `isEnvFile` knows
+ * from use: any other name is a file to save.
+ */
+const ENV_NAME =
+    /^(?:\.env(?:rc|(?:\.(?:local|development|production|test|staging))?(?:\.local)?)|\.plane\.env|prod\.env)$/;
+const isEnv = (path: string) => ENV_NAME.test(basename(path));
 
 /** Go through each folder from `start` on, but follow no link. Throws for a folder that cannot be read. */
 async function walk(
@@ -83,17 +82,15 @@ type Survey = {
     /** The repositories inside it, and which of them are bare. */
     repositories: string[];
     bare: Set<string>;
-    envFiles: string[];
     /** The `node_modules` folders, and the repositories in each: those count only when git does not ignore the folder. */
     packages: Map<string, string[]>;
 };
 
 /** Look through the worktree, ignored folders too: git skips those. */
 async function survey(folder: string, signal?: AbortSignal): Promise<Survey> {
-    const found: Survey = { repositories: [], bare: new Set(), envFiles: [], packages: new Map() };
+    const found: Survey = { repositories: [], bare: new Set(), packages: new Map() };
 
     await walk(folder, "", signal, (path, entries) => {
-        const inner = (name: string) => (path === "" ? name : `${path}/${name}`);
         const has = (name: string) => entries.some((entry) => entry.name === name);
         const [packages] = /^(?:.*?\/)?node_modules(?=\/|$)/.exec(path) ?? [];
 
@@ -114,18 +111,72 @@ async function survey(folder: string, signal?: AbortSignal): Promise<Survey> {
             return () => false;
         }
 
-        for (const entry of entries) {
-            if (entry.isFile() && isEnv(entry.name)) {
-                found.envFiles.push(inner(entry.name));
-            }
-        }
-
         return (name) => name !== ".git";
     });
     found.repositories.sort();
-    found.envFiles.sort();
 
     return found;
+}
+
+/**
+ * What the remotes of a repository have now, as arguments that take it out of a list of commits: its remote-tracking refs
+ * can be old. It gets refs of its own for that. A remote that does not answer soon, or asks for a password, has nothing.
+ */
+async function fetchNow(folder: string, place: string, signal?: AbortSignal): Promise<string[]> {
+    const names = await git(folder, [place, "remote"], { safeReadOnly: true, signal });
+    const ssh = await git(folder, [place, "config", "core.sshCommand"], {
+        safeReadOnly: true,
+        allowExit: [1],
+        signal,
+    });
+    const env: Record<string, string> = {
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: "true",
+        SSH_ASKPASS_REQUIRE: "never",
+        GCM_INTERACTIVE: "never",
+        ...(ssh === "" && process.env["GIT_SSH_COMMAND"] === undefined
+            ? { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }
+            : {}),
+    };
+    const have: string[] = [];
+
+    for (const [at, name] of names.split("\n").entries()) {
+        if (name === "") {
+            continue;
+        }
+
+        const refs = `refs/pocket-now/${String(at)}/`;
+        const fetched = await git(
+            folder,
+            [
+                place,
+                "-c",
+                "core.hooksPath=/dev/null",
+                "fetch",
+                "--quiet",
+                "--prune",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--no-write-fetch-head",
+                "--no-auto-maintenance",
+                "--",
+                name,
+                `+refs/heads/*:${refs}*`,
+            ],
+            { env, timeoutMs: REMOTE_TIMEOUT_MS, signal },
+        ).then(
+            () => true,
+            () => false,
+        );
+
+        if (fetched) {
+            have.push(`--glob=${refs}*`);
+        }
+    }
+
+    signal?.throwIfAborted();
+
+    return have.length === 0 ? [] : ["--not", ...have];
 }
 
 /** Whether a repository inside the worktree holds only what its own remote has too, whatever its settings hide. */
@@ -157,7 +208,12 @@ async function nestedIsSafe(folder: string, bare: boolean, signal?: AbortSignal)
         // A rebase or merge that stopped has the changes from before it here.
         const aside = await run("rev-parse", ...AUTOSTASH.flatMap((name) => ["--git-path", name]));
 
-        if (aside.split("\n").some((path) => path !== "" && isThere(resolve(folder, path)))) {
+        const stopped = aside
+            .split("\n")
+            .filter((path) => path !== "")
+            .map((path) => resolve(folder, path));
+
+        if ((await present(folder, stopped)).length > 0) {
             return false;
         }
 
@@ -172,15 +228,49 @@ async function nestedIsSafe(folder: string, bare: boolean, signal?: AbortSignal)
 
         return (
             (bare ||
-                !lines(await run("ls-files", "-v", "-z")).some(
-                    (line) => /^[a-zS] /.test(line) && isThere(join(folder, line.slice(2))),
-                )) &&
+                (
+                    await present(
+                        folder,
+                        lines(await run("ls-files", "-v", "-z"))
+                            .filter((line) => /^[a-zS] /.test(line))
+                            .map((line) => join(folder, line.slice(2))),
+                    )
+                ).length === 0) &&
             (tips.length === 0 ||
-                (await run("rev-list", "--max-count=1", ...tips, "--not", "--remotes")) === "")
+                ((await run("rev-list", "--max-count=1", ...tips, "--not", "--remotes")) === "" &&
+                    (await run(
+                        "rev-list",
+                        "--max-count=1",
+                        ...tips,
+                        ...(await fetchNow(folder, place, signal)),
+                    )) === ""))
         );
     } catch {
         return false;
     }
+}
+
+/** A repository in a scratch folder, or the folder itself (""), that holds work which its remotes do not have. */
+export async function unsafeRepository(folder: string): Promise<string | undefined> {
+    const { repositories, bare, packages } = await survey(folder);
+    // The survey is of what is inside the folder.
+    const names = await readdir(folder);
+
+    if (names.includes("HEAD") && names.includes("objects")) {
+        bare.add("");
+    }
+
+    if (names.includes(".git") || bare.has("")) {
+        repositories.push("");
+    }
+
+    for (const path of [...repositories, ...[...packages.values()].flat()]) {
+        if (!(await nestedIsSafe(join(folder, path), bare.has(path)))) {
+            return path;
+        }
+    }
+
+    return undefined;
 }
 
 /** Throws why the worktree at `folder` cannot be saved, as far as a look tells. Writes nothing. */
@@ -209,7 +299,7 @@ export async function requireSavable(folder: string, signal?: AbortSignal): Prom
     for (const path of found.repositories) {
         if (!(await nestedIsSafe(join(folder, path), found.bare.has(path), signal))) {
             throw new Error(
-                `the Git repository inside it at ${path} has work that is on no remote, and this repository cannot save it`,
+                `the Git repository inside it at ${path} has work that is on no remote, or its remote does not answer, and this repository cannot save it`,
             );
         }
     }
@@ -217,16 +307,8 @@ export async function requireSavable(folder: string, signal?: AbortSignal): Prom
     return found;
 }
 
-/**
- * The files that a save takes, with their size and times: something wrote to them when this changes. Without `envFiles`
- * it looks through the worktree again, and throws when a repository inside it has work now (`requireSavable`).
- */
-export async function filesOf(
-    folder: string,
-    envFiles: readonly string[] | undefined,
-    signal?: AbortSignal,
-): Promise<string> {
-    const env = envFiles ?? (await requireSavable(folder, signal)).envFiles;
+/** The files that a save takes, with their size and times: something wrote to them when this changes. */
+export async function filesOf(folder: string, signal?: AbortSignal): Promise<string> {
     const listed = await git(
         folder,
         ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -234,94 +316,53 @@ export async function filesOf(
     );
     const hash = createHash("sha256");
 
-    for (const path of [...new Set([...lines(listed), ...env])].sort()) {
-        const info = lstatSync(join(folder, path), { throwIfNoEntry: false });
-
-        // The size and time of a folder (a repository) say nothing of what is in it.
-        hash.update(
-            JSON.stringify([
-                path,
-                info?.mode,
-                ...(info?.isDirectory() === true
-                    ? []
-                    : [info?.ino, info?.size, info?.mtimeMs, info?.ctimeMs]),
-            ]),
-        );
+    // The size and time of a folder (a repository) say nothing of what is in it.
+    for (const mark of await folders.read(
+        folder,
+        "fileMarks",
+        folder,
+        [...new Set(lines(listed))].sort(),
+    )) {
+        hash.update(JSON.stringify(mark));
     }
 
     return hash.digest("hex");
 }
 
-/** A regular file's content, or undefined for anything else. Throws when it cannot be read. */
-async function readRegular(path: string): Promise<Buffer | undefined> {
-    const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+/** The branches that surely keep the commits of the worktree: its own, and the one that it is on, if Pi Pocket did not make it. */
+async function branchesOf(folder: string, branch: string, signal?: AbortSignal): Promise<string[]> {
+    const own = `refs/heads/${branch}`;
+    const on = await git(folder, ["symbolic-ref", "-q", "HEAD"], {
+        safeReadOnly: true,
+        allowExit: [1],
+        signal,
+    });
 
-    try {
-        return (await file.stat()).isFile() ? await file.readFile() : undefined;
-    } finally {
-        await file.close();
-    }
+    return /^refs\/heads\/(?!pocket\/)/.test(on) ? [own, on.trim()] : [own];
 }
 
-/** Delete the copies of env files that are older than 30 days. */
-export function pruneSavedEnv(dataDir: string): void {
-    const root = join(dataDir, ENV_FOLDER);
-
-    if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory() !== true) {
-        return;
-    }
-
-    for (const name of readdirSync(root)) {
-        const folder = join(root, name);
-
-        if (Date.now() - lstatSync(folder).mtimeMs > KEEP_ENV_MS) {
-            rmSync(folder, { recursive: true, force: true });
-        }
-    }
-}
-
-/** Copy the env files that the source checkout does not have, or has otherwise. Only the owner of the data can read them. */
-async function saveEnvFiles(
+/** Throws unless git can read back all that the worktree at `folder` has: its commits on its branch or in `refs`, and `refs`. */
+export async function requireSaved(
     folder: string,
-    paths: string[],
-    source: string,
-    target: { dataDir: string; name: string },
-): Promise<string | undefined> {
-    const root = await git(source, ["rev-parse", "--show-toplevel"], { safeReadOnly: true }).then(
-        (output) => output.replace(/\r?\n$/, ""),
-        () => undefined,
+    branch: string,
+    refs: readonly string[],
+    signal?: AbortSignal,
+): Promise<void> {
+    const options = { safeReadOnly: true, timeoutMs: SAVE_TIMEOUT_MS, signal };
+    const holders = [...(await branchesOf(folder, branch, signal)), ...refs];
+    const holder = await git(
+        folder,
+        ["for-each-ref", "--count=1", "--contains=HEAD", ...holders],
+        options,
     );
-    const env = join(ENV_FOLDER, target.name);
-    const to = join(target.dataDir, env);
-    let copied = false;
 
-    for (const path of paths) {
-        const content = await readRegular(join(folder, path));
-        const original =
-            root === undefined
-                ? undefined
-                : await readRegular(join(root, path)).catch(() => undefined);
-
-        if (content === undefined || original?.equals(content) === true) {
-            continue;
-        }
-
-        const file = join(to, path);
-
-        mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-        writeFileSync(file, content, { mode: 0o600 });
-        chmodSync(file, 0o600);
-        copied = true;
+    if (holder === "") {
+        throw new Error("its commits are on no branch");
     }
 
-    if (!copied) {
-        return undefined;
+    if (refs.length > 0) {
+        await git(folder, ["rev-list", "--objects", "--quiet", ...refs, "--not", "HEAD"], options);
     }
-
-    // The 30 days count from the last save.
-    utimesSync(to, new Date(), new Date());
-
-    return env;
 }
 
 /** Save the worktree at `folder`. Throws when anything cannot be read or saved. */
@@ -330,11 +371,7 @@ export async function saveWorktree(
     options: {
         branch: string;
         wtAdmin: string;
-        /** The folder the worktree was made from. */
-        source: string;
         at: number;
-        /** Where the env files go. */
-        env: { dataDir: string; name: string };
         /** What an earlier save has, when a removal began after it: files that are gone since are no change. */
         earlier?: readonly string[];
         signal?: AbortSignal;
@@ -412,14 +449,19 @@ export async function saveWorktree(
                 input: `${[...entries.keys()].join("\0")}\0`,
             })
         ).split("\0");
-        const filtered = attributes.filter(
+        const named = attributes.filter(
             (path, at) =>
                 at % 3 === 0 &&
                 path !== "" &&
                 attributes[at + 2] !== "unspecified" &&
-                attributes[at + 2] !== "unset" &&
-                isThere(join(folder, path)),
+                attributes[at + 2] !== "unset",
         );
+        const there = await folders.read(
+            folder,
+            "present",
+            named.map((path) => join(folder, path)),
+        );
+        const filtered = named.filter((_, at) => there[at]);
 
         // One path on each line.
         if (filtered.some((path) => path.includes("\n") || path.startsWith('"'))) {
@@ -450,7 +492,7 @@ export async function saveWorktree(
             const blob = blobs[filtered.indexOf(path)]!;
             const back = join(written, path);
 
-            if (!isThere(back) || (await raw([back]))[0] !== blob) {
+            if ((await present(folder, [back])).length === 0 || (await raw([back]))[0] !== blob) {
                 await raw([path], "-w");
                 await run([
                     "update-index",
@@ -462,8 +504,8 @@ export async function saveWorktree(
     };
 
     try {
-        const { repositories, envFiles } = await requireSavable(folder, signal);
-        const files = await filesOf(folder, envFiles, signal);
+        const { repositories } = await requireSavable(folder, signal);
+        const files = await filesOf(folder, signal);
         const saved: SavedWork = { refs: [], files };
 
         const keep = async (commitId: string) => {
@@ -477,10 +519,13 @@ export async function saveWorktree(
         for (const name of AUTOSTASH) {
             const file = join(wtAdmin, name);
 
-            if (isThere(file)) {
-                await keep(readFileSync(file, "utf8").trim());
+            if ((await present(folder, [file])).length > 0) {
+                await keep((await readFile(file, "utf8")).trim());
             }
         }
+
+        const committed = new Set(lines(await run(["ls-tree", "-r", "-z", "--name-only", "HEAD"])));
+        const isPrivate = (path: string) => isEnv(path) && !committed.has(path);
 
         // What is staged may be on the disk no more. A file in conflict has no staged version of its own.
         const staged = { env: { GIT_INDEX_FILE: stagedIndex } };
@@ -489,25 +534,31 @@ export async function saveWorktree(
         await updateIndex(
             "--force-remove",
             [
-                ...new Set(
-                    lines(await run(["ls-files", "-u", "-z"], staged)).map((line) =>
+                ...new Set([
+                    ...lines(await run(["ls-files", "-u", "-z"], staged)).map((line) =>
                         line.slice(line.indexOf("\t") + 1),
                     ),
-                ),
+                    ...lines(await run(["ls-files", "-z"], staged)).filter(isPrivate),
+                ]),
             ],
             staged,
         );
         const stagedTree = (await run(["write-tree"], staged)).trim();
 
         // A copy of the index keeps files that were staged by force. Its old time makes git read each file again.
-        copyFileSync(join(wtAdmin, "index"), index);
-        utimesSync(index, 1, 1);
+        await copyFile(join(wtAdmin, "index"), index);
+        await utimes(index, 1, 1);
 
         // A file marked assume-unchanged or skip-worktree hides its changes. One that a sparse checkout left out stays so.
-        const flagged = lines(await run(["ls-files", "-v", "-z"]))
+        const marked = lines(await run(["ls-files", "-v", "-z"]))
             .filter((line) => /^[a-zS] /.test(line))
-            .map((line) => line.slice(2))
-            .filter((path) => isThere(join(folder, path)));
+            .map((line) => line.slice(2));
+        const kept = await folders.read(
+            folder,
+            "present",
+            marked.map((path) => join(folder, path)),
+        );
+        const flagged = marked.filter((_, at) => kept[at]);
 
         await updateIndex("--no-assume-unchanged", flagged);
         await updateIndex("--no-skip-worktree", flagged);
@@ -525,15 +576,13 @@ export async function saveWorktree(
             await run(["update-index", "--cacheinfo", `160000,${at.trim()},${path}`]);
         }
 
-        const tracked = new Set(lines(await run(["ls-files", "-z"])));
+        await updateIndex("--force-remove", [
+            ...new Set(lines(await run(["ls-files", "-z"])).filter(isPrivate)),
+        ]);
+
         const untracked = lines(await run(["ls-files", "--others", "--exclude-standard", "-z"]));
-        const untrackedEnv = untracked.filter(
-            (path) => isEnv(basename(path)) && lstatSync(join(folder, path)).isFile(),
-        );
-        const env = [
-            ...new Set([...envFiles.filter((path) => !tracked.has(path)), ...untrackedEnv]),
-        ].sort();
-        const left = [...submodules, ...untrackedEnv];
+        const env = untracked.filter(isPrivate);
+        const left = [...submodules, ...env];
 
         // Git can add no repository that has no commit. One with files stopped the save already.
         for (const path of untracked.filter((each) => each.endsWith("/"))) {
@@ -552,10 +601,9 @@ export async function saveWorktree(
             env: { GIT_LITERAL_PATHSPECS: "0" },
         });
         await addRawFiles();
-        const envFolder = await saveEnvFiles(folder, env, options.source, options.env);
 
-        if (envFolder !== undefined) {
-            saved.env = envFolder;
+        if (env.length > 0) {
+            saved.envLeft = true;
         }
 
         const tree = (await run(["write-tree"])).trim();
@@ -564,7 +612,7 @@ export async function saveWorktree(
         const parents = [head];
         const isKept = async (...refs: string[]) =>
             (await run(["for-each-ref", "--count=1", `--contains=${head}`, ...refs])) !== "";
-        const branches = ["refs/heads", "refs/tags", "refs/remotes"];
+        const branches = await branchesOf(folder, branch, signal);
 
         for (const ref of earlier) {
             const trees = await run([
@@ -578,7 +626,7 @@ export async function saveWorktree(
                 [...trees.split("\n"), headTree].includes(stagedTree) &&
                 (await run(["diff-tree", "-r", "--name-only", "--diff-filter=d", ref, tree])) ===
                     "" &&
-                (await isKept(...branches, "refs/pocket/saved"))
+                (await isKept(...branches, ...earlier))
             ) {
                 return saved;
             }

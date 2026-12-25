@@ -109,11 +109,12 @@ Pi Durable's `bash`, `read`, `edit`, and `write`:
 - PiP runs with it too: its `read` names image files (its tool list still leaves out `bash`, `edit`, and `write`).
 
 Code: `src/server/extensions/oppi.ts`, `src/server/local-shell.ts`, and the `withLocalShell` call in
-`src/server/app.ts` (`#env`). Tests: `test/oppi-tools.test.ts`. Merge: keep `oppi.ts` in `reload.ts` (`ORDER`,
-`TITLES`), `"pocket-oppi"` in `pip.ts` (`PIP_EXTENSIONS`), `withLocalShell` around the local `NodeExecutionEnv`
-in `app.ts`, the `defaultTimeout` field in `deadline.ts` (`PocketShellOptions`), the `pip = true` export in
-`oppi.ts`, and the `ownerApprovals.bash` wrap at the end of its `wraps`: its replacement `bash` would otherwise
-skip core's linked-approval check.
+`src/server/agent-worker.ts` (`envIn`). Tests: `test/oppi-tools.test.ts`. Merge: keep `oppi.ts` in `reload.ts`
+(`ORDER`, `TITLES`), `"pocket-oppi"` in `pip.ts` (`PIP_EXTENSIONS`), `withLocalShell` around the agent process's
+local `NodeExecutionEnv` in `agent-worker.ts` (with its `shellEnv`), the `quiet` stop reason through
+`agent-frames.ts`, `agent-process.ts`, and `agent-worker.ts`, the `defaultTimeout` field in `deadline.ts`
+(`PocketShellOptions`), the `pip = true` export in `oppi.ts`, and the `ownerApprovals.bash` wrap at the end of
+its `wraps`: its replacement `bash` would otherwise skip core's linked-approval check.
 
 ## Handoff: starting a subagent
 
@@ -336,10 +337,13 @@ so, once. With no node on `PATH` either, the message and the retries are the one
 - The server child: `startServer` in `src/launcher/main.ts` (`state.nodeGone`).
 - A local model's engine: `extensions/local-models/local-model.ts`.
 - The folder that npm comes from, beside that node: `npm-install.ts`, `onnx-runtime.ts`.
+- Pi Pocket's own helper and agent processes: `own-process.ts` (`startOwnProcess`, `workFolder`), and `gh` on
+  Windows (`throughFolder` in `github.ts`).
 
 Code: `src/server/node-binary.ts` (`serverNode()`). Tests: `test/node-binary.test.ts` and
 `test/launcher-node.test.ts`.
-Merge: `src/launcher/main.ts`, `npm-install.ts`, `onnx-runtime.ts`, and `extensions/local-models/local-model.ts`.
+Merge: `src/launcher/main.ts`, `npm-install.ts`, `onnx-runtime.ts`, `extensions/local-models/local-model.ts`,
+`own-process.ts`, and `github.ts` (`throughFolder`).
 
 ## Session removal's links
 

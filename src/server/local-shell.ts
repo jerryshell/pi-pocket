@@ -236,6 +236,7 @@ async function runLocal(
     options: ShellExecOptions | undefined,
     context: Context,
     active: Set<ActiveRun>,
+    baseEnv: NodeJS.ProcessEnv | undefined,
 ): Promise<Result<ShellExecResult, ExecutionError>> {
     if (isAborted(context)) {
         return err(new ExecutionError("aborted", "aborted"));
@@ -267,7 +268,9 @@ async function runLocal(
     }
 
     const env =
-        options?.inheritEnv === false ? { ...options?.env } : { ...process.env, ...options?.env };
+        options?.inheritEnv === false
+            ? { ...options?.env }
+            : { ...process.env, ...baseEnv, ...options?.env };
 
     const created = await base.createTempFile({ prefix: "pocket-shell-", suffix: ".log" }, context);
 
@@ -595,7 +598,10 @@ async function runLocal(
  * timeouts and the quiet limit stop only the foreground command, and a Stop or cleanup kills the whole process
  * group. Everything else (files, watchers, argv commands, Windows, cleanup of base's own commands) is `base`.
  */
-export function withLocalShell(base: ExecutionEnv): ExecutionEnv {
+export function withLocalShell(
+    base: ExecutionEnv,
+    baseEnv: NodeJS.ProcessEnv | undefined = undefined,
+): ExecutionEnv {
     const active = new Set<ActiveRun>();
 
     return new Proxy(base, {
@@ -608,7 +614,7 @@ export function withLocalShell(base: ExecutionEnv): ExecutionEnv {
                 ) =>
                     process.platform === "win32" || typeof command !== "string"
                         ? base.exec(command, options, context)
-                        : runLocal(base, command, options, context, active);
+                        : runLocal(base, command, options, context, active, baseEnv);
             }
 
             if (property === "cleanup") {

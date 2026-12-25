@@ -7,6 +7,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -448,14 +449,19 @@ function parseLstart(text: string): number | undefined {
     return Date.UTC(year!, month, day, hours, minutes, seconds) / 1000;
 }
 
-function run(file: string, args: string[]): Promise<string> {
+export function run(file: string, args: string[], limitMs = 10_000): Promise<string> {
     return new Promise((resolve, reject) => {
         const child = spawn(file, args, {
             stdio: ["ignore", "pipe", "ignore"],
+            windowsHide: true,
             env: { ...process.env, LC_ALL: "C", TZ: "UTC0" },
         });
         const chunks: Buffer[] = [];
-        const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
+        let late = false;
+        const timer = setTimeout(() => {
+            late = true;
+            child.kill("SIGKILL");
+        }, limitMs);
 
         child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
         child.on("error", (error) => {
@@ -469,10 +475,41 @@ function run(file: string, args: string[]): Promise<string> {
             if (code === 0 || code === 1) {
                 resolve(Buffer.concat(chunks).toString("utf8"));
             } else {
-                reject(new Error(`${file} exited with code ${code}`));
+                reject(new Error(`${file} ${late ? "timed out" : `exited with code ${code}`}`));
             }
         });
     });
+}
+
+/** When a process started, in ms since 1970, to the second; undefined when there is none with this pid. */
+export async function startedAt(pid: number): Promise<number | undefined> {
+    if (process.platform === "linux") {
+        const table = new LinuxTable();
+        const found = table.stat(pid);
+
+        return found === undefined
+            ? undefined
+            : Date.now() - uptime() * 1000 + (found.start / table.ticks) * 1000;
+    }
+
+    if (process.platform === "win32") {
+        const text = await run(
+            "powershell.exe",
+            [
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                `([DateTimeOffset](Get-Process -Id ${pid} -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()`,
+            ],
+            30_000,
+        );
+
+        return /^\d+\s*$/.test(text) ? Number(text) : undefined;
+    }
+
+    const start = parseLstart((await run("/bin/ps", ["-o", "lstart=", "-p", String(pid)])).trim());
+
+    return start === undefined ? undefined : start * 1000;
 }
 
 function byProcess(text: string): Map<string, string> {
@@ -490,7 +527,7 @@ function byProcess(text: string): Map<string, string> {
     return lines;
 }
 
-class DarwinTable implements ProcTable {
+export class DarwinTable implements ProcTable {
     readonly coarse = true;
     readonly boot = (() => {
         const read = spawnSync("sysctl", ["-n", "kern.bootsessionuuid"], {
@@ -507,7 +544,13 @@ class DarwinTable implements ProcTable {
     #epoch = 0;
     #wantScan = false;
     #wantEnv = new Set<number>();
+    /** Why the newest scan failed. */
     #failed: string | undefined;
+    readonly #run: typeof run;
+
+    constructor(read = run) {
+        this.#run = read;
+    }
 
     unsupported(): string | undefined {
         return this.#failed;
@@ -608,7 +651,7 @@ class DarwinTable implements ProcTable {
         let text: string;
 
         try {
-            text = await run("/bin/ps", ["-A", "-o", "pid=,pgid=,stat=,lstart="]);
+            text = await this.#run("/bin/ps", ["-A", "-o", "pid=,pgid=,stat=,lstart="]);
             this.#failed = undefined;
         } catch (error) {
             this.#failed = `Background tasks could not read the process table with ps: ${(error as Error).message}`;
@@ -656,8 +699,8 @@ class DarwinTable implements ProcTable {
     async #readEnv(pids: number[]): Promise<void> {
         const list = pids.join(",");
         const [withEnv, plain] = await Promise.all([
-            run("/bin/ps", ["-E", "-ww", "-o", "pid=,lstart=,command=", "-p", list]),
-            run("/bin/ps", ["-ww", "-o", "pid=,lstart=,command=", "-p", list]),
+            this.#run("/bin/ps", ["-E", "-ww", "-o", "pid=,lstart=,command=", "-p", list]),
+            this.#run("/bin/ps", ["-ww", "-o", "pid=,lstart=,command=", "-p", list]),
         ]);
         const envs = byProcess(withEnv);
         const commands = byProcess(plain);
@@ -866,7 +909,8 @@ export class PosixProcesses implements TaskProcesses {
     }
 
     async unsupported(): Promise<string | undefined> {
-        if (this.#table.unsupported() === undefined && !this.#table.known()) {
+        // A scan that failed says nothing about now (ps can time out once, under a high load): look again.
+        if (this.#table.unsupported() !== undefined || !this.#table.known()) {
             await this.#look(() => this.#table.list(true)).catch(() => undefined);
         }
 

@@ -3,9 +3,8 @@
  * it on every update, and the branches it could switch to, for the branch sheet. Switching is `git switch`: changes
  * not yet committed go along to the other branch, and git refuses when the switch would overwrite them.
  */
-import { readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
 import { parseStatus, parseTrack, type Upstream } from "./changes.ts";
+import { folders } from "./folders.ts";
 import { CHECKOUT_TIMEOUT_MS, git as runGit, GitError } from "./git.ts";
 import type { RemoteCheck } from "./remote-check.ts";
 
@@ -64,60 +63,9 @@ const MAX_COMMITS = 200;
 const GIT_TIMEOUT_MS = 15_000;
 const git = (cwd: string, args: string[]) => runGit(cwd, args, { timeoutMs: GIT_TIMEOUT_MS });
 
-/**
- * Where a folder's repository keeps its files: `.git` in it or a folder above, or where a worktree's `.git` file says.
- * Never throws: views ask on every update, and a folder that cannot be read (no permission, a link in a loop, a lost
- * mount) is in no repository as far as they can tell.
- */
-export function gitDirOf(cwd: string): string | undefined {
-    for (let folder = cwd; ; folder = dirname(folder)) {
-        const dotGit = join(folder, ".git");
-
-        try {
-            const found = statSync(dotGit, { throwIfNoEntry: false });
-
-            if (found?.isDirectory()) {
-                return dotGit;
-            }
-
-            if (found?.isFile()) {
-                const pointer = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"));
-
-                return pointer ? resolve(folder, pointer[1]!.trim()) : undefined;
-            }
-        } catch {
-            return undefined;
-        }
-
-        if (dirname(folder) === folder) {
-            return undefined;
-        }
-    }
-}
-
-/** What a repository has checked out, from its HEAD file, without running git. */
-export function headOf(gitDir: string): Head | undefined {
-    let head: string;
-
-    try {
-        head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
-    } catch {
-        return undefined;
-    }
-
-    const ref = /^ref: refs\/heads\/(.+)$/.exec(head);
-
-    if (ref) {
-        return { branch: ref[1]! };
-    }
-
-    return /^[0-9a-f]{40,64}$/.test(head) ? { detached: head.slice(0, 7) } : undefined;
-}
-
 /** The branches of the repository `cwd` is in, for the branch sheet. */
 export async function branchesIn(cwd: string): Promise<Branches> {
-    const gitDir = gitDirOf(cwd);
-    const head = gitDir === undefined ? undefined : headOf(gitDir);
+    const { head } = await folders.read(cwd, "headIn", cwd);
     const checkedOut = head !== undefined && "branch" in head ? head.branch : undefined;
     const fields = [
         "%(refname)",
