@@ -15,6 +15,8 @@ const ACCEPTED = new Set(["image/png", "image/jpeg"]);
 
 /** Limits for a converted image: the same dimensions and byte limit Pi's read tool uses. */
 const LIMITS = { maxWidth: 2000, maxHeight: 2000, maxBytes: 4.5 * 1024 * 1024 };
+/** The smallest byte budget a converted image gets, so a tiny icon is not shrunk below readability. */
+const MIN_BYTES = 64 * 1024;
 
 /** How many converted images are kept, and their total characters of base64. */
 const KEPT = 64;
@@ -85,8 +87,14 @@ async function convertImageUrl(url: string): Promise<string> {
 
     try {
         const images = await imageProcessor();
+        // Keep the converted image no larger than the source when it can be: a long conversation already carries
+        // every image, and Command Code's request size limit is close (about 10 MB).
+        const maxBytes = Math.min(LIMITS.maxBytes, Math.max(MIN_BYTES, source.length));
 
-        prepared = await images.prepare(Buffer.from(source, "base64"), "image/jpeg", LIMITS);
+        prepared = await images.prepare(Buffer.from(source, "base64"), "image/jpeg", {
+            ...LIMITS,
+            maxBytes,
+        });
     } catch {
         prepared = undefined;
     }
