@@ -123,7 +123,7 @@ export async function oldProfile(dataDir: string): Promise<void> {
 /**
  * Open the app on `dataDir` with the scripted model. Opening the same folder again is a restart; `now` moves its clock.
  * A folder with no profile gets an old-style one (`oldProfile`), unless `newProfile` asks for what a new install gets:
- * every feature off, and the walkthrough pending.
+ * every upstream feature off, the fork's modules and updates on, and the walkthrough pending.
  */
 export async function openApp(
     model: ReturnType<typeof scriptedModel>,

@@ -239,6 +239,15 @@ function sameHash(a: string, b: string): boolean {
 /** The most invites one person keeps live at once. */
 export const MAX_INVITES = 50;
 
+/**
+ * The fork's own extension modules: Command Code, Loop, Oppi tools, and Related folders. A new profile starts with them
+ * on so that the fork's features work out of the box; upstream features stay off in a clean-slate profile.
+ */
+const FORK_EXTENSIONS = ["commandcode.ts", "loop.ts", "oppi.ts", "related-folders.ts"];
+
+/** Built-in modules a new profile starts with, besides the required `prompt.ts`: the fork's modules and updates. */
+const NEW_PROFILE_EXTENSIONS = [...FORK_EXTENSIONS, "updates.ts"].sort();
+
 /** `config.json` in the data directory, written atomically with mode 0600. */
 export class ConfigStore {
     readonly file: string;
@@ -250,6 +259,24 @@ export class ConfigStore {
 
         if (existsSync(this.file)) {
             this.#config = JSON.parse(readFileSync(this.file, "utf8")) as PocketConfig;
+
+            // A clean-slate profile made before the fork's modules were seeded: turn them on unless the owner turned
+            // them off.
+            if (this.#config.cleanSlate === true) {
+                const missing = FORK_EXTENSIONS.filter(
+                    (file) =>
+                        !this.#config.enabledExtensions?.includes(file) &&
+                        !this.#config.disabledExtensions?.includes(file),
+                );
+
+                if (missing.length > 0) {
+                    this.#config.enabledExtensions = [
+                        ...(this.#config.enabledExtensions ?? []),
+                        ...missing,
+                    ].sort();
+                    this.save();
+                }
+            }
         } else {
             const ownerToken = newToken();
 
@@ -259,7 +286,7 @@ export class ConfigStore {
                 // New profiles only: without these fields, an existing profile keeps its old meaning.
                 cleanSlate: true,
                 onboarding: "pending",
-                enabledExtensions: ["updates.ts"],
+                enabledExtensions: [...NEW_PROFILE_EXTENSIONS],
                 users: [
                     {
                         id: randomUUID(),

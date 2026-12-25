@@ -1,5 +1,6 @@
-// The first-run walkthrough: what Pi Pocket can do, a screen at a time, with everything off until its owner turns it on.
-// Each choice applies as it is made, so leaving at any screen loses nothing. `onboarding.js` says when it shows.
+// The first-run walkthrough: what Pi Pocket can do, a screen at a time, with the fork's modules on and the rest off until
+// its owner turns them on. Each choice applies as it is made, so leaving at any screen loses nothing. `onboarding.js`
+// says when it shows.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useBack } from "./back.js";
 import { hostCan } from "./host.js";
@@ -30,6 +31,15 @@ const GROUP_LEADS = {
 const SWITCHED = / turned .+ (on|off)\.$/;
 
 const RECONNECTED = "Connected again. Setup is not saved yet.";
+
+/** What a new profile has on by itself: the fork's modules and the update check (`NEW_PROFILE_EXTENSIONS`). */
+const DEFAULT_ON = new Set([
+    "commandcode.ts",
+    "loop.ts",
+    "oppi.ts",
+    "related-folders.ts",
+    "updates.ts",
+]);
 
 /**
  * The walkthrough closed: the keys go on in the message box, or on the start screen. On a touch screen they go on at the
@@ -67,7 +77,7 @@ function Welcome() {
                       See everything Pi Pocket can do, and change what is on.
                   <//>`
                 : html`<${Heading} title="Welcome to Pi Pocket">
-                      Pi Pocket starts as stock Pi. You choose what it does, one feature at a time.
+                      Pi Pocket starts with this fork's features on. You choose the rest.
                   <//>`
         }
     </div>`;
@@ -397,8 +407,8 @@ export function Walkthrough() {
     }
 
     const last = at === steps.length - 1;
-    // What a new profile has on by itself is no choice of anyone.
-    const bare = !store.state.server?.choices?.on.some((file) => file !== "updates.ts");
+    // What a new profile has on by itself is no choice of anyone: the fork's modules and the update check.
+    const bare = !store.state.server?.choices?.on.some((file) => !DEFAULT_ON.has(file));
     // Signing in is what that screen is for: going on without it is the quiet way.
     const passing = id === "provider" && signedIn.length === 0;
     const forward = last
@@ -471,7 +481,7 @@ export function Walkthrough() {
                         aria-disabled=${ending || undefined}
                         onClick=${end}
                     >
-                        ${bare ? "Skip, keep stock Pi" : "Skip"}
+                        ${bare ? "Skip, keep the defaults" : "Skip"}
                     </button>`
                 }
                 <button

@@ -1,5 +1,5 @@
-// What a new install gets: every feature off but the look for updates, a walkthrough that waits for the owner, and a
-// server that works in that state. Profiles from before keep what they had.
+// What a new install gets: the fork's own modules and the look for updates on, every upstream feature off, a
+// walkthrough that waits for the owner, and a server that works in that state. Profiles from before keep what they had.
 import {
     type App,
     cleanUp,
@@ -75,19 +75,36 @@ async function serve(t: TestContext, app: App) {
     };
 }
 
-test("a new profile starts with only the required module and updates on, and choices survive a restart", async () => {
+test("a new profile starts with the fork's modules and updates on, and choices survive a restart", async () => {
     const data = join(root, "new");
     let app = await openNew(data);
 
     try {
-        assert.deepEqual(enabled(app), ["prompt.ts", "updates.ts"]);
+        assert.deepEqual(enabled(app), [
+            "prompt.ts",
+            "oppi.ts",
+            "loop.ts",
+            "commandcode.ts",
+            "related-folders.ts",
+            "updates.ts",
+        ]);
+        assert.ok(
+            app.providers.list().some((row) => row.id === "commandcode"),
+            "Command Code is in Providers out of the box",
+        );
         assert.deepEqual(
             app.loader.list().flatMap((module) => module.error ?? []),
             [],
         );
         assert.equal(saved(data).cleanSlate, true);
         assert.equal(saved(data).onboarding, "pending");
-        assert.deepEqual(saved(data).enabledExtensions, ["updates.ts"]);
+        assert.deepEqual(saved(data).enabledExtensions, [
+            "commandcode.ts",
+            "loop.ts",
+            "oppi.ts",
+            "related-folders.ts",
+            "updates.ts",
+        ]);
         assert.equal(saved(data).disabledExtensions, undefined);
         assert.equal((await serverState(app)).onboarding, "pending");
         assert.equal(app.sessions().length, 0);
@@ -100,7 +117,14 @@ test("a new profile starts with only the required module and updates on, and cho
         );
         await app.close();
         app = await openNew(data);
-        assert.deepEqual(enabled(app), ["prompt.ts", "transcript-recall.ts"]);
+        assert.deepEqual(enabled(app), [
+            "prompt.ts",
+            "oppi.ts",
+            "loop.ts",
+            "commandcode.ts",
+            "related-folders.ts",
+            "transcript-recall.ts",
+        ]);
         assert.equal((await serverState(app)).onboarding, "pending", "until the owner finishes");
     } finally {
         await app.close();
@@ -166,6 +190,40 @@ test("a built-in module that a later version adds is off in a new profile, and o
     assert.equal(loaderOf(new ConfigStore(join(root, "later-new"))).enabled("later.ts"), true);
 });
 
+test("a clean-slate profile made before the fork's modules were seeded turns them on, unless the owner turned one off", () => {
+    const data = join(root, "seeded-fork");
+
+    // What a profile made before the fork seeded its modules has.
+    new ConfigStore(data);
+    const before = saved(data);
+
+    before.enabledExtensions = ["updates.ts"];
+    writeFileSync(join(data, "config.json"), JSON.stringify(before, null, 2));
+
+    const migrated = new ConfigStore(data);
+    const seeded = ["commandcode.ts", "loop.ts", "oppi.ts", "related-folders.ts", "updates.ts"];
+
+    assert.deepEqual(migrated.enabledExtensions, seeded);
+
+    for (const file of seeded) {
+        assert.equal(migrated.extensionChoice(file), true, file);
+    }
+
+    assert.deepEqual(saved(data).enabledExtensions, seeded);
+
+    migrated.setExtensionEnabled("loop.ts", false);
+    const restarted = new ConfigStore(data);
+
+    assert.equal(restarted.extensionChoice("loop.ts"), false);
+    assert.deepEqual(restarted.enabledExtensions, [
+        "commandcode.ts",
+        "oppi.ts",
+        "related-folders.ts",
+        "updates.ts",
+    ]);
+    assert.deepEqual(restarted.disabledExtensions, ["loop.ts"]);
+});
+
 test("only the owner sees and finishes the walkthrough, and it closes in all of their tabs", async (t) => {
     const data = join(root, "route");
     let app = await openNew(data);
@@ -225,7 +283,11 @@ test("only the owner sees and finishes the walkthrough, and it closes in all of 
     await app.close();
     app = await openNew(data);
     assert.equal((await serverState(app)).onboarding, "done");
-    assert.deepEqual(enabled(app), ["prompt.ts", "updates.ts"], "finishing turns nothing on");
+    assert.deepEqual(
+        enabled(app),
+        ["prompt.ts", "oppi.ts", "loop.ts", "commandcode.ts", "related-folders.ts", "updates.ts"],
+        "finishing turns nothing on",
+    );
 });
 
 test("a choice that cannot be saved is not made, and trying again makes it", async (t) => {
@@ -243,7 +305,14 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
     assert.equal((await call("extensions/transcript-recall.ts", { enabled: true })).status, 500);
     assert.ok(errors.mock.callCount() > 0);
     assert.equal((await serverState(app)).onboarding, "pending");
-    assert.deepEqual(enabled(app), ["prompt.ts", "updates.ts"]);
+    assert.deepEqual(enabled(app), [
+        "prompt.ts",
+        "oppi.ts",
+        "loop.ts",
+        "commandcode.ts",
+        "related-folders.ts",
+        "updates.ts",
+    ]);
 
     rmSync(blocked, { recursive: true });
 
@@ -267,7 +336,14 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
     assert.equal((await call("onboarding", { status: "done" })).status, 200);
     assert.equal((await call("extensions/transcript-recall.ts", { enabled: true })).status, 200);
     assert.equal(saved(data).onboarding, "done");
-    assert.deepEqual(saved(data).enabledExtensions, ["transcript-recall.ts", "updates.ts"]);
+    assert.deepEqual(saved(data).enabledExtensions, [
+        "commandcode.ts",
+        "loop.ts",
+        "oppi.ts",
+        "related-folders.ts",
+        "transcript-recall.ts",
+        "updates.ts",
+    ]);
 });
 
 test("the owner's tabs have every choice, and others only those with saved work", async () => {
@@ -280,7 +356,14 @@ test("the owner's tabs have every choice, and others only those with saved work"
         app.config.setExtensionEnabled("a-private-drop-in.ts", false);
         app.config.setExtensionEnabled("another.ts", true);
         assert.deepEqual((await serverState(app)).choices, {
-            on: ["another.ts", "updates.ts"],
+            on: [
+                "another.ts",
+                "commandcode.ts",
+                "loop.ts",
+                "oppi.ts",
+                "related-folders.ts",
+                "updates.ts",
+            ],
             off: ["a-private-drop-in.ts", "things.ts"],
         });
         assert.deepEqual((await serverState(app, app.config.userById(id)!)).choices, {
@@ -291,7 +374,7 @@ test("the owner's tabs have every choice, and others only those with saved work"
     }
 });
 
-test("with every feature off, a message gets its answer and no request fails in the server", async (t) => {
+test("with every other feature off, a message gets its answer and no request fails in the server", async (t) => {
     const app = await openNew(join(root, "all-off"));
     const errors = t.mock.method(console, "error", () => {});
 

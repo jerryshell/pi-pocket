@@ -278,8 +278,15 @@ test("the desktop app's launcher: a ready file, a window that signs in once, no 
 
         assert.deepEqual(
             modules.filter((each) => each.enabled).map((each) => each.file),
-            ["prompt.ts", "updates.ts"],
-            "a new profile through the desktop installer's launcher has its features off",
+            [
+                "prompt.ts",
+                "oppi.ts",
+                "loop.ts",
+                "commandcode.ts",
+                "related-folders.ts",
+                "updates.ts",
+            ],
+            "a new profile through the desktop installer's launcher has the fork's modules and updates on",
         );
         assert.deepEqual(
             modules.flatMap((each) => each.error ?? []),

@@ -9,6 +9,20 @@ tour, [docs/map.md](docs/map.md) names the files, and [docs/architecture.md](doc
 dependencies. The vendored provider has
 [its own page](src/server/extensions/commandcode/vendor/README.md).
 
+## On by default
+
+The fork's own extension modules are on in a new profile, so its features work out of the box:
+`ConfigStore` seeds `enabledExtensions` with `commandcode.ts`, `loop.ts`, `oppi.ts`, `related-folders.ts`, and
+`updates.ts` (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`). A clean-slate profile made before
+these seeds gets the missing fork modules once at start, unless the owner turned one off; a profile from before
+0.37.0 keeps its defaults (the fork modules are on there too). Fork features in core (handoff, queue modes,
+compaction, changes and history, cache miss notices, session export, AI titles) always run. Upstream features
+stay off in a new profile until the owner turns them on.
+
+The first-run walkthrough counts the seeds as default, not as a person's choice (`DEFAULT_ON` in
+`web/onboarding-screen.js`): its skip button says **Skip, keep the defaults**. A merge must keep both lists and
+the migration in `config.ts`.
+
 ## Command Code
 
 A built-in provider that needs no extra package and no hand-written `models.json`.

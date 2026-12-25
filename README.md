@@ -30,6 +30,9 @@ The order is by how much each one changes a day of work.
 | **AI session titles**              | The rename sheet's **Generate with AI** has the session's own model write a title from its original request and recent conversation.                                                                                       |
 | **Session export**                 | Export a session as Markdown, an interactive HTML viewer (sidebar, search, thinking and tool toggles), structured JSON, Pi session JSONL, or a ZIP bundle with its images, from the menu, launcher, or `/export [format]`. |
 
+In a new profile the fork's own modules (Command Code, Loop, Oppi tools, and Related folders) are on along with the update
+check; upstream features stay off until you turn them on.
+
 Run and update it as [upstream's README](https://github.com/TannerMidd/pi-pocket#readme) says.
 
 The reference for each addition, with its code, tests, and the shared files a merge must keep, is

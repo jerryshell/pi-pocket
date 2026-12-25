@@ -145,7 +145,7 @@ after(async () => {
 
 test("it opens for the owner of a new profile, and never for a guest", real, async () => {
     await heading("Welcome to Pi Pocket");
-    assert.match(await text(".setup-foot .ghost"), /Skip, keep stock Pi/);
+    assert.match(await text(".setup-foot .ghost"), /Skip, keep the defaults/);
 
     const guest = await signIn(fresh, fresh.app.config.addUser("Guest", "guest").token);
 
@@ -164,18 +164,24 @@ test("it never opens by itself on a profile from before it", real, async () => {
     assert.equal(await evaluate(`${query(".setup")} === null`, tab), true);
 });
 
-test("everything starts off but the update check, and a reload keeps the place", real, async () => {
-    await startAtGroup("Tools & system", "updates.ts");
-    await page.reload();
-    await heading("Tools & system");
-    await ready(query(row("updates.ts", ".switch")));
-    assert.equal(await isOn("updates.ts"), true);
-    assert.equal(await evaluate(`${query(row("prompt.ts"))} === null`), true);
-    assert.equal(
-        await evaluate(`document.querySelectorAll('.setup [aria-checked="true"]').length`),
-        1,
-    );
-});
+test(
+    "the fork's modules start on and the rest off, and a reload keeps the place",
+    real,
+    async () => {
+        await startAtGroup("Tools & system", "updates.ts");
+        await page.reload();
+        await heading("Tools & system");
+        await ready(query(row("updates.ts", ".switch")));
+        assert.equal(await isOn("commandcode.ts"), true);
+        assert.equal(await isOn("oppi.ts"), true);
+        assert.equal(await isOn("updates.ts"), true);
+        assert.equal(await evaluate(`${query(row("prompt.ts"))} === null`), true);
+        assert.equal(
+            await evaluate(`document.querySelectorAll('.setup [aria-checked="true"]').length`),
+            3,
+        );
+    },
+);
 
 test(
     "the browser's Back closes an open question, and then goes one screen back",
@@ -638,6 +644,6 @@ test("skipping at the start leaves it bare, for good", real, async () => {
             .list()
             .filter((module) => module.enabled && !module.required)
             .map((module) => module.file),
-        ["updates.ts"],
+        ["oppi.ts", "loop.ts", "commandcode.ts", "related-folders.ts", "updates.ts"],
     );
 });
