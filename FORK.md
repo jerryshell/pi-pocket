@@ -48,10 +48,15 @@ A built-in provider that needs no extra package and no hand-written `models.json
 
 The fork vendors [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider) (MIT),
 keeps the Go plan's `/alpha/generate` client that the vendor dropped in 0.8.0, and removes its browser sign-in.
+Command Code's Responses wire rejects inline GIF and WebP images with `400 invalid_request_error`; the provider
+converts them to JPEG before sending (`extensions/commandcode/response-images.ts`), so a conversation with such
+an image in its history keeps working.
 
-Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode/` (the sheet), and
-`src/server/extensions/commandcode/vendor/`. Tests: `test/commandcode*.test.ts`.
-Merge: keep `commandcode` in `reload.ts` (`ORDER`) and in `limit-gate.ts` (`RECORDS_FETCH`).
+Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode/` (the sheet, and
+`response-images.ts` for image conversion), and `src/server/extensions/commandcode/vendor/`. Tests:
+`test/commandcode*.test.ts`. Merge: keep `commandcode` in `reload.ts` (`ORDER`) and in `limit-gate.ts`
+(`RECORDS_FETCH`), and keep the `normalizeResponsesImages` call in `commandcode.ts` (`repairedStreamOptions`)
+and `commandcode/response-images.ts`.
 
 ## Loop
 

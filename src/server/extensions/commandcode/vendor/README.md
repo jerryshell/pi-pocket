@@ -88,6 +88,12 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   before its reasoning item completes, only for the models `modelWireTraits` names (for OpenAI
   models that field is real ciphertext). Both run only for `/responses` models, on top of any
   `fetch` the caller passed.
+- Command Code's Provider API accepts only PNG and JPEG inline images on the Responses wire: a
+  WebP or GIF data URL gets `400 invalid_request_error` ("The provider rejected this request"),
+  and every later request in that conversation fails too because the image stays in its
+  history. `commandcode/response-images.ts` converts those images to JPEG with Photon before
+  sending, through the same `onPayload` hook, and keeps the converted data URL in memory. A
+  sync must keep this conversion; the vendored copy does not have it.
 - The catalog refreshes from Menu → Providers → **Refresh models**, and once in the background after the API
   key is saved, as Pi's own clients refresh a provider's catalog after a sign-in; the last good catalog
   stays at `<agent-dir>/commandcode-models.json`. A refresh also forgets which path the key

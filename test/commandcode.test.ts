@@ -533,6 +533,48 @@ test("a Responses call to GLM-5.3 carries message types and no inert reasoning",
     );
 });
 
+test("a Responses request converts GIF and WebP images before sending", async () => {
+    const model = app.models.getModel("commandcode", "gpt-5.6-sol");
+
+    assert.ok(model, "the cached catalog lists it");
+    responses.length = 0;
+
+    const webp = "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+    const gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const stream = app.models.streamSimple(
+        model,
+        {
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: "look" },
+                        { type: "image", mimeType: "image/webp", data: webp },
+                        { type: "image", mimeType: "image/gif", data: gif },
+                    ],
+                },
+            ],
+        } as never,
+        { sessionId: crypto.randomUUID() },
+    );
+
+    // The endpoint refuses the request on purpose: the body is what this test reads.
+    for await (const _event of stream) {
+        // Nothing to read here.
+    }
+
+    assert.equal(responses.length, 1, "one request went to the Responses endpoint");
+
+    const body = responses[0] ?? "";
+    const types = [...body.matchAll(/data:(image\/[a-z]+);base64,/g)].map((match) => match[1]);
+
+    assert.ok(types.length >= 2, "both images are in the request");
+    assert.ok(
+        types.every((type) => type === "image/png" || type === "image/jpeg"),
+        `every image sent is PNG or JPEG: ${types.join(", ")}`,
+    );
+});
+
 test("GLM-5.3's plaintext reasoning arrives as thinking through the stream repair", async () => {
     const model = app.models.getModel("commandcode", "zai-org/GLM-5.3");
 
