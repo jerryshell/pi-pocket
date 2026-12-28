@@ -7,10 +7,11 @@ import { personStorage } from "./person-storage.js";
 import { navigate, notify, store } from "./store.js";
 import { DOCKS, NO_WIDGETS, readWidgets } from "./widget-places.js";
 import { keptLayout, syncLayout } from "./widget-sync.js";
+import { TOUCH_WIDE_QUERY } from "./wide.js";
 
 /** On a phone, not in a narrow window of a computer, a widget is a pill, or the one open sheet (`state.widgetSheet`). */
 export const PHONE = matchMedia(
-    "(pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 500px)",
+    `(pointer: coarse) and ((max-width: 699px) or (max-height: 500px)) and (not (${TOUCH_WIDE_QUERY}))`,
 );
 
 /** What the device keeps for a person: the open widgets and their places, and each widget's own memory. */
@@ -329,10 +330,13 @@ export function closeWidget(id) {
     }
 }
 
+/** The memory of a page with live data is its own, by its hash: another version must not read what this one was allowed. */
+const memoryName = (id, own) => (own === null ? id : `${id}@${own}`);
+
 /** What a widget's page keeps on this device: it survives a reload and a move to a different window. */
-export function widgetMemory(id) {
+export function widgetMemory(id, own = null) {
     try {
-        return JSON.parse(personStorage.get(memoryKey(id)));
+        return JSON.parse(personStorage.get(memoryKey(memoryName(id, own))));
     } catch {
         return null;
     }
@@ -343,12 +347,14 @@ const MEMORIES = "widget-memories";
 const MEMORIES_MAX = 100;
 
 /** It stays when the widget closes, as another tab can have it open. The one not written for longest goes first. */
-export function keepWidgetMemory(id, json) {
+export function keepWidgetMemory(id, json, own = null) {
     if (typeof json !== "string" || json.length > MEMORY_MAX || !widgetOf(id)) {
         return;
     }
 
-    personStorage.set(memoryKey(id), json === "null" ? null : json);
+    const name = memoryName(id, own);
+
+    personStorage.set(memoryKey(name), json === "null" ? null : json);
 
     let known;
 
@@ -358,11 +364,11 @@ export function keepWidgetMemory(id, json) {
         known = [];
     }
 
-    if (known.at?.(-1) === id) {
+    if (known.at?.(-1) === name) {
         return;
     }
 
-    const all = [...(Array.isArray(known) ? known : []).filter((each) => each !== id), id];
+    const all = [...(Array.isArray(known) ? known : []).filter((each) => each !== name), name];
 
     for (const old of all.splice(0, Math.max(0, all.length - MEMORIES_MAX))) {
         personStorage.set(memoryKey(old), null);

@@ -10,7 +10,7 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, LiveDoc } from "@earendil-works/pi-durable";
@@ -53,7 +53,15 @@ import {
     readPendingWorktreeRecords,
     type SizeBudget,
 } from "./worktree-inventory.ts";
-import { filesOf, requireSavable, requireSaved, saveWorktree } from "./worktree-save.ts";
+import {
+    filesOf,
+    forgetInnerWorktrees,
+    type InnerWorktree,
+    requireSavable,
+    requireSaved,
+    saveInnerWorktrees,
+    saveWorktree,
+} from "./worktree-save.ts";
 import {
     deleteReleasedBranch,
     inWorktree,
@@ -84,6 +92,8 @@ const BUSY_RETRY_MS = 30 * 1000;
 const BLOCKED_RETRY_MS = 10 * 60 * 1000;
 /** Its presence says that the releases from before 0.37.0 were taken over. */
 const ADOPTED_FILE = "worktree-releases-adopted";
+/** What it holds. The betas before 0.37.0, which did not ask for an OK, left it empty. */
+const ADOPTED = "asked\n";
 /** What the take-over found (`OldReleasesNotice`), until the owner closed the notice of it or its time ended. */
 const OLD_RELEASES_NOTICE_FILE = "worktree-releases-notice";
 /** A look at the old releases for their notice counts this long. */
@@ -294,6 +304,15 @@ function isReleasable(
     return isWorker(meta) && meta.worktree !== undefined;
 }
 
+/** The branch of a worktree that a version before 0.37.0 released: nothing says yet whether it can go. */
+const isUndecidedBranch = ({ worktreeReleased: old }: SessionMeta): boolean =>
+    old?.state === "released" && old.repoId === undefined && old.branchWork === undefined;
+
+const UNSURE_BRANCH = {
+    branchWork: "kept",
+    kept: "An earlier version made it, and Pi Pocket cannot be sure of its repository.",
+} as const;
+
 function gitLockSkipReason(locks: GitLockInspection): string | undefined {
     if (locks.locked) {
         return locks.lockReason
@@ -434,7 +453,15 @@ class AutoCleanupBudgetError extends Error {
 }
 
 /** `branches`: of workers that an earlier version released with their branch kept. */
-type OldReleasesResult = { goes: number; stays: number; branches: number; at: number };
+type OldReleasesResult = {
+    /** What waits for the owner's OK: it has no time yet. */
+    asks: { folders: number; branches: number };
+    goes: number;
+    stays: number;
+    branches: number;
+    /** When the first of them goes, if any has its time. */
+    at?: number;
+};
 
 type OldReleasesNotice = {
     /** The token of each release that the take-over made, by session: a later release of it is not of this notice. */
@@ -953,6 +980,13 @@ export class WorktreeAutoCleanup {
         return isWorker(meta) ? this.#handoffOf(meta) : undefined;
     }
 
+    /** Finished before the update to 0.37.0, and the owner did not say OK yet: it has no time. */
+    #waitsForOk(meta: SessionMeta | undefined): boolean {
+        const handoff = isReleasable(meta) ? this.#handoffOf(meta) : undefined;
+
+        return handoff !== undefined && handoff.rule !== 2;
+    }
+
     #handoffOf(meta: SessionMeta | undefined): WorktreeReleaseHandoff | undefined {
         const { worktreeCleanupOnComplete, worktreeCleanupOnCompleteGeneration } = this.#app.config;
         const handoff = meta?.worktreeReleaseHandoff;
@@ -1001,8 +1035,13 @@ export class WorktreeAutoCleanup {
                     this.staysBecause(id, meta) ??
                     (meta.archived === true
                         ? "A person archived it, and not its lead, before 0.37.0, or a guest did. Restore it and archive it again to release it."
-                        : "The lead of this worker can accept or archive it."),
+                        : "The lead of this worker can accept it."),
             };
+        }
+
+        // It has no time before the owner's OK.
+        if (this.#waitsForOk(meta)) {
+            return undefined;
         }
 
         const stays = handoff.kept ?? (await this.#wouldStay(id, meta.worktree, signal));
@@ -1091,7 +1130,7 @@ export class WorktreeAutoCleanup {
         }
 
         // The first of them had its time since the look: the others still wait.
-        if (result !== undefined && result.at <= this.#app.now()) {
+        if (result?.at !== undefined && result.at <= this.#app.now()) {
             this.#oldReleasesLook = undefined;
 
             return this.oldReleasesNotice(userId);
@@ -1134,6 +1173,7 @@ export class WorktreeAutoCleanup {
 
             return isReleasable(meta) &&
                 handoff?.token === token &&
+                handoff.rule === 2 &&
                 (handoff.unsaid === true || this.#dueAt(handoff) > now)
                 ? [{ key, meta, handoff }]
                 : [];
@@ -1152,7 +1192,15 @@ export class WorktreeAutoCleanup {
             ...branches,
         );
 
-        if (waiting.length + branches.length === 0) {
+        const asks = {
+            folders: Object.values(sessions).filter((meta) => this.#waitsForOk(meta)).length,
+            branches: this.#app.config.worktreeCleanupOnComplete
+                ? Object.values(sessions).filter(isUndecidedBranch).length
+                : 0,
+        };
+        const asked = asks.folders + asks.branches;
+
+        if (asked + waiting.length + branches.length === 0) {
             this.#removeOldReleasesNotice();
 
             return undefined;
@@ -1179,16 +1227,34 @@ export class WorktreeAutoCleanup {
                 isReleasable(sessions[key]) && this.pendingRelease(sessions[key]) === undefined,
         );
 
-        return goes + branches.length === 0
+        return asked + goes + branches.length === 0
             ? undefined
             : {
+                  asks,
                   goes,
                   stays: waiting.length - goes + kept.length,
                   branches: branches.length,
-                  at,
+                  ...(Number.isFinite(at) ? { at } : {}),
               };
     }
 
+    /** The owner's OK: the time of all that was finished before the update starts now. */
+    async startOldReleases(userId: string): Promise<void> {
+        this.#requireOwner(userId);
+        await this.#takenOver;
+
+        if (this.#closed || !this.#app.config.worktreeCleanupOnComplete) {
+            throw new HttpError(409, "The clean-up of finished workers is off.");
+        }
+
+        for (const { id, token } of await this.#startOldReleases()) {
+            this.scheduleCompletionRelease(id, token);
+        }
+
+        this.#sweep();
+    }
+
+    /** No OK: what waits for it still waits, and the next start asks again. */
     closeOldReleasesNotice(userId: string): void {
         this.#requireOwner(userId);
         this.#removeOldReleasesNotice();
@@ -1235,7 +1301,7 @@ export class WorktreeAutoCleanup {
         }
 
         return meta.worktree !== undefined && meta.worktreeReleaseHandoff !== undefined
-            ? "The clean-up was turned off after its release. Accept or archive it again."
+            ? "The clean-up was turned off after its release. Accept it again."
             : meta.worktreeKept;
     }
 
@@ -1295,7 +1361,8 @@ export class WorktreeAutoCleanup {
             token: randomUUID(),
             policyGen: worktreeCleanupOnCompleteGeneration,
             at: existing?.at ?? this.#app.now(),
-            rule: 2,
+            // Finished before the update, with nothing new since: it still waits for the owner's OK.
+            ...((meta.worktreeReleaseHandoff ?? { rule: 2 }).rule === 2 ? { rule: 2 } : {}),
             ...(existing?.unsaid === undefined ? {} : { unsaid: existing.unsaid }),
             trigger,
             ...(lastEntryId === undefined ? {} : { lastEntryId }),
@@ -1343,6 +1410,7 @@ export class WorktreeAutoCleanup {
 
         if (
             this.#closed ||
+            this.#waitsForOk(meta) ||
             (handoff?.token !== expectedToken && this.#unfinished(meta) !== expectedToken)
         ) {
             return;
@@ -1521,42 +1589,41 @@ export class WorktreeAutoCleanup {
     }
 
     /**
-     * At the first start after an update: start the time of each release of an earlier version again, as that one kept
-     * more than this one, and it did not tell the owner. And once, after the update to 0.37.0: release the worktrees that
-     * a lead accepted or archived before, and that an older rule kept. The lead's own call records say which they are, and when. One where anything may have occurred since
-     * then stays, and says why.
+     * Once, after the update to 0.37.0: find the worktrees that a lead accepted or archived before. The lead's own call
+     * records say which they are, and when. One where anything may have occurred since then stays, and says why. The
+     * others wait for the owner's OK, and so do the releases that the earlier version left open: a release without
+     * `rule` waits. At each start with any that wait, the notice asks again.
      */
     async #adoptOldReleases(): Promise<void> {
         const app = this.#app;
         const done = join(app.dataDir, ADOPTED_FILE);
         const policyGen = app.config.worktreeCleanupOnCompleteGeneration;
+        const { sessions } = await this.#snapshotState();
+        const first = !existsSync(done);
+
+        // A new installation has no old workers, also when the clean-up is off now.
+        if (first && Object.keys(sessions).length === 0) {
+            writeFileSync(done, ADOPTED, { mode: 0o600 });
+
+            return;
+        }
 
         if (!app.config.worktreeCleanupOnComplete || policyGen < 0) {
             return;
         }
 
-        const { sessions } = await this.#snapshotState();
-        const isEarlier = (meta: SessionMeta | undefined) =>
-            isReleasable(meta) &&
-            this.#handoffOf(meta) !== undefined &&
-            meta.worktreeReleaseHandoff?.rule !== 2;
-        const earlier = Object.entries(sessions).filter(([, meta]) => isEarlier(meta));
-        const first = !existsSync(done);
+        // A beta took them over, without a question: its timer has them already.
+        const ofBeta = !first && readFileSync(done, "utf8") !== ADOPTED;
+        const earlier = Object.entries(sessions).filter(([, meta]) => this.#waitsForOk(meta));
 
-        // An earlier version kept each branch. One that is surely of that repository gets its time now.
-        const branches = Object.entries(sessions).flatMap(([key, { worktreeReleased: old }]) =>
-            old?.state === "released" && old.repoId === undefined && old.branchWork === undefined
-                ? [[key, old] as const]
-                : [],
-        );
-        const proven = new Map<string, Awaited<ReturnType<typeof provenRepository>>>();
+        // An earlier version kept each branch. Only one that is surely of that repository can go.
+        const branches = Object.entries(sessions).filter(([, meta]) => isUndecidedBranch(meta));
+        const unsure = new Set<string>();
 
-        for (const [key, old] of branches) {
-            proven.set(key, await provenRepository(old));
-        }
-
-        if (!first && earlier.length === 0 && branches.length === 0) {
-            return;
+        for (const [key, { worktreeReleased }] of branches) {
+            if ((await provenRepository(worktreeReleased!)) === undefined) {
+                unsure.add(key);
+            }
         }
 
         // What cannot be read now is looked at again at the next start.
@@ -1580,18 +1647,13 @@ export class WorktreeAutoCleanup {
             }
         }
 
-        const released = [
-            ...[...found].flatMap(([key, { release }]) =>
-                typeof release === "string" ? [] : [[key, release.token] as const],
-            ),
-            ...earlier.map(([key, meta]) => [key, meta.worktreeReleaseHandoff!.token] as const),
-        ];
-
-        if (released.length > 0 || [...proven.values()].some((each) => each !== undefined)) {
-            // An earlier start may not have read them all.
-            const before = this.#readOldReleasesNotice();
+        if (
+            earlier.length > 0 ||
+            branches.length > unsure.size ||
+            [...found.values()].some(({ release }) => typeof release !== "string")
+        ) {
             const notice: OldReleasesNotice = {
-                released: { ...before?.released, ...Object.fromEntries(released) },
+                released: this.#readOldReleasesNotice()?.released ?? {},
                 kept: Object.entries(sessions)
                     .filter(
                         ([key, meta]) =>
@@ -1607,48 +1669,15 @@ export class WorktreeAutoCleanup {
             writeJsonAtomic(join(app.dataDir, OLD_RELEASES_NOTICE_FILE), notice);
         }
 
-        const held = new Set<string>();
-
-        for (const [key] of released) {
-            const { signal } = new AbortController();
-
-            if (
-                (await this.#wouldStay(Number(key), sessions[key]!.worktree!, signal)) !== undefined
-            ) {
-                held.add(key);
-            }
-        }
-
-        // The time starts now, so a person can see what goes before it does.
-        const start = (key: string) => ({
-            at: app.now(),
-            rule: 2 as const,
-            ...(held.has(key) ? { unsaid: true as const } : {}),
-        });
-
-        if (found.size > 0 || earlier.length > 0 || branches.length > 0) {
+        if (found.size > 0 || unsure.size > 0) {
             await app.harness.commit(async (tx) => {
                 const { items } = await tx.doc(SessionsDoc);
 
-                for (const [key, repository] of proven) {
+                for (const key of unsure) {
                     const old = items[key]?.worktreeReleased;
 
                     if (old !== undefined) {
-                        Object.assign(
-                            old,
-                            repository === undefined
-                                ? {
-                                      branchWork: "kept",
-                                      kept: "An earlier version made it, and Pi Pocket cannot be sure of its repository.",
-                                  }
-                                : { ...repository, branchFrom: app.now() },
-                        );
-                    }
-                }
-
-                for (const [key] of earlier) {
-                    if (isEarlier(items[key])) {
-                        Object.assign(items[key]!.worktreeReleaseHandoff!, start(key));
+                        Object.assign(old, UNSURE_BRANCH);
                     }
                 }
 
@@ -1680,15 +1709,92 @@ export class WorktreeAutoCleanup {
                     if (typeof release === "string") {
                         meta.worktreeKept = release;
                     } else {
-                        meta.worktreeReleaseHandoff = { ...release, ...start(key) };
+                        meta.worktreeReleaseHandoff = release;
                     }
                 }
             }, context);
         }
 
-        if (first && allRead) {
-            writeFileSync(done, "", { mode: 0o600 });
+        if (ofBeta) {
+            await this.#startOldReleases();
         }
+
+        if ((first && allRead) || ofBeta) {
+            writeFileSync(done, ADOPTED, { mode: 0o600 });
+        }
+    }
+
+    /** Start the time of each old release and branch that waits, so a person can see what goes before it does. */
+    async #startOldReleases(): Promise<{ id: ConversationId; token: string }[]> {
+        const app = this.#app;
+        const { sessions } = await this.#snapshotState();
+        const waiting = Object.entries(sessions).filter(([, meta]) => this.#waitsForOk(meta));
+        const held = new Set<string>();
+        const proven = new Map<string, Awaited<ReturnType<typeof provenRepository>>>();
+
+        for (const [key, meta] of waiting) {
+            const { signal } = new AbortController();
+
+            if ((await this.#wouldStay(Number(key), meta.worktree!, signal)) !== undefined) {
+                held.add(key);
+            }
+        }
+
+        for (const [key, meta] of Object.entries(sessions)) {
+            if (isUndecidedBranch(meta)) {
+                proven.set(key, await provenRepository(meta.worktreeReleased!));
+            }
+        }
+
+        const before = this.#readOldReleasesNotice();
+
+        writeJsonAtomic(join(app.dataDir, OLD_RELEASES_NOTICE_FILE), {
+            released: {
+                ...before?.released,
+                ...Object.fromEntries(
+                    waiting.map(([key, meta]) => [key, meta.worktreeReleaseHandoff!.token]),
+                ),
+            },
+            kept: before?.kept ?? [],
+        } satisfies OldReleasesNotice);
+
+        const started = await app.harness.commit(async (tx) => {
+            const { items } = await tx.doc(SessionsDoc);
+
+            for (const [key, repository] of proven) {
+                const meta = items[key];
+
+                if (meta !== undefined && isUndecidedBranch(meta)) {
+                    Object.assign(
+                        meta.worktreeReleased!,
+                        repository === undefined
+                            ? UNSURE_BRANCH
+                            : { ...repository, branchFrom: app.now() },
+                    );
+                }
+            }
+
+            return waiting.flatMap(([key, meta]) => {
+                const { token } = meta.worktreeReleaseHandoff!;
+                const handoff = items[key]?.worktreeReleaseHandoff;
+
+                if (handoff?.token !== token || !this.#waitsForOk(items[key])) {
+                    return [];
+                }
+
+                Object.assign(handoff, {
+                    at: app.now(),
+                    rule: 2,
+                    ...(held.has(key) ? { unsaid: true } : {}),
+                });
+
+                return [{ id: Number(key) as unknown as ConversationId, token }];
+            });
+        }, context);
+
+        this.#oldReleasesLook = undefined;
+
+        return started;
     }
 
     /** What an accept or archive from before 0.37.0 means now: a release, or why the worktree stays. */
@@ -1750,7 +1856,7 @@ export class WorktreeAutoCleanup {
         if (await this.#usedAfter(id, last.at)) {
             return {
                 newestId,
-                release: `The worker was used, or may have been, after its lead ${trigger === "accept" ? "accepted" : "archived"} it. Accept or archive it again.`,
+                release: `The worker was used, or may have been, after its lead ${trigger === "accept" ? "accepted" : "archived"} it. Accept it again.`,
             };
         }
 
@@ -1769,12 +1875,21 @@ export class WorktreeAutoCleanup {
         };
     }
 
-    async #consumeCompletionHandoff(id: number, expectedToken: string): Promise<void> {
+    async #consumeCompletionHandoff(
+        id: number,
+        expectedToken: string,
+        done = false,
+    ): Promise<void> {
         await this.#app.harness
             .commit(async (tx) => {
                 const meta = (await tx.doc(SessionsDoc)).items[String(id)];
 
                 if (meta?.worktreeReleaseHandoff?.token === expectedToken) {
+                    // An accepted worker is archived by itself, with the removal.
+                    if (done && meta.worktreeReleaseHandoff.trigger === "accept") {
+                        meta.archived = true;
+                    }
+
                     delete meta.worktreeReleaseHandoff;
                 }
             }, context)
@@ -3178,27 +3293,6 @@ export class WorktreeAutoCleanup {
             throw new WorktreeStaysError(locked, !locks.locked);
         }
 
-        // Another worktree in an ignored folder, such as `.claude/worktrees/x`, has work of its own.
-        const list = await git(folder, ["worktree", "list", "--porcelain", "-z"], {
-            safeReadOnly: true,
-        });
-        const listed = list
-            .split("\0")
-            .filter((line) => line.startsWith("worktree "))
-            .map((line) => line.slice("worktree ".length));
-        const there = await Promise.all(listed.map((path) => folders.read(path, "lstat", path)));
-        const [top, ...others] = await folders.read(folder, "reals", [
-            folder,
-            ...listed.filter((_, index) => there[index] !== undefined),
-        ]);
-        const inner = others
-            .map((path) => relative(top!, path))
-            .find((path) => path !== "" && !path.startsWith("..") && !isAbsolute(path));
-
-        if (inner !== undefined) {
-            throw new WorktreeStaysError(`Another Git worktree is inside it, at ${inner}.`);
-        }
-
         return {
             wtAdmin: locks.wtAdmin,
             repository: await requireRepository(worktree, locks.commonDir),
@@ -3366,6 +3460,18 @@ export class WorktreeAutoCleanup {
         // HEAD and the index as the last save read them, and git's locks.
         let savedFiles: string | undefined;
         let gitState: { wtAdmin: string; read: string } | undefined;
+        // The other worktrees inside it, which go with it.
+        let inner: InnerWorktree[] = [];
+
+        const saveInner = async (folder: string, at: number) => {
+            inner = await saveInnerWorktrees(folder, {
+                name: basename(worktree!.path),
+                at,
+                again: unfinished !== undefined,
+                signal,
+            }).catch(rethrowUnsaved);
+        };
+
         const readGitState = (wtAdmin: string) => folders.read(wtAdmin, "gitMarks", wtAdmin);
         // Tests shorten it with their short time. The owner's "at once" does not make each retry come at once.
         const soonMs = Math.min(
@@ -3387,7 +3493,7 @@ export class WorktreeAutoCleanup {
                     requireActive();
                     this.#requireNotUsed(convId, scratch, false);
                 });
-                await this.#consumeCompletionHandoff(id, token);
+                await this.#consumeCompletionHandoff(id, token, true);
 
                 return undefined;
             }
@@ -3450,6 +3556,7 @@ export class WorktreeAutoCleanup {
                         worktree,
                     );
 
+                    await saveInner(isolatedPath, handoff.at);
                     gitState = { wtAdmin, read: await readGitState(wtAdmin) };
 
                     const work = await saveWorktree(isolatedPath, {
@@ -3470,7 +3577,8 @@ export class WorktreeAutoCleanup {
                 unchanged: async (isolatedPath) => {
                     await this.#afterIsolateForTest?.(id, isolatedPath);
 
-                    await requireSavable(isolatedPath, signal).catch(rethrowUnsaved);
+                    // Also what was written since.
+                    await saveInner(isolatedPath, requireActive().at);
 
                     if ((await filesOf(isolatedPath, signal)) !== savedFiles) {
                         throw new WorktreeStaysError("Its files still change.", true);
@@ -3514,6 +3622,8 @@ export class WorktreeAutoCleanup {
             } else {
                 await app.commands.continueWorktreeRelease(convId, worktree, unfinished, steps);
             }
+
+            await forgetInnerWorktrees(inner, (line) => app.log(`session ${String(id)}: ${line}`));
 
             await this.#deleteLogs(convId);
             const work = await this.#settleBranch(convId).catch((error: unknown) => {

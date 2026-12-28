@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useBack } from "./back.js";
-import { canSteer, notify, openSheet, store } from "./store.js";
+import { api, canSteer, notify, openSheet, store } from "./store.js";
 import { motionLevel } from "./theme.js";
 import { copyText, html, Icon } from "./ui.js";
 import { alertWidget, allowAlerts, mayAlert, ringAt, stopAlerts } from "./widget-alert.js";
@@ -12,7 +12,7 @@ import { ChangeWidget } from "./widget-card.js";
 import { carryOf } from "./widget-bridge.js";
 import { keepDrafts, keptDrafts } from "./widget-copies.js";
 import { mountWidget } from "./widget-frame.js";
-import { watchWidget } from "./widget-live.js";
+import { followLive, watchWidget } from "./widget-live.js";
 import { openCamera, takePicture } from "./widget-picture.js";
 import { say, saidOf, Short, unsay, wants } from "./widget-said.js";
 import { isFavorite, toggleFavorite } from "./widget-open.js";
@@ -43,6 +43,7 @@ import {
     foldWidget,
     keepWidgetMemory,
     liftVeil,
+    openWidget,
     PHONE,
     placeNow,
     placeWidget,
@@ -55,6 +56,7 @@ import {
     windows,
 } from "./widget-target.js";
 import { changing } from "./widget-work.js";
+import { TOUCH_WIDE } from "./wide.js";
 
 const NAMES = {
     left: "Left",
@@ -104,7 +106,17 @@ let dragging = null;
 /** The room that the app makes for a widget held over a dock, before the person lets go. */
 const PEEK = 28;
 
-const openSheetOf = (id) => store.set({ widgetSheet: id });
+/** Open a widget as the phone's sheet, or close that with null: a phone that unfolds shows it only while it is open. */
+function openSheetOf(id) {
+    const shown = id ?? store.state.widgetSheet;
+
+    if (shown !== null) {
+        changeWidget(shown, { folded: id === null });
+    }
+
+    store.set({ widgetSheet: id });
+}
+
 const redraw = () => store.set({});
 const still = () => motionLevel() === "reduced";
 
@@ -182,6 +194,9 @@ function measureRooms() {
     }
 
     const top = controlsHigh();
+    // On a large touch screen the rail opens and folds the widgets, so none covers it.
+    const rail = TOUCH_WIDE.matches && boxOf(document.querySelector(".layout > .sidebar .rail"));
+    const from = rail && rail.x < innerWidth / 2 ? rail.x + rail.w : 0;
     const list =
         document.documentElement.dataset.rail === "on"
             ? null
@@ -198,7 +213,7 @@ function measureRooms() {
         list: list && side ? { ...list, y: side.y, h: side.h } : null,
         panel: panelsWide(gap),
         gap,
-        area: { x: 0, y: top, w: innerWidth, h: innerHeight - top },
+        area: { x: from, y: top, w: innerWidth - from, h: innerHeight - top },
     };
 }
 
@@ -265,7 +280,12 @@ function shownNow(layout) {
                 return place;
             }
 
-            return each.folded || (DOCKS.includes(place) && !docks.has(place)) ? "pill" : place;
+            if (each.folded || (DOCKS.includes(place) && !docks.has(place))) {
+                // A large touch screen has no pills: the one in front of a dock with no room floats.
+                return TOUCH_WIDE.matches && activeIn(place, layout) === each.id ? "float" : "pill";
+            }
+
+            return place;
         },
     };
 }
@@ -322,7 +342,8 @@ function publishDocks(layout) {
 
     root.toggleAttribute(
         "data-pills",
-        layout.widgets.some((each) => place(each) === "pill" && each.id !== dragging?.id),
+        !TOUCH_WIDE.matches &&
+            layout.widgets.some((each) => place(each) === "pill" && each.id !== dragging?.id),
     );
 
     if (layout.widgets.length === 0 && root.dataset.focus === "widgets") {
@@ -443,6 +464,50 @@ function AskMove({ id }) {
     </section>`;
 }
 
+const LIVE_WORDS = {
+    agents: "session and agent names, models and states",
+    usage: "tokens and cost",
+    jobs: "running jobs",
+    events: "who hands work to whom",
+};
+
+/** Before a version of a widget reads the person's agents: what it reads, and what its scripts can do with it. */
+function AskLive({ id, wish, refused }) {
+    const [busy, setBusy] = useState(false);
+    const close = () => say(id, { asksLive: false });
+
+    // The page starts when the server says so, here and in the person's other tabs.
+    const allow = async () => {
+        setBusy(true);
+
+        try {
+            await api(
+                `things/${id}/live`,
+                { version: wish.version, topics: wish.topics },
+                { method: "PUT" },
+            );
+            close();
+        } catch (reason) {
+            notify("error", reason.message);
+            setBusy(false);
+        }
+    };
+
+    const refuse = () => {
+        close();
+        refused();
+    };
+
+    return html`<section class="widget-review" role="alertdialog" aria-label="Let it read live data?">
+        <p>Let version ${wish.version} read all you can see here, live: ${wish.topics.map((each) => LIVE_WORDS[each]).join(", ")}?</p>
+        <p class="warn">Its scripts could send this to others. Allow it only if you trust them.</p>
+        <div class="widget-row">
+            <button class="button grow" disabled=${busy} onClick=${refuse}>Not now</button>
+            <button class="button primary" disabled=${busy} onClick=${allow}>Allow</button>
+        </div>
+    </section>`;
+}
+
 /** One widget's page. It lives as long as the widget is awake in this window, wherever it is. */
 function Page({ id, version, live, view, front, attempt }) {
     const holder = useRef(null);
@@ -458,7 +523,7 @@ function Page({ id, version, live, view, front, attempt }) {
     const [newer, setNewer] = useState(false);
     const shown = version ?? live.detail?.thing.newestVersion;
     const ready = Boolean(live.snapshot && shown);
-    const { asksAlert, asksMove } = saidOf(id);
+    const { asksAlert, asksLive, asksMove, live: wish } = saidOf(id);
 
     const inFront = useRef(front);
 
@@ -473,7 +538,7 @@ function Page({ id, version, live, view, front, attempt }) {
         const mounted = mountWidget(holder.current, {
             id,
             name: () => nameOf(id),
-            kept: () => widgetMemory(id),
+            kept: (own) => widgetMemory(id, own),
             carry: carries.get(id) ?? draftsOnDevice(id),
             current: () => widgetOf(id) !== undefined,
             ready() {
@@ -500,8 +565,25 @@ function Page({ id, version, live, view, front, attempt }) {
                 ringAt(id, value?.until, () => ring(id, String(value.alert ?? "")));
             },
             needs: (on) => say(id, { needs: on }),
+            live(wish) {
+                if (!wish && !saidOf(id).live) {
+                    return;
+                }
+
+                say(id, { live: wish, asksLive: false });
+                followLive(id, wish, (now) => {
+                    const on = now.status === "online";
+
+                    // Refused here, or taken back anywhere: only the menu asks again. Most news changes nothing here.
+                    if (!on || !saidOf(id).live?.on) {
+                        say(id, { live: { ...wish, on }, asksLive: now.status === "permission" });
+                    }
+
+                    mounted.live(now);
+                });
+            },
             alert: (text) => ring(id, text),
-            memory: (json) => keepWidgetMemory(id, json),
+            memory: (json, own) => keepWidgetMemory(id, json, own),
             drafts(value) {
                 if (!widgetOf(id)) {
                     return;
@@ -533,6 +615,12 @@ function Page({ id, version, live, view, front, attempt }) {
             clearTimeout(later.current);
             later.current = 0;
             mounted.dispose();
+            followLive(id, null);
+
+            if (saidOf(id).live) {
+                say(id, { live: null, asksLive: false });
+            }
+
             widget.current = null;
             setMessage(null);
             setNewer(false);
@@ -619,6 +707,15 @@ function Page({ id, version, live, view, front, attempt }) {
             html`<div class="widget-stage" key="stage" ref=${holder}></div>`
         }
         ${error && html`<p class="widget-error" role="alert">${error}</p>`}
+        ${
+            asksLive &&
+            html`<${AskLive}
+                key=${wish.topics.join()}
+                id=${id}
+                wish=${wish}
+                refused=${() => widget.current?.live({ status: "denied" })}
+            />`
+        }
         ${message && html`<${ConfirmSend} message=${message} online=${live.online} />`}
         ${asksMove && html`<${AskMove} id=${id} />`}
     </div>`;
@@ -903,8 +1000,14 @@ const clampTo = (n, low, high) => Math.min(Math.max(n, low), Math.max(low, high)
 
 function Menu({ id, place, close, reload, change }) {
     const ref = useRef(null);
-    const { detail } = saidOf(id);
+    const { detail, live: wish } = saidOf(id);
     const phone = PHONE.matches;
+
+    // On a large touch screen, not a dock that has no room.
+    const offers = (each) =>
+        !TOUCH_WIDE.matches ||
+        each === "window" ||
+        placeWith({ ...widgetOf(id), place: each, folded: false }) === each;
 
     useLayoutEffect(() => {
         const before = document.activeElement;
@@ -981,8 +1084,10 @@ function Menu({ id, place, close, reload, change }) {
         ${
             !phone &&
             html`<div class="widget-where">
-            ${Object.keys(PICTURES).map(
-                (each) => html`<button
+            ${Object.keys(PICTURES)
+                .filter(offers)
+                .map(
+                    (each) => html`<button
                     key=${each}
                     role="menuitemradio"
                     aria-checked=${place === each}
@@ -990,7 +1095,7 @@ function Menu({ id, place, close, reload, change }) {
                     title=${NAMES[each]}
                     onClick=${run(() => (each === "window" ? detach(id) : move(id, each)))}
                 ><${PlacePicture} place=${each} /></button>`,
-            )}
+                )}
         </div>`
         }
         ${
@@ -1023,10 +1128,24 @@ function Menu({ id, place, close, reload, change }) {
                 onClick=${run(() => allowAlerts(id, !mayAlert(id)))}
             >Alerts<${Icon} name=${mayAlert(id) ? "check" : "close"} size=${14} /></button>`
         }
+        ${
+            wish &&
+            html`<button
+                role="menuitemcheckbox"
+                aria-checked=${wish.on === true}
+                onClick=${run(() => (wish.on ? stopLive(id) : say(id, { asksLive: true })))}
+            >Live data<${Icon} name=${wish.on ? "check" : "close"} size=${14} /></button>`
+        }
         ${item("Reload", reload)}
         ${item("Close", () => closeWidget(id))}
     </div>`;
 }
+
+/** The person takes back what they allowed: each of their pages of it ends, once the server hears of it. */
+const stopLive = (id) =>
+    api(`things/${id}/live`, undefined, { method: "DELETE" }).catch((reason) =>
+        notify("error", reason.message),
+    );
 
 /** Say a move aloud, for a screen reader. */
 let announced = "";
@@ -1467,8 +1586,11 @@ function fold(id) {
         openSheetOf(null);
     } else {
         foldWidget(id, true);
+        store.set({ widgetSheet: null });
         requestAnimationFrame(() =>
-            document.querySelector(`.widget-pill[data-id="${id}"]`)?.focus({ preventScroll: true }),
+            document
+                .querySelector(`.widget-pill[data-id="${id}"], [data-pin="widget:${id}"]`)
+                ?.focus({ preventScroll: true }),
         );
     }
 }
@@ -1509,13 +1631,56 @@ function startSwipe(event, id, tabs) {
     });
 }
 
-/** Whether a widget would still be a pill when it unfolds, as its dock has no room. */
-function staysPill(entry) {
+/** Where a widget would show with this entry, as its dock may have no room. */
+function placeWith(next) {
     const layout = widgets();
-    const next = { ...entry, folded: false };
-    const others = layout.widgets.map((each) => (each.id === entry.id ? next : each));
+    const others = layout.widgets.map((each) => (each.id === next.id ? next : each));
 
-    return shownNow({ ...layout, widgets: others }).place(next) === "pill";
+    return shownNow({ ...layout, widgets: others }).place(next);
+}
+
+function unfold(entry) {
+    if (PHONE.matches) {
+        openSheetOf(entry.id);
+    } else if (placeWith({ ...entry, folded: false }) === "pill") {
+        // Its dock has no room: it opens over the app.
+        changeWidget(entry.id, { place: "float", folded: false });
+    } else {
+        changeWidget(entry.id, { folded: false });
+    }
+}
+
+/**
+ * The open widgets as the rail of a large touch screen has them, in place of the pills: `open` folds one that shows, or
+ * opens one that does not.
+ */
+export function railWidgets() {
+    const layout = widgets();
+
+    if (!TOUCH_WIDE.matches || layout.widgets.length === 0) {
+        return [];
+    }
+
+    const { place } = shownNow(layout);
+
+    return layout.widgets.map((entry) => {
+        const { id } = entry;
+        const at = place(entry);
+        // One behind another in a dock comes to the front, and one in a window of its own gets the focus.
+        const shown = at !== "pill" && (!DOCKS.includes(at) || activeIn(at, layout) === id);
+
+        const open = () => {
+            if (at === "pill") {
+                unfold(entry);
+            } else if (shown && at !== "window") {
+                fold(id);
+            } else {
+                openWidget(id, entry.version);
+            }
+        };
+
+        return { id, name: nameOf(id), shown, open };
+    });
 }
 
 function Pill({ entry }) {
@@ -1525,13 +1690,8 @@ function Pill({ entry }) {
     const open = () => {
         if (dragged) {
             dragged = false;
-        } else if (PHONE.matches) {
-            openSheetOf(id);
-        } else if (staysPill(entry)) {
-            // Its dock has no room: it opens over the app.
-            changeWidget(id, { place: "float", folded: false });
         } else {
-            changeWidget(id, { folded: false });
+            unfold(entry);
         }
     };
 
@@ -1767,6 +1927,7 @@ export function WidgetLayer() {
         ${
             pills.length > 0 &&
             !sheet &&
+            !TOUCH_WIDE.matches &&
             html`<${Pills} pills=${pills} style=${`right:${right}px;bottom:${bottom}px;max-width:${pane.w - 32}px`} />`
         }
         <div class="widget-boxes">

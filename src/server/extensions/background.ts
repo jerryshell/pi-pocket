@@ -157,6 +157,9 @@ export default function createBackground(host: PocketHost, web: ExtensionWeb) {
                             "start: it loads most cores or the GPU for minutes (a benchmark, a full test suite); it waits for its turn among heavy tasks on this machine",
                     }),
                 ),
+                server: opt(
+                    bool({ description: "start: a server; a linked worker's end closes it" }),
+                ),
                 id: opt(str({ description: "output, stop: a task ID from this session" })),
                 after: opt(
                     str({
@@ -244,6 +247,7 @@ export default function createBackground(host: PocketHost, web: ExtensionWeb) {
                         ? { quietMinutes: args.quietMinutes }
                         : {}),
                     ...(args.heavy === true ? { heavy: true } : {}),
+                    ...(args.server === true ? { server: true } : {}),
                 };
                 const requestedBy = guarded ? undefined : host.requesterOf(api.conversationId);
                 const item = guarded
@@ -335,7 +339,9 @@ export default function createBackground(host: PocketHost, web: ExtensionWeb) {
                 return reply(
                     item.status === "stopped"
                         ? `Stopped ${item.id}.`
-                        : `${item.id} had already ended: ${outcome(item)}. Anything it left running is stopped.`,
+                        : item.status === "running" || item.status === "starting"
+                          ? `${item.id} is not stopped yet: a program of it still runs. Pi Pocket goes on to stop it.`
+                          : `${item.id} had already ended: ${outcome(item)}. Anything it left running is stopped.`,
                 );
             }
 

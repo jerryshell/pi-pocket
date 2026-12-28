@@ -105,7 +105,9 @@ import {
     type SubagentRecord,
     SubagentsDoc,
     SurfacesDoc,
+    ThingLiveGrantsDoc,
     ThingsDoc,
+    type ThingLiveGrant,
     type ThingRecord,
     TurnsDoc,
     WorkspaceNamesDoc,
@@ -120,6 +122,7 @@ import { ExtensionCommands } from "./extension-commands.ts";
 import { ExtensionWebs, mayUse } from "./extension-web.ts";
 import { FolderFavorites } from "./folder-favorites.ts";
 import { WidgetLayouts } from "./widget-layouts.ts";
+import { type LiveRow, type LiveWish, WidgetLive } from "./widget-live.ts";
 import { WidgetWatch } from "./widget-watch.ts";
 import { WorkspaceNames } from "./workspace-names.ts";
 import { Gallery } from "./gallery.ts";
@@ -177,6 +180,7 @@ import { CacheKeeper } from "./cache-keeper.ts";
 import { measureModelStreams } from "./timing.ts";
 import { createModelRuntime } from "./pi-only-providers.ts";
 import { Providers } from "./providers.ts";
+import { CLAUDE_CODE, ClaudeCode, RESTING } from "./claude-code/provider.ts";
 import { CustomProviders } from "./custom-providers.ts";
 import { type EmbedderMessage, PushStore } from "./push.ts";
 import { writeDropInConfig } from "./dropin-config.ts";
@@ -201,6 +205,7 @@ import { CoreSecrets } from "./secrets.ts";
 import { SeenLooks } from "./seen.ts";
 import { BackgroundTasks } from "./background.ts";
 import { SessionCleanup } from "./session-cleanup.ts";
+import { WorkerPrograms } from "./worker-programs.ts";
 import { WorkerSpace } from "./worker-space.ts";
 import { runStartupPurgeIfScheduled } from "./sqlite-purge.ts";
 import { Shares } from "./share.ts";
@@ -619,6 +624,8 @@ export class PocketApp {
     readonly workspaceNames = new WorkspaceNames(this);
     readonly widgetLayouts = new WidgetLayouts(this);
     readonly widgetWatch = new WidgetWatch(this);
+    /** What a widget may read of a person's agents, when they allow it (`pi.live`, `widget-live.ts`). */
+    readonly widgetLive = new WidgetLive(this);
     /** When each person last looked at each session, shared by their devices, in memory (`seen.ts`). */
     readonly seen = new SeenLooks(this);
     /** Artifacts published to anyone with their address (`share.ts`), which needs no sign-in. */
@@ -628,6 +635,8 @@ export class PocketApp {
     readonly sessionCleanup = new SessionCleanup(this);
     /** The scratch folders of workers (`worker-space.ts`). */
     readonly workerSpace = new WorkerSpace(this);
+    /** The programs that workers left running (`worker-programs.ts`). */
+    readonly workerPrograms = new WorkerPrograms(this);
     /** Extension modules' pages for anyone with the address (`public-links.ts`), which need no sign-in. */
     readonly publicLinks = new PublicLinks(this);
     /** What happens in the app, for extensions (`app-events.ts`, `host.on`). */
@@ -658,6 +667,8 @@ export class PocketApp {
     #websAll = false;
     readonly #clients = new Set<Client>();
     readonly #rooms = new Map<ConversationId, Promise<Room>>();
+    /** The person's own Claude Code, whose plan's models Pi can use (`claude-code/provider.ts`). */
+    readonly claudeCode: ClaudeCode;
     /** The process of each agent at work (`agent-process.ts`). */
     readonly agentProcesses: AgentProcesses;
     readonly #workspaceProviders = new Map<
@@ -808,6 +819,41 @@ export class PocketApp {
         this.managedStorage = new ManagedStorage(options.dataDir);
         this.canonicalDataDir = this.managedStorage.canonicalDataDir;
         this.agentProcesses = new AgentProcesses(this.canonicalDataDir, (line) => this.#log(line));
+        this.claudeCode = new ClaudeCode({
+            dir: join(this.canonicalDataDir, "claude-code"),
+            placeOf: async (sessionId) => {
+                const conversation = await this.#conversationOfSession(sessionId);
+
+                if (conversation === undefined) {
+                    return undefined;
+                }
+
+                const cwd = this.cwdOf(conversation as ConversationId);
+
+                return {
+                    conversation,
+                    cwd: this.workspaceScheme(cwd) === undefined ? cwd : undefined,
+                };
+            },
+            working: (conversation) => this.isBusy(conversation as unknown as ConversationId),
+            // The setting of `extensions/claude-code.ts`.
+            resting: () => Number(this.config.extensionSettings(CLAUDE_CODE).resting ?? RESTING),
+        });
+        this.events.on("run.ended", ({ conversationId, session, outcome }) => {
+            // A subagent that answered seldom gets more to do.
+            if (outcome === "aborted" || conversationId !== session) {
+                this.claudeCode.end((id) => id === conversationId);
+            }
+        });
+        this.events.on("session.archived", ({ conversationId, archived }) => {
+            if (archived) {
+                this.endClaudeCode(conversationId);
+            }
+        });
+        this.events.on("session.removed", ({ conversationId }) =>
+            this.endClaudeCode(conversationId),
+        );
+        this.agentProcesses.onCommand = (...said) => this.workerPrograms.heard(...said);
         this.commandEnvs.add((run) => this.workerSpace.env(run));
         this.#lockFile = join(options.dataDir, "harness.lock");
         this.#log = options.log ?? ((line) => console.log(line));
@@ -1211,6 +1257,9 @@ export class PocketApp {
         this.cacheKeeper.installPayloadObserver(this.models);
         installRequestShaping(this.models, this.#shapers, this.#log);
         this.providers.modelRefresh.watch(this.models);
+        this.models.registerNativeProvider(this.claudeCode.provider);
+        // Its models of the last time, for the work that goes on after a restart.
+        await this.models.refresh({ allowNetwork: false, providers: [CLAUDE_CODE] });
         this.#configureModels?.(this.models);
         measureModelStreams(this.models);
         // Outside the timing wrapper: each attempt is timed on its own, not the wait before it.
@@ -1223,6 +1272,10 @@ export class PocketApp {
         this.compactCache.install(this.models);
         await this.models.getAvailable().catch(() => []);
         await this.syncUsageEligibility();
+
+        if (this.models.getModels(CLAUDE_CODE).length > 0) {
+            void this.providers.checkClaudeCode().catch(() => {});
+        }
 
         const registry = createRegistry();
         const cards = workerCardPolicy(this);
@@ -1417,6 +1470,9 @@ export class PocketApp {
         this.background.startSweeping();
         await this.spend.load(conversations);
         this.things.indexCommitted((await this.harness.snapshot(ThingsDoc, context))?.items);
+        this.widgetLive.indexCommitted(
+            (await this.harness.snapshot(ThingLiveGrantsDoc, context))?.items,
+        );
 
         // An observer that throws is detached for good: one commit's error must not stop the app hearing of the rest.
         const commits = this.harness.observeCommits({
@@ -1692,6 +1748,7 @@ export class PocketApp {
                     change.kind === "change" ? (change.value as UsageState) : null,
                     alreadyPaid,
                 );
+                this.widgetLive.changed();
 
                 // A team's top session with a limit shows the team's spend: it follows a linked session's too.
                 const root = this.rootOf(change.conversationId);
@@ -1843,6 +1900,12 @@ export class PocketApp {
         if (kind === ThingsDoc.definition.kind) {
             this.things.indexCommitted(
                 (value as { items: Record<string, ThingRecord> } | null)?.items,
+            );
+        }
+
+        if (kind === ThingLiveGrantsDoc.definition.kind) {
+            this.widgetLive.indexCommitted(
+                (value as { items: Record<string, ThingLiveGrant> } | null)?.items,
             );
         }
 
@@ -2874,10 +2937,11 @@ export class PocketApp {
         ids: readonly string[],
         seq: number,
         fresh: readonly string[] = [],
+        live: Readonly<Record<string, LiveWish>> = {},
     ): void {
         for (const client of this.#clients) {
             if (client.user.id === user.id && client.connection === connection) {
-                this.widgetWatch.set(client, ids, seq, fresh);
+                this.widgetWatch.set(client, ids, seq, fresh, live);
             }
         }
     }
@@ -3371,6 +3435,13 @@ export class PocketApp {
         return this.#parents.get(id);
     }
 
+    /** Nothing more comes in this session: its Claude Code and its subagents' end, rather than wait for more. */
+    endClaudeCode(session: number): void {
+        this.claudeCode.end(
+            (id) => Number(this.rootOf(id as unknown as ConversationId)) === session,
+        );
+    }
+
     /** The session a conversation belongs to: itself, or the session its subagent chain started from. */
     rootOf(id: ConversationId): ConversationId {
         let current = id;
@@ -3492,7 +3563,9 @@ export class PocketApp {
                 (watched || this.background.alive(id, item)),
         ).length;
 
-        if (running === (this.#background.get(id) ?? 0)) {
+        const before = this.#background.get(id) ?? 0;
+
+        if (running === before) {
             return false;
         }
 
@@ -3500,6 +3573,10 @@ export class PocketApp {
             this.#background.delete(id);
         } else {
             this.#background.set(id, running);
+        }
+
+        if (running < before) {
+            void this.linkedSessions.closeLeft(this.rootOf(id));
         }
 
         return true;
@@ -3773,6 +3850,18 @@ export class PocketApp {
             this.#subagents.delete(id);
         } else {
             this.#subagents.set(id, { agents: { ...agents }, reporting: reportingOf(doc) });
+        }
+
+        for (const [name, { conversationId, askedAt, answeredAt }] of Object.entries(agents)) {
+            const before = previous?.[name];
+
+            if (askedAt !== undefined && askedAt !== before?.askedAt) {
+                this.widgetLive.handoff(id, conversationId, "brief", askedAt);
+            }
+
+            if (answeredAt !== undefined && answeredAt !== before?.answeredAt) {
+                this.widgetLive.handoff(conversationId, id, "report", answeredAt);
+            }
         }
     }
 
@@ -4072,6 +4161,8 @@ export class PocketApp {
     }
 
     #scheduleSessions(): void {
+        this.widgetLive.changed();
+
         if (this.#closing !== undefined || this.#sessionsTimer !== undefined) {
             return;
         }
@@ -4331,11 +4422,97 @@ export class PocketApp {
                     ...(chat === undefined ? {} : { chatAt: chat.at, chatBy: chat.userId }),
                     ...(counts === undefined ? {} : { subagents: counts }),
                     ...(background === undefined ? {} : { background }),
+                    ...(this.workerPrograms.stuck.has(Number(id) as unknown as ConversationId) ||
+                    subagents.get(id)?.some((each) => each.busy)
+                        ? { stillRuns: true }
+                        : {}),
                     ...(backgroundQueued > 0 ? { backgroundQueued } : {}),
                     ...(spent >= 0.01 ? { spend: Math.round(spent * 100) / 100 } : {}),
                 };
             })
             .sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+
+    /**
+     * Each session and subagent as it is now, for widgets that people allowed to read them: `widget-live.ts` decides who
+     * gets what of it. From memory only.
+     */
+    liveRows(): LiveRow[] {
+        const asks = new Map<ConversationId, "all" | "owner">();
+
+        for (const { conversationId, ownerOnly } of this.approvals.all()) {
+            if (asks.get(conversationId) !== "all") {
+                asks.set(conversationId, ownerOnly ? "owner" : "all");
+            }
+        }
+
+        for (const conversation of this.#cards.keys()) {
+            asks.set(conversation, "all");
+        }
+
+        const limited = new Set(this.limits.waits().map((wait) => wait.conversationId));
+
+        const facts = (id: ConversationId, failed: boolean, stopped: boolean) => {
+            const ask = asks.get(id);
+            const model = this.#agents.get(id)?.model?.modelId;
+            const state: LiveRow["state"] = this.#busy.has(id)
+                ? limited.has(Number(id))
+                    ? "waiting"
+                    : "working"
+                : stopped
+                  ? "stopped"
+                  : failed
+                    ? "failed"
+                    : "idle";
+
+            return {
+                id,
+                state,
+                ...(ask === undefined ? {} : { ask }),
+                ...(model === undefined ? {} : { model }),
+            };
+        };
+
+        const rows: LiveRow[] = Object.entries(this.#sessions).map(([key, meta]) => {
+            const id = Number(key) as unknown as ConversationId;
+
+            return {
+                ...facts(id, this.#failed.has(id), this.#stopped.has(id)),
+                kind: "session",
+                ...(meta.linkedFrom === undefined
+                    ? {}
+                    : { linkedFrom: meta.linkedFrom.id as unknown as ConversationId }),
+                title: meta.title ?? "",
+                archived: meta.archived === true,
+                createdAt: meta.createdAt,
+                updatedAt: meta.updatedAt,
+            };
+        });
+
+        for (const [parentId, { agents }] of this.#subagents) {
+            const archived = this.#sessions[String(this.rootOf(parentId))]?.archived === true;
+
+            for (const [name, record] of Object.entries(agents)) {
+                const { askedAt, answeredAt, conversationId } = record;
+
+                rows.push({
+                    ...facts(
+                        conversationId,
+                        record.failed === true,
+                        record.stoppedBy !== undefined,
+                    ),
+                    kind: "subagent",
+                    parentId,
+                    title: name,
+                    archived,
+                    ...(askedAt === undefined
+                        ? {}
+                        : { updatedAt: Math.max(askedAt, answeredAt ?? 0) }),
+                });
+            }
+        }
+
+        return rows;
     }
 
     /**
@@ -5012,6 +5189,11 @@ export class PocketApp {
                 this.log(`Cannot delete a removed person's workspaces: ${describe(error)}`),
             );
 
+        void this.widgetLive
+            .forgetPerson(userId)
+            .catch((error: unknown) =>
+                this.log(`Cannot delete what a removed person allowed: ${describe(error)}`),
+            );
         void this.widgetLayouts
             .forget(userId)
             .catch((error: unknown) =>
@@ -5529,6 +5711,7 @@ export class PocketApp {
             this.background.close();
             this.#unsetComponents?.();
             this.thingHub.closeAll();
+            this.widgetLive.close();
             this.#unsubscribeApprovals?.();
             this.#unsubscribeBrowsers?.();
             this.guard.close();
@@ -5594,6 +5777,7 @@ export class PocketApp {
 
                 await this.agentProcesses.close();
             } finally {
+                await this.claudeCode.close();
                 // After the harness: a browser call cut off by the stop resumes as interrupted, not as failed.
                 await this.browsers.closeAll({ final: true }).catch(() => {});
 

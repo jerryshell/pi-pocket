@@ -35,6 +35,7 @@ const ANSWER = "Migrated the last two webhooks; pnpm test:unit passes.";
 const SAID = "Short answer, as you asked.";
 /** The instruction's first words, as the route finds a summary request. */
 const ASKED = "The messages above are a conversation to summarize";
+let requested = 0;
 
 /** A request the test holds open: the run it belongs to stays busy until it is released. */
 let held: Promise<void> | undefined;
@@ -45,6 +46,8 @@ let warm = 0;
 let cold = 0;
 
 const route: FauxResponseStep = async (request) => {
+    requested++;
+
     const messages = (request as { messages: { role: string }[] }).messages;
     const said = JSON.stringify(messages);
 
@@ -260,6 +263,7 @@ test("a brief the cache cannot carry is written here, and no summary is paid for
 
     // A run in flight: the conversation does not end with an answer, so no cache read can serve a summary.
     const run = hold();
+    const beforeRequest = requested;
 
     void app.commands.submit(id, owner(app), {
         text: "migrate the refunds",
@@ -267,6 +271,7 @@ test("a brief the cache cannot carry is written here, and no summary is paid for
     });
 
     await until(() => app.isBusy(id), "the run");
+    await until(() => requested > beforeRequest, "its model request");
     const before = { warm, cold };
     const { taskId } = await app.commands.handoff(id, owner(app), {
         requestId: "cold-1",

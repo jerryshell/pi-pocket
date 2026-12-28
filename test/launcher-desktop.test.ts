@@ -282,6 +282,7 @@ test("the desktop app's launcher: a ready file, a window that signs in once, no 
                 "prompt.ts",
                 "oppi.ts",
                 "loop.ts",
+                "claude-code.ts",
                 "commandcode.ts",
                 "related-folders.ts",
                 "updates.ts",

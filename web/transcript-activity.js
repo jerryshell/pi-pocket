@@ -1221,6 +1221,7 @@ function singleEdit(call, result, decisions) {
  */
 export function ActivityGroup({
     item,
+    skills,
     live,
     newest,
     after,
@@ -1438,6 +1439,12 @@ export function ActivityGroup({
             ${failed > 0 && html`<span class="activity-failed">${failed} failed</span>`}
             <${GroupTime} id=${id} start=${start} end=${end} live=${live} />
         </button>
+        ${
+            skills.length > 0 &&
+            html`<div class="activity-skills">
+                ${skills.map((name) => html`<span key=${name} class="chip">Loaded skill: ${name}</span>`)}
+            </div>`
+        }
         ${
             open &&
             lone &&

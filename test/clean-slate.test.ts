@@ -84,6 +84,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "prompt.ts",
             "oppi.ts",
             "loop.ts",
+            "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
             "updates.ts",
@@ -121,6 +122,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "prompt.ts",
             "oppi.ts",
             "loop.ts",
+            "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
             "transcript-recall.ts",
@@ -224,6 +226,22 @@ test("a clean-slate profile made before the fork's modules were seeded turns the
     assert.deepEqual(restarted.disabledExtensions, ["loop.ts"]);
 });
 
+test("a damaged config.json names the file, and nothing of what it has", () => {
+    const { file, ownerToken } = new ConfigStore(join(root, "damaged"));
+    const text = readFileSync(file, "utf8");
+
+    for (const damaged of ["", ownerToken, text.slice(0, -4), text.replace(":", ownerToken)]) {
+        writeFileSync(file, damaged);
+        assert.throws(
+            () => new ConfigStore(join(root, "damaged")),
+            (error: Error) =>
+                error.message === `${file} is damaged: it is not valid JSON.` &&
+                !("cause" in error),
+        );
+        assert.equal(readFileSync(file, "utf8"), damaged);
+    }
+});
+
 test("only the owner sees and finishes the walkthrough, and it closes in all of their tabs", async (t) => {
     const data = join(root, "route");
     let app = await openNew(data);
@@ -285,7 +303,15 @@ test("only the owner sees and finishes the walkthrough, and it closes in all of 
     assert.equal((await serverState(app)).onboarding, "done");
     assert.deepEqual(
         enabled(app),
-        ["prompt.ts", "oppi.ts", "loop.ts", "commandcode.ts", "related-folders.ts", "updates.ts"],
+        [
+            "prompt.ts",
+            "oppi.ts",
+            "loop.ts",
+            "claude-code.ts",
+            "commandcode.ts",
+            "related-folders.ts",
+            "updates.ts",
+        ],
         "finishing turns nothing on",
     );
 });
@@ -309,6 +335,7 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
         "prompt.ts",
         "oppi.ts",
         "loop.ts",
+        "claude-code.ts",
         "commandcode.ts",
         "related-folders.ts",
         "updates.ts",
