@@ -613,4 +613,21 @@ export default function setup(pocket) {
         keywords: ["kanban", "board", "tasks", "任务"],
         page: "board",
     });
+    // Session menu, top bar, and message box buttons, so the board is one tap away in a session.
+    pocket.menu({
+        id: "board",
+        label: "看板",
+        hint: "当前会话的任务",
+        iconPath: BOARD_PATH,
+        group: "session",
+        page: "board",
+    });
+
+    if (typeof pocket.topbar === "function") {
+        pocket.topbar({ id: "board", title: "看板", iconPath: BOARD_PATH, page: "board" });
+    }
+
+    if (typeof pocket.composerButton === "function") {
+        pocket.composerButton({ id: "board", title: "看板", iconPath: BOARD_PATH, page: "board" });
+    }
 }

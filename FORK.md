@@ -102,8 +102,9 @@ Each session has its own task board with four columns: 收集箱 (inbox), 未开
 (done). Subagents share the board of the session that started them; other sessions are separate, so a task on a
 session's board always belongs to that session's folder and project.
 
-- The rail's **看板** button (and the launcher) opens the current session's board page, showing its folder and session
-  number: four columns on wide screens, and a tab per column on phones so nothing scrolls sideways. With no session
+- **看板** opens the current session's board page from the session menu (This session), the top bar, the message box
+  row (in its ⋯ menu on a phone), the rail under Tools, and the launcher. The page shows the session's folder and
+  session number: four columns on wide screens, and a tab per column on phones so nothing scrolls sideways. With no session
   open, the page says boards are per session. Each card is one line; the plus button on a column adds a card, and a
   card opens a sheet to edit its title and notes, move it between columns, reorder it within a column (top, up, down),
   see who claimed or completed it, open the claiming session, or delete it (two taps). Cards update live in every

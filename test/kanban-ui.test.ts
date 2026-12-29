@@ -153,6 +153,13 @@ test(
     "the board shows four columns, adds cards, edits notes, moves, orders, deletes, and hears another client",
     real,
     async () => {
+        // The board is one tap away in a session: top bar, message box, and the session menu.
+        await until(
+            () => has('.ext-top-button[data-module="kanban"]'),
+            "the kanban top bar button",
+        );
+        assert.equal(await has('.ext-composer-button[data-module="kanban"]'), true);
+
         await openBoard();
 
         assert.deepEqual(
