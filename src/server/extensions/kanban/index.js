@@ -59,35 +59,12 @@ export default function setup(pocket) {
     let board = emptyBoard();
     let loaded = false;
     let loadError = null;
-    let info = { session: null, cwd: "" };
     let loads = 0;
     let told = false;
     const listeners = new Set();
     let railButton = null;
-    let pageEntry = null;
-    let pageTitle = "Kanban";
-
-    function syncTitle() {
-        if (pageEntry === null) {
-            return;
-        }
-
-        const folder = info.cwd.replace(/\/+$/, "").split("/").pop() || "";
-        const next =
-            session === null
-                ? "Kanban"
-                : folder === ""
-                  ? `Kanban · Session #${session}`
-                  : `Kanban · ${folder}`;
-
-        if (next !== pageTitle) {
-            pageTitle = next;
-            pageEntry.update({ title: next });
-        }
-    }
 
     function changed() {
-        syncTitle();
         syncRail();
 
         for (const listener of [...listeners]) {
@@ -125,10 +102,6 @@ export default function setup(pocket) {
             }
 
             board = normalize(answer);
-            info = {
-                session: typeof answer?.session === "number" ? answer.session : asked,
-                cwd: typeof answer?.cwd === "string" ? answer.cwd : "",
-            };
             loaded = true;
             loadError = null;
             told = false;
@@ -230,10 +203,8 @@ export default function setup(pocket) {
         board = emptyBoard();
         loaded = false;
         loadError = null;
-        info = { session: null, cwd: "" };
         loads += 1;
         told = false;
-        syncTitle();
         changed();
 
         if (id !== null) {
@@ -768,35 +739,48 @@ export default function setup(pocket) {
         </div>`;
     }
 
+    const usePanel = typeof pocket.panel === "function";
+    const target = usePanel ? { panel: "board" } : { page: "board" };
+
     pocket.style("style.css");
-    pageEntry = pocket.page({ id: "board", title: "Kanban", component: BoardPage });
+
+    if (usePanel) {
+        pocket.panel({
+            id: "board",
+            title: "Kanban",
+            iconPath: BOARD_PATH,
+            component: BoardPage,
+            wide: true,
+        });
+    } else {
+        pocket.page({ id: "board", title: "Kanban", component: BoardPage });
+    }
+
     pocket.sheet({ id: "task", title: "Card", component: TaskSheet, size: "form" });
     railButton = pocket.rail({
         id: "board",
         title: "Kanban",
         iconPath: BOARD_PATH,
-        page: "board",
+        ...target,
     });
     syncRail();
     pocket.launcher({
         id: "board",
         label: "Kanban",
-        detail: "Inbox · Not Started · In Progress · Completed",
         iconPath: BOARD_PATH,
         keywords: ["kanban", "board", "tasks", "cards"],
-        page: "board",
+        ...target,
     });
-    // Session menu, top bar, and message box buttons, so the board is one tap away in a session.
+    // Session menu and message box buttons, so the board is one tap away in a session.
     pocket.menu({
         id: "board",
         label: "Kanban",
-        hint: "This session's cards",
         iconPath: BOARD_PATH,
         group: "session",
-        page: "board",
+        ...target,
     });
 
-    if (typeof pocket.topbar === "function") {
+    if (!usePanel && typeof pocket.topbar === "function") {
         pocket.topbar({ id: "board", title: "Kanban", iconPath: BOARD_PATH, page: "board" });
     }
 
@@ -805,7 +789,7 @@ export default function setup(pocket) {
             id: "board",
             title: "Kanban",
             iconPath: BOARD_PATH,
-            page: "board",
+            ...target,
         });
     }
 }

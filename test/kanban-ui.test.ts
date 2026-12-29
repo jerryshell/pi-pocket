@@ -78,7 +78,7 @@ async function openBoard(): Promise<void> {
     await click('.desktop-rail [data-nav="tools"]');
     await until(() => has('.nav-menu .rail-ext[title="Kanban"]'), "the kanban rail button");
     await clickNavigation(page, { selector: '.nav-menu .rail-ext[title="Kanban"]' });
-    await until(() => has(".ext-page .kanban-page"), "the kanban page");
+    await until(() => has(".ext-panel .kanban-page"), "the kanban panel");
     await settle();
 }
 
@@ -161,6 +161,21 @@ test(
         assert.equal(await has('.ext-composer-button[data-module="kanban"]'), true);
 
         await openBoard();
+        assert.equal(
+            await inPage<boolean>(
+                `const panel = document.querySelector(".ext-panel").getBoundingClientRect();
+                return JSON.stringify(panel.width < window.innerWidth && panel.height <= window.innerHeight + 1 && document.querySelector(".composer") !== null)`,
+            ),
+            true,
+            "the board opens beside the conversation, not over it",
+        );
+        assert.equal(
+            await inPage<number>(
+                `return JSON.stringify(document.querySelectorAll('.ext-top-button[data-module="kanban"]').length)`,
+            ),
+            1,
+            "one top bar button",
+        );
 
         assert.deepEqual(
             await inPage<string[]>(
@@ -334,7 +349,7 @@ test("on a phone the columns are tabs, one at a time, within the screen", real, 
     // Add a card on a phone: the add button is a thumb's size, and the page does not scroll sideways.
     await addCard("todo", "手机上添加");
     const fits = await inPage<boolean>(
-        `return JSON.stringify(document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector(".kanban-page").scrollWidth <= document.querySelector(".ext-page-body").clientWidth + 1)`,
+        `return JSON.stringify(document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector(".kanban-page").scrollWidth <= document.querySelector(".ext-panel-body").clientWidth + 1)`,
     );
 
     assert.equal(fits, true);
