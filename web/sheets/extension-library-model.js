@@ -11,6 +11,7 @@ const GROUPS = {
         triggers: ["pulse", "Watch for changes and notify Pi."],
         goals: ["check", "Set a condition for finishing work."],
         loop: ["clock", "Keep Pi working round after round."],
+        kanban: ["grid", "Plan and claim tasks on a shared board."],
     },
     Communication: {
         "pocket-relay": ["send", "Connect conversations to chat services."],

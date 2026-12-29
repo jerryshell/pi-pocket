@@ -17,6 +17,7 @@ The order is by how much each one changes a day of work.
 | **Command Code**                   | A built-in provider with a live catalog, optional zero data retention, the Go plan's fallback, and a quota sheet. It takes an API key and nothing else.                                                                    |
 | **Oppi tools**                     | Bash gets a 300 s default timeout that leaves background jobs running, head-and-tail output with the full log saved; edit shows its changed lines, read names image files, and tools take other harnesses' argument names. |
 | **Loop**                           | `/loop-on [budget] [aim]` keeps Pi working round after round until someone stops it or the budget runs out. `/loop-llm` lets a judge model decide.                                                                         |
+| **Kanban board**                   | A shared board with 收集箱, 未开始, 进行中, and 已完成 columns. Pi and its subagents add, claim, move, and complete cards through the `kanban` tool.                                                                       |
 | **Queue modes**                    | Menu → **Queue** sends waiting messages all at once (the default) or one at a time, for Queue and Steer separately.                                                                                                        |
 | **Handoff**                        | `/handoff` starts a subagent on the task in a session of its own. This session keeps its run and its context, and the answer comes back as a report.                                                                       |
 | **Cache-friendly compaction**      | A long session compacts from its own prompt while the provider still holds it cached, so the summary is read at the cache price instead of billed again.                                                                   |
@@ -30,8 +31,8 @@ The order is by how much each one changes a day of work.
 | **AI session titles**              | The rename sheet's **Generate with AI** has the session's own model write a title from its original request and recent conversation.                                                                                       |
 | **Session export**                 | Export a session as Markdown, an interactive HTML viewer (sidebar, search, thinking and tool toggles), structured JSON, Pi session JSONL, or a ZIP bundle with its images, from the menu, launcher, or `/export [format]`. |
 
-In a new profile the fork's own modules (Command Code, Loop, Oppi tools, and Related folders) are on along with the update
-check; upstream features stay off until you turn them on.
+In a new profile the fork's own modules (Command Code, Kanban board, Loop, Oppi tools, and Related folders) are on
+along with the update check; upstream features stay off until you turn them on.
 
 Run and update it as [upstream's README](https://github.com/TannerMidd/pi-pocket#readme) says.
 

@@ -84,6 +84,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "prompt.ts",
             "oppi.ts",
             "loop.ts",
+            "kanban.ts",
             "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
@@ -101,6 +102,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
         assert.equal(saved(data).onboarding, "pending");
         assert.deepEqual(saved(data).enabledExtensions, [
             "commandcode.ts",
+            "kanban.ts",
             "loop.ts",
             "oppi.ts",
             "related-folders.ts",
@@ -122,6 +124,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "prompt.ts",
             "oppi.ts",
             "loop.ts",
+            "kanban.ts",
             "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
@@ -203,7 +206,14 @@ test("a clean-slate profile made before the fork's modules were seeded turns the
     writeFileSync(join(data, "config.json"), JSON.stringify(before, null, 2));
 
     const migrated = new ConfigStore(data);
-    const seeded = ["commandcode.ts", "loop.ts", "oppi.ts", "related-folders.ts", "updates.ts"];
+    const seeded = [
+        "commandcode.ts",
+        "kanban.ts",
+        "loop.ts",
+        "oppi.ts",
+        "related-folders.ts",
+        "updates.ts",
+    ];
 
     assert.deepEqual(migrated.enabledExtensions, seeded);
 
@@ -219,6 +229,7 @@ test("a clean-slate profile made before the fork's modules were seeded turns the
     assert.equal(restarted.extensionChoice("loop.ts"), false);
     assert.deepEqual(restarted.enabledExtensions, [
         "commandcode.ts",
+        "kanban.ts",
         "oppi.ts",
         "related-folders.ts",
         "updates.ts",
@@ -307,6 +318,7 @@ test("only the owner sees and finishes the walkthrough, and it closes in all of 
             "prompt.ts",
             "oppi.ts",
             "loop.ts",
+            "kanban.ts",
             "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
@@ -335,6 +347,7 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
         "prompt.ts",
         "oppi.ts",
         "loop.ts",
+        "kanban.ts",
         "claude-code.ts",
         "commandcode.ts",
         "related-folders.ts",
@@ -365,6 +378,7 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
     assert.equal(saved(data).onboarding, "done");
     assert.deepEqual(saved(data).enabledExtensions, [
         "commandcode.ts",
+        "kanban.ts",
         "loop.ts",
         "oppi.ts",
         "related-folders.ts",
@@ -386,6 +400,7 @@ test("the owner's tabs have every choice, and others only those with saved work"
             on: [
                 "another.ts",
                 "commandcode.ts",
+                "kanban.ts",
                 "loop.ts",
                 "oppi.ts",
                 "related-folders.ts",
@@ -410,7 +425,13 @@ test("with every other feature off, a message gets its answer and no request fai
     const id = await newSession(app);
     const { tools } = await (await app.conversation(id)).agent(context);
 
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), ["bash", "edit", "read", "write"]);
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+        "bash",
+        "edit",
+        "kanban",
+        "read",
+        "write",
+    ]);
     await say(app, id, "Hello");
     assert.match((await modelTexts(app, id)).join("\n"), /echo: .*Hello/s);
 

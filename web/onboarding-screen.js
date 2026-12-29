@@ -35,6 +35,7 @@ const RECONNECTED = "Connected again. Setup is not saved yet.";
 /** What a new profile has on by itself: the fork's modules and the update check (`NEW_PROFILE_EXTENSIONS`). */
 const DEFAULT_ON = new Set([
     "commandcode.ts",
+    "kanban.ts",
     "loop.ts",
     "oppi.ts",
     "related-folders.ts",

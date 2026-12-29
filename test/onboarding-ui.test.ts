@@ -644,6 +644,6 @@ test("skipping at the start leaves it bare, for good", real, async () => {
             .list()
             .filter((module) => module.enabled && !module.required)
             .map((module) => module.file),
-        ["oppi.ts", "loop.ts", "commandcode.ts", "related-folders.ts", "updates.ts"],
+        ["oppi.ts", "loop.ts", "kanban.ts", "commandcode.ts", "related-folders.ts", "updates.ts"],
     );
 });

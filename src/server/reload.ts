@@ -57,6 +57,7 @@ const ORDER = [
     "antigravity.ts",
     "goals.ts",
     "loop.ts",
+    "kanban.ts",
     "plan.ts",
     "anthropic-subscription.ts",
     "claude-code.ts",
@@ -126,6 +127,7 @@ const TITLES: Record<string, string> = {
     "antigravity.ts": "Antigravity",
     "goals.ts": "Done when",
     "loop.ts": "Loop",
+    "kanban.ts": "Kanban board",
     "plan.ts": "Plan mode",
     "anthropic-subscription.ts": "Claude subscription billing",
     "claude-code.ts": "Claude Code",
@@ -203,6 +205,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "design_system",
     "relay_reply",
     "relay_fetch",
+    "kanban",
 ]);
 
 /** Pi Pocket's own modules, or the owner's from the drop-in folder. */

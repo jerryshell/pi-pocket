@@ -1,0 +1,561 @@
+// Kanban board's browser module: a page on the rail with the board's four columns (收集箱, 未开始, 进行中, 已完成),
+// quick adding, and a task sheet for editing, moving, ordering, and deleting cards. It uses only `pocket`; the board
+// itself is the server module's `x.kanban.board` document.
+export const pocketApi = 1;
+
+const COLUMNS = ["inbox", "todo", "doing", "done"];
+const LABELS = {
+    inbox: "收集箱",
+    todo: "未开始",
+    doing: "进行中",
+    done: "已完成",
+};
+
+/** A board rail icon: four columns of cards. */
+const BOARD_PATH =
+    "M4 4h4.5v16H4zM10.5 4h3.5v10h-3.5zM15.5 4h4.5v13h-4.5zM5.8 7h1M5.8 10h1M16.8 7h1.8M16.8 10h1.8M11.8 7h1";
+
+function emptyBoard() {
+    return { inbox: [], todo: [], doing: [], done: [] };
+}
+
+function normalize(answer) {
+    const board = emptyBoard();
+    const source = answer?.columns ?? {};
+
+    for (const column of COLUMNS) {
+        board[column] = Array.isArray(source[column]) ? source[column] : [];
+    }
+
+    return board;
+}
+
+export default function setup(pocket) {
+    const { html, useEffect, useState } = pocket;
+
+    /** The board as last read, whether it came, the last load failure, and who to redraw. */
+    let board = emptyBoard();
+    let loaded = false;
+    let loadError = null;
+    let loads = 0;
+    let told = false;
+    const listeners = new Set();
+    let railButton = null;
+
+    function changed() {
+        syncRail();
+
+        for (const listener of [...listeners]) {
+            listener();
+        }
+    }
+
+    function pendingCount() {
+        return board.inbox.length + board.todo.length + board.doing.length;
+    }
+
+    function syncRail() {
+        if (railButton === null) {
+            return;
+        }
+
+        const pending = loaded ? pendingCount() : 0;
+
+        railButton.update({ badge: pending > 0 ? pending : null });
+    }
+
+    async function load() {
+        const mine = ++loads;
+
+        try {
+            const answer = await pocket.api("board");
+
+            if (mine !== loads) {
+                return;
+            }
+
+            board = normalize(answer);
+            loaded = true;
+            loadError = null;
+            told = false;
+        } catch (failure) {
+            if (mine !== loads) {
+                return;
+            }
+
+            loadError = failure?.message ?? "无法载入看板";
+
+            if (!told) {
+                told = true;
+                pocket.notify("warning", `看板：${loadError}`);
+            }
+        }
+
+        changed();
+    }
+
+    async function write(path, body, method = "POST") {
+        const answer = await pocket.api(path, body, method === "GET" ? undefined : { method });
+
+        await load();
+
+        return answer;
+    }
+
+    const addCard = async (column, title) => {
+        const answer = await write("cards", { title, column });
+
+        return answer.card;
+    };
+
+    const updateCard = async (id, patch) => {
+        const answer = await write(`cards/${encodeURIComponent(id)}`, patch, "PATCH");
+
+        return answer.card;
+    };
+
+    const moveCard = async (id, column, position) => {
+        const answer = await write(
+            `cards/${encodeURIComponent(id)}`,
+            {
+                ...(column === undefined ? {} : { column }),
+                ...(position === undefined ? {} : { position }),
+            },
+            "PATCH",
+        );
+
+        return answer.card;
+    };
+
+    const removeCard = async (id) => {
+        await write(`cards/${encodeURIComponent(id)}`, undefined, "DELETE");
+    };
+
+    function cardIn(id) {
+        for (const column of COLUMNS) {
+            const at = board[column].findIndex((card) => card.id === id);
+
+            if (at !== -1) {
+                return { card: board[column][at], column, at, count: board[column].length };
+            }
+        }
+
+        return null;
+    }
+
+    function useBoard() {
+        const [, bump] = useState(0);
+
+        useEffect(() => {
+            const listener = () => bump((n) => n + 1);
+
+            listeners.add(listener);
+
+            return () => listeners.delete(listener);
+        }, []);
+    }
+
+    void load();
+    pocket.onDispose(pocket.on("changed", () => void load()));
+
+    const back = () => document.visibilityState === "visible" && void load();
+
+    document.addEventListener("visibilitychange", back);
+    pocket.onDispose(() => document.removeEventListener("visibilitychange", back));
+
+    const copy = (card) => ({ ...card });
+
+    function AddCard({ column }) {
+        const [open, setOpen] = useState(false);
+        const [text, setText] = useState("");
+        const [saving, setSaving] = useState(false);
+
+        const submit = async (event) => {
+            event.preventDefault();
+
+            const title = text.trim();
+
+            if (title === "" || saving) {
+                return;
+            }
+
+            setSaving(true);
+
+            try {
+                await addCard(column, title);
+                setText("");
+                setOpen(false);
+            } catch (failure) {
+                pocket.notify("warning", `看板：${failure?.message ?? "无法添加任务"}`);
+            } finally {
+                setSaving(false);
+            }
+        };
+
+        if (!open) {
+            return html`<button
+                class="kanban-add"
+                type="button"
+                title=${`添加到${LABELS[column]}`}
+                aria-label=${`添加到${LABELS[column]}`}
+                onClick=${() => setOpen(true)}
+            >
+                <${pocket.Icon} name="plus" size=${16} />
+            </button>`;
+        }
+
+        return html`<form class="kanban-new" onSubmit=${submit}>
+            <input
+                class="kanban-input kanban-new-input"
+                type="text"
+                placeholder=${`添加到${LABELS[column]}…`}
+                aria-label=${`新任务标题（${LABELS[column]}）`}
+                maxlength=${200}
+                autofocus
+                value=${text}
+                disabled=${saving}
+                onInput=${(event) => setText(event.currentTarget.value)}
+                onKeyDown=${(event) => {
+                    if (event.key === "Escape") {
+                        setOpen(false);
+                        setText("");
+                    }
+                }}
+            />
+            <button class="button primary" type="submit" disabled=${saving || text.trim() === ""}>
+                ${saving ? "添加中…" : "添加"}
+            </button>
+        </form>`;
+    }
+
+    function CardRow({ card }) {
+        const tip = card.notes ? `${card.title}\n\n${card.notes}` : card.title;
+
+        return html`<button
+            class="kanban-card"
+            type="button"
+            data-card=${card.id}
+            title=${tip}
+            onClick=${() => pocket.openSheet("task", { id: card.id })}
+        >
+            <span class="kanban-card-title">${card.title}</span>
+        </button>`;
+    }
+
+    function Column({ column }) {
+        const canEdit = pocket.me()?.role !== "viewer";
+        const cards = board[column];
+
+        return html`<section class=${`kanban-col kanban-${column}`} aria-label=${LABELS[column]}>
+            <header class="kanban-col-head">
+                <h3>${LABELS[column]}</h3>
+                ${cards.length > 0 && html`<span class="kanban-count">${cards.length}</span>`}
+                ${canEdit && html`<${AddCard} column=${column} />`}
+            </header>
+            <div class="kanban-cards">
+                ${
+                    cards.length === 0
+                        ? html`<p class="kanban-empty muted small">暂无任务</p>`
+                        : cards.map((card) => html`<${CardRow} key=${card.id} card=${card} />`)
+                }
+            </div>
+        </section>`;
+    }
+
+    function BoardPage() {
+        useBoard();
+        const [active, setActive] = useState("inbox");
+
+        useEffect(() => {
+            if (!loaded) {
+                void load();
+            }
+        }, []);
+
+        if (!loaded && loadError !== null) {
+            return html`<div class="kanban-page">
+                <div class="error-box">${loadError}</div>
+                <button class="button" type="button" onClick=${() => void load()}>重试</button>
+            </div>`;
+        }
+
+        if (!loaded) {
+            return html`<div class="kanban-page kanban-loading">
+                <${pocket.Loader} label="载入看板" />
+            </div>`;
+        }
+
+        return html`<div class="kanban-page">
+            <div class="kanban-tabs" role="tablist" aria-label="看板分区">
+                ${COLUMNS.map(
+                    (column) =>
+                        html`<button
+                            key=${column}
+                            class=${`kanban-tab ${active === column ? "on" : ""}`}
+                            type="button"
+                            role="tab"
+                            aria-selected=${active === column}
+                            data-column=${column}
+                            onClick=${() => setActive(column)}
+                        >
+                            <span>${LABELS[column]}</span>
+                            ${board[column].length > 0 && html`<span class="kanban-count">${board[column].length}</span>`}
+                        </button>`,
+                )}
+            </div>
+            <div class="kanban-columns-view">
+                ${COLUMNS.map(
+                    (column) =>
+                        html`<div
+                            key=${column}
+                            class=${`kanban-col-wrap ${active === column ? "on" : ""}`}
+                        >
+                            <${Column} column=${column} />
+                        </div>`,
+                )}
+            </div>
+        </div>`;
+    }
+
+    function TaskSheet({ close, id }) {
+        useBoard();
+
+        const cardId = typeof id === "string" ? id : undefined;
+        const found = cardId === undefined ? null : cardIn(cardId);
+        const card = found?.card ?? null;
+        const canEdit = pocket.me()?.role !== "viewer";
+        const [title, setTitle] = useState(card?.title ?? "");
+        const [notes, setNotes] = useState(card?.notes ?? "");
+        const [busy, setBusy] = useState(false);
+        const [problem, setProblem] = useState(null);
+        const [confirming, setConfirming] = useState(false);
+
+        useEffect(() => {
+            setTitle(card?.title ?? "");
+            setNotes(card?.notes ?? "");
+            setProblem(null);
+            setConfirming(false);
+        }, [cardId]);
+
+        if (card === null) {
+            return html`<div class="kanban-sheet">
+                <p class="muted">任务已删除或不存在。</p>
+                <div class="kanban-sheet-actions dialog-bar">
+                    <button class="button" type="button" onClick=${close}>关闭</button>
+                </div>
+            </div>`;
+        }
+
+        const savedTitle = card.title;
+        const savedNotes = card.notes ?? "";
+        const dirty = title.trim() !== savedTitle || notes.trim() !== savedNotes;
+
+        const act = async (work) => {
+            if (busy) {
+                return;
+            }
+
+            setBusy(true);
+            setProblem(null);
+
+            try {
+                await work();
+            } catch (failure) {
+                setProblem(failure?.message ?? "操作失败");
+            } finally {
+                setBusy(false);
+            }
+        };
+
+        const save = () =>
+            act(async () => {
+                const nextTitle = title.trim();
+
+                if (nextTitle === "") {
+                    setProblem("标题不能为空");
+
+                    return;
+                }
+
+                const nextNotes = notes.trim();
+                const answer = await updateCard(card.id, {
+                    title: nextTitle,
+                    notes: nextNotes === "" ? null : nextNotes,
+                });
+                const saved = copy(answer);
+
+                setTitle(saved.title);
+                setNotes(saved.notes ?? "");
+            });
+
+        const move = (column, position) => act(() => moveCard(card.id, column, position));
+
+        const remove = () =>
+            act(async () => {
+                if (!confirming) {
+                    setConfirming(true);
+
+                    return;
+                }
+
+                await removeCard(card.id);
+                close();
+            });
+
+        const ago =
+            typeof pocket.formatAgo === "function"
+                ? (at) => pocket.formatAgo(at)
+                : (at) => new Date(at).toLocaleString();
+        const claimed =
+            card.claimedBy === undefined
+                ? ""
+                : `${card.claimedBy}${card.session === undefined ? "" : ` 在会话 #${card.session} 中`} ${card.claimedAt === undefined ? "领取" : `${ago(card.claimedAt)} 领取`}`;
+        const completed = card.doneAt === undefined ? "" : `完成于 ${ago(card.doneAt)}`;
+
+        return html`<div class="kanban-sheet">
+            <label class="kanban-field">
+                <span class="kanban-field-label">标题</span>
+                <input
+                    class="kanban-input"
+                    type="text"
+                    maxlength=${200}
+                    value=${title}
+                    disabled=${!canEdit || busy}
+                    onInput=${(event) => setTitle(event.currentTarget.value)}
+                />
+            </label>
+            <label class="kanban-field">
+                <span class="kanban-field-label">备注</span>
+                <textarea
+                    class="kanban-input kanban-notes"
+                    rows=${4}
+                    maxlength=${8000}
+                    placeholder="补充细节、结果或链接"
+                    value=${notes}
+                    disabled=${!canEdit || busy}
+                    onInput=${(event) => setNotes(event.currentTarget.value)}
+                ></textarea>
+            </label>
+            <div class="kanban-field">
+                <span class="kanban-field-label">分区</span>
+                <div class="kanban-moves" role="group" aria-label="移到分区">
+                    ${COLUMNS.map(
+                        (column) =>
+                            html`<button
+                                key=${column}
+                                class=${`kanban-move ${card.column === column ? "on" : ""}`}
+                                type="button"
+                                data-column=${column}
+                                aria-pressed=${card.column === column}
+                                disabled=${!canEdit || busy || card.column === column}
+                                onClick=${() => move(column)}
+                            >
+                                ${LABELS[column]}
+                            </button>`,
+                    )}
+                </div>
+            </div>
+            ${
+                found.count > 1 &&
+                html`<div class="kanban-field">
+                    <span class="kanban-field-label">排序</span>
+                    <div class="kanban-order">
+                        <button
+                            class="button"
+                            type="button"
+                            data-position="top"
+                            disabled=${!canEdit || busy || found.at === 0}
+                            onClick=${() => move(undefined, "top")}
+                        >
+                            置顶
+                        </button>
+                        <button
+                            class="button"
+                            type="button"
+                            data-position="up"
+                            disabled=${!canEdit || busy || found.at === 0}
+                            onClick=${() => move(undefined, "up")}
+                        >
+                            上移
+                        </button>
+                        <button
+                            class="button"
+                            type="button"
+                            data-position="down"
+                            disabled=${!canEdit || busy || found.at === found.count - 1}
+                            onClick=${() => move(undefined, "down")}
+                        >
+                            下移
+                        </button>
+                    </div>
+                </div>`
+            }
+            ${
+                (claimed !== "" || completed !== "") &&
+                html`<div class="kanban-meta muted small">
+                    ${claimed !== "" && html`<span>${claimed}</span>`}
+                    ${completed !== "" && html`<span>${completed}</span>`}
+                    ${
+                        card.session !== undefined &&
+                        typeof pocket.openConversation === "function" &&
+                        html`<button
+                            class="kanban-link"
+                            type="button"
+                            onClick=${() => {
+                                pocket.closeSheet?.();
+                                pocket.openConversation(card.session);
+                            }}
+                        >
+                            打开会话
+                        </button>`
+                    }
+                </div>`
+            }
+            ${problem !== null && html`<div class="error-box">${problem}</div>`}
+            <div class="kanban-sheet-actions dialog-bar">
+                ${
+                    canEdit &&
+                    html`<button
+                        class="button kanban-delete"
+                        type="button"
+                        disabled=${busy}
+                        onClick=${remove}
+                    >
+                        ${confirming ? "再点一次删除" : "删除"}
+                    </button>`
+                }
+                <button class="button" type="button" onClick=${close}>关闭</button>
+                ${
+                    canEdit &&
+                    html`<button
+                        class="button primary"
+                        type="button"
+                        disabled=${busy || !dirty || title.trim() === ""}
+                        onClick=${save}
+                    >
+                        ${busy ? "保存中…" : "保存"}
+                    </button>`
+                }
+            </div>
+        </div>`;
+    }
+
+    pocket.style("style.css");
+    pocket.page({ id: "board", title: "看板", component: BoardPage });
+    pocket.sheet({ id: "task", title: "任务", component: TaskSheet, size: "form" });
+    railButton = pocket.rail({
+        id: "board",
+        title: "看板",
+        iconPath: BOARD_PATH,
+        page: "board",
+    });
+    syncRail();
+    pocket.launcher({
+        id: "board",
+        label: "看板",
+        detail: "收集箱 · 未开始 · 进行中 · 已完成",
+        iconPath: BOARD_PATH,
+        keywords: ["kanban", "board", "tasks", "任务"],
+        page: "board",
+    });
+}

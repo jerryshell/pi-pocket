@@ -247,10 +247,11 @@ function sameHash(a: string, b: string): boolean {
 export const MAX_INVITES = 50;
 
 /**
- * The fork's own extension modules: Command Code, Loop, Oppi tools, and Related folders. A new profile starts with them
- * on so that the fork's features work out of the box; upstream features stay off in a clean-slate profile.
+ * The fork's own extension modules: Command Code, Loop, Kanban board, Oppi tools, and Related folders. A new profile
+ * starts with them on so that the fork's features work out of the box; upstream features stay off in a clean-slate
+ * profile.
  */
-const FORK_EXTENSIONS = ["commandcode.ts", "loop.ts", "oppi.ts", "related-folders.ts"];
+const FORK_EXTENSIONS = ["commandcode.ts", "kanban.ts", "loop.ts", "oppi.ts", "related-folders.ts"];
 
 /** Built-in modules a new profile starts with, besides the required `prompt.ts`: the fork's modules and updates. */
 const NEW_PROFILE_EXTENSIONS = [...FORK_EXTENSIONS, "updates.ts"].sort();

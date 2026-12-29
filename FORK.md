@@ -12,9 +12,9 @@ dependencies. The vendored provider has
 ## On by default
 
 The fork's own extension modules are on in a new profile, so its features work out of the box:
-`ConfigStore` seeds `enabledExtensions` with `commandcode.ts`, `loop.ts`, `oppi.ts`, `related-folders.ts`, and
-`updates.ts` (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`). A clean-slate profile made before
-these seeds gets the missing fork modules once at start, unless the owner turned one off; a profile from before
+`ConfigStore` seeds `enabledExtensions` with `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`,
+`related-folders.ts`, and `updates.ts` (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`). A clean-slate
+profile made before these seeds gets the missing fork modules once at start, unless the owner turned one off; a profile from before
 0.37.0 keeps its defaults (the fork modules are on there too). Fork features in core (handoff, queue modes,
 compaction, changes and history, cache miss notices, session export, AI titles) always run. Upstream features
 stay off in a new profile until the owner turns them on.
@@ -95,6 +95,35 @@ Code: `src/server/extensions/loop.ts`, `src/server/extensions/loop/`, `src/serve
 `test/loop.test.ts`, `test/loop-llm.test.ts`, `test/complete.test.ts`, and `test/loop-ui.test.ts`.
 Merge: keep `loop.ts` in `reload.ts` (`ORDER`). `host.complete` lives in `src/server/host.ts`,
 `types/pocket.d.ts`, `docs/extensions/reference/host.md`, and `docs/extensions/policies/api-stability.md`.
+
+## Kanban board
+
+A shared task board with four columns: 收集箱 (inbox), 未开始 (todo), 进行中 (doing), and 已完成 (done).
+
+- The rail's **看板** button (and the launcher) opens the board page: four columns on wide screens, and a tab per
+  column on phones so nothing scrolls sideways. Each card is one line; the plus button on a column adds a card, and a
+  card opens a sheet to edit its title and notes, move it between columns, reorder it within a column (top, up, down),
+  see who claimed or completed it, open the claiming session, or delete it (two taps). Cards update live in every
+  open tab; steerers can change the board, viewers read it.
+- The `kanban` tool gives Pi and its subagents the whole board: `list`, `get`, `add`, `update`, `move`, `claim`,
+  `complete` (with optional result notes), and `delete`. `claim` takes the top card of 未开始 (or a named card there)
+  atomically, moves it to the top of 进行中, and records Pi and the claiming session. Cards keep at most 500 per board,
+  200 characters in a title, and 8000 in notes.
+- The `kanban` prompt section tells Pi to claim that top card when it is idle (no waiting request, or in a loop),
+  work on independent cards in parallel with subagents (each told its card id and to keep it in 进行中 with notes),
+  otherwise work through cards sequentially, and freely add, edit, move, reopen, or delete cards.
+- Cards live in the server-wide `x.kanban.board` document (ordered id lists per column plus card records), so they
+  survive restarts and show in every session. Routes are under `/api/x/kanban/` (`board` GET view; `cards` POST,
+  `cards/:id` PATCH and DELETE steer). The browser module sends `changed` after every write.
+
+Code: `src/server/extensions/kanban.ts` and `src/server/extensions/kanban/` (`index.js`, `style.css`), seeded in
+`config.ts` (`FORK_EXTENSIONS`) and registered in `reload.ts` (`ORDER`, `TITLES`, `BUILT_IN_TOOLS`), with its library
+line and feature details in `web/sheets/extension-library-model.js` and `web/feature-details.js`. Tests:
+`test/kanban.test.ts` and `test/kanban-ui.test.ts`.
+
+Merge: keep `kanban.ts` in `reload.ts` (`ORDER`, `TITLES`, `BUILT_IN_TOOLS`) and in `config.ts` (`FORK_EXTENSIONS`);
+keep its entries in the extension library and feature details; keep the raised lean prompt budget comment in
+`test/prompt-budget.test.ts`.
 
 ## Oppi tools
 
