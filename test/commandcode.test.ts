@@ -3,7 +3,7 @@ import { type App, cleanUp, newSession, openApp, owner, root, scriptedModel } fr
 import assert from "node:assert/strict";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createHandler } from "../src/server/http.ts";
@@ -225,8 +225,22 @@ const calls: {
 }[] = [];
 /** The bodies the Provider API's Responses endpoint received: the wire repairs are read from them. */
 const responses: string[] = [];
+/** The body of the latest request any endpoint received. */
+let lastRequestBody = "";
 /** Whether the account's endpoints refuse the key, as an expired one does. */
 let accountFails = false;
+
+function readRequestBody(request: IncomingMessage): Promise<string> {
+    return new Promise((resolve) => {
+        let body = "";
+
+        request.setEncoding("utf8");
+        request.on("data", (chunk: string) => {
+            body += chunk;
+        });
+        request.on("end", () => resolve(body));
+    });
+}
 
 let app: App;
 let server: Server;
@@ -245,7 +259,7 @@ before(async () => {
     mkdirSync(agentDir, { recursive: true });
     writeFileSync(cachePath, JSON.stringify(CACHED));
 
-    server = createServer((request, response) => {
+    server = createServer(async (request, response) => {
         const path = new URL(request.url ?? "/", "http://commandcode.test").pathname;
 
         calls.push({
@@ -254,6 +268,10 @@ before(async () => {
             zdr: request.headers["x-cmd-zdr"]?.toString(),
             sessionId: request.headers["commandcode-session-id"]?.toString(),
         });
+
+        const body = await readRequestBody(request);
+
+        lastRequestBody = body;
 
         if (accountFails && path.startsWith("/alpha/")) {
             response.writeHead(401, { "content-type": "application/json" });
@@ -309,28 +327,21 @@ before(async () => {
         // The Responses endpoint keeps the body and refuses it, so a test can read what Pi sent; when the account says
         // so, it instead streams the reasoning item GLM-5.3 sends.
         if (path === "/provider/v1/responses") {
-            let body = "";
+            responses.push(body);
 
-            request.on("data", (chunk) => {
-                body += String(chunk);
-            });
-            request.on("end", () => {
-                responses.push(body);
+            if (responsesStream) {
+                response.writeHead(200, { "content-type": "text/event-stream" });
+                response.end(reasoningStream());
 
-                if (responsesStream) {
-                    response.writeHead(200, { "content-type": "text/event-stream" });
-                    response.end(reasoningStream());
+                return;
+            }
 
-                    return;
-                }
-
-                response.writeHead(400, { "content-type": "application/json" });
-                response.end(
-                    JSON.stringify({
-                        error: { message: "refused on purpose", type: "invalid_request_error" },
-                    }),
-                );
-            });
+            response.writeHead(400, { "content-type": "application/json" });
+            response.end(
+                JSON.stringify({
+                    error: { message: "refused on purpose", type: "invalid_request_error" },
+                }),
+            );
 
             return;
         }
@@ -573,6 +584,61 @@ test("a Responses request converts GIF and WebP images before sending", async ()
         types.every((type) => type === "image/png" || type === "image/jpeg"),
         `every image sent is PNG or JPEG: ${types.join(", ")}`,
     );
+});
+
+test("every Provider API wire drops the oldest images to stay under the request size limit", async () => {
+    const big = "A".repeat(4_500_000);
+    const context = {
+        messages: Array.from({ length: 7 }, (_, index) => ({
+            role: "user",
+            content: [
+                { type: "text", text: `image ${String(index + 1)}` },
+                { type: "image", mimeType: "image/png", data: big },
+            ],
+        })),
+    };
+    const models = [
+        app.models.getModel("commandcode", "deepseek/deepseek-v4.1-flash"),
+        app.models.getModel("commandcode", "gpt-5.6-sol"),
+        app.models.getModel("commandcode", "claude-sonnet-5-5"),
+    ];
+
+    try {
+        for (const model of models) {
+            assert.ok(model, "the cached catalog lists all three wires");
+            responses.length = 0;
+            lastRequestBody = "";
+
+            const stream = app.models.streamSimple(model, context as never, {
+                sessionId: crypto.randomUUID(),
+            });
+
+            for await (const _event of stream) {
+                // The request body is what this test reads.
+            }
+
+            const sent = lastRequestBody;
+
+            assert.ok(sent.length > 0, `${model.id} sent a request`);
+            assert.ok(
+                Buffer.byteLength(sent, "utf8") <= 30 * 1024 * 1024,
+                `${model.id} stayed under the request budget`,
+            );
+            assert.equal(
+                sent.split(big).length - 1,
+                6,
+                `${model.id} dropped the oldest image and kept the other six`,
+            );
+            assert.equal(
+                (sent.match(/Earlier image omitted/g) ?? []).length,
+                1,
+                `${model.id} replaced the dropped image with a text note`,
+            );
+        }
+    } finally {
+        lastRequestBody = "";
+        responses.length = 0;
+    }
 });
 
 test("GLM-5.3's plaintext reasoning arrives as thinking through the stream repair", async () => {

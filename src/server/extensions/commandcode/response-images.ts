@@ -88,7 +88,7 @@ async function convertImageUrl(url: string): Promise<string> {
     try {
         const images = await imageProcessor();
         // Keep the converted image no larger than the source when it can be: a long conversation already carries
-        // every image, and Command Code's request size limit is close (about 10 MB).
+        // every image, and Command Code's request size limit is 32 MB (`request-images.ts` drops older ones).
         const maxBytes = Math.min(LIMITS.maxBytes, Math.max(MIN_BYTES, source.length));
 
         prepared = await images.prepare(Buffer.from(source, "base64"), "image/jpeg", {

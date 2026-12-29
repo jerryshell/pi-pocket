@@ -94,6 +94,12 @@ Pi Pocket adapts it in `../extensions/commandcode.ts`:
   history. `commandcode/response-images.ts` converts those images to JPEG with Photon before
   sending, through the same `onPayload` hook, and keeps the converted data URL in memory. A
   sync must keep this conversion; the vendored copy does not have it.
+- Command Code refuses any request body over 32 MiB (`413 request_too_large`). A conversation
+  resends every inline image in its history as base64, so enough images add up past that limit.
+  `commandcode/request-images.ts` keeps every wire's body (Responses, Chat Completions, Anthropic
+  Messages, and the `/alpha/generate` fallback) under a 30 MiB budget by replacing the oldest
+  inline images with a short text note before sending; newer images stay. A sync must keep this
+  cap; the vendored copy does not have it.
 - The catalog refreshes from Menu → Providers → **Refresh models**, and once in the background after the API
   key is saved, as Pi's own clients refresh a provider's catalog after a sign-in; the last good catalog
   stays at `<agent-dir>/commandcode-models.json`. A refresh also forgets which path the key

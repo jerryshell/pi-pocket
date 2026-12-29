@@ -57,6 +57,7 @@ import { formatQuota } from "./commandcode/vendor/quota-format.ts";
 import { fetchCommandCodeQuota, redactValue } from "./commandcode/vendor/quota.ts";
 import type { CommandCodeQuota, CommandCodeQuotaResult } from "./commandcode/vendor/quota-types.ts";
 import { modelWireTraits, repairResponsesPayload } from "./commandcode/vendor/responses-compat.ts";
+import { fitImagesToRequest } from "./commandcode/request-images.ts";
 import { normalizeResponsesImages } from "./commandcode/response-images.ts";
 import { normalizeCommandCodeResponsesResponse } from "./commandcode/vendor/responses-stream.ts";
 import {
@@ -173,30 +174,38 @@ function compatForModel(model: CommandCodeModel): ChatModelConfig["compat"] {
 }
 
 /**
- * Pi's payload hook with Command Code's Responses repairs on top: GLM-5.3 and DeepSeek V4.1 Flash refuse Pi's
- * untagged message items, and GLM-5.3 and Mistral Large 4 refuse `reasoning.effort: "none"`. The Provider API also
- * refuses inline images that are not PNG or JPEG, so GIF and WebP are converted to JPEG (`response-images.ts`).
- * The caller's own hook runs first, so the repairs see what actually goes out. The fetch it returns does the response
- * side the payload cannot: Command Code's non-standard reasoning frames become canonical, and a model that sends its
- * thinking as plaintext `encrypted_content` gets it as reasoning text before the item completes (`responses-stream.ts`).
+ * Pi's payload hook with Command Code's repairs on top. Every wire drops the oldest inline images when the request
+ * body would pass Command Code's 32 MiB limit (`request-images.ts`). The Responses wire also gets its vendor body
+ * repairs: GLM-5.3 and DeepSeek V4.1 Flash refuse Pi's untagged message items, GLM-5.3 and Mistral Large 4 refuse
+ * `reasoning.effort: "none"`, and the Provider API refuses inline images that are not PNG or JPEG, so GIF and WebP
+ * are converted to JPEG (`response-images.ts`). The caller's own hook runs first, so the repairs see what actually
+ * goes out. The Responses fetch does the response side the payload cannot: Command Code's non-standard reasoning
+ * frames become canonical, and a model that sends its thinking as plaintext `encrypted_content` gets it as reasoning
+ * text before the item completes (`responses-stream.ts`).
  */
 function repairedStreamOptions(
     modelId: string,
     wire: CommandCodeModel["api"],
     options: SimpleStreamOptions | undefined,
 ): SimpleStreamOptions | undefined {
-    if (wire !== "openai-responses") {
-        return options;
-    }
-
     const caller = options?.onPayload;
     const callerFetch = options?.fetch;
+
+    if (wire !== "openai-responses") {
+        return {
+            ...options,
+            onPayload: async (payload, model) =>
+                fitImagesToRequest((await caller?.(payload, model)) ?? payload),
+        };
+    }
 
     return {
         ...options,
         onPayload: async (payload, model) =>
-            normalizeResponsesImages(
-                repairResponsesPayload((await caller?.(payload, model)) ?? payload, modelId),
+            fitImagesToRequest(
+                await normalizeResponsesImages(
+                    repairResponsesPayload((await caller?.(payload, model)) ?? payload, modelId),
+                ),
             ),
         fetch: async (input, init) =>
             normalizeCommandCodeResponsesResponse(
@@ -329,8 +338,15 @@ export default async function createCommandCode(
                 repairedStreamOptions(model.id, wire, withHeaders),
             ) as unknown as GenerateStream;
         },
-        streamGenerate: (model, context, options) =>
-            generateStream(model, generateContext(context), options),
+        streamGenerate: (model, context, options) => {
+            const caller = options?.onPayload;
+
+            return generateStream(model, generateContext(context), {
+                ...options,
+                onPayload: async (payload, payloadModel) =>
+                    fitImagesToRequest((await caller?.(payload, payloadModel)) ?? payload),
+            });
+        },
     });
 
     /**

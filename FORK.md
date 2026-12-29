@@ -50,13 +50,16 @@ The fork vendors [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi
 keeps the Go plan's `/alpha/generate` client that the vendor dropped in 0.8.0, and removes its browser sign-in.
 Command Code's Responses wire rejects inline GIF and WebP images with `400 invalid_request_error`; the provider
 converts them to JPEG before sending (`extensions/commandcode/response-images.ts`), so a conversation with such
-an image in its history keeps working.
+an image in its history keeps working. Command Code also refuses a request body over 32 MiB (`413
+request_too_large`); the provider replaces the oldest inline images with text notes so every wire, including the
+`/alpha/generate` fallback, stays under 30 MiB (`extensions/commandcode/request-images.ts`).
 
-Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode/` (the sheet, and
-`response-images.ts` for image conversion), and `src/server/extensions/commandcode/vendor/`. Tests:
-`test/commandcode*.test.ts`. Merge: keep `commandcode` in `reload.ts` (`ORDER`) and in `limit-gate.ts`
-(`RECORDS_FETCH`), and keep the `normalizeResponsesImages` call in `commandcode.ts` (`repairedStreamOptions`)
-and `commandcode/response-images.ts`.
+Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode/` (the sheet,
+`response-images.ts` for image conversion, and `request-images.ts` for the request-size cap), and
+`src/server/extensions/commandcode/vendor/`. Tests: `test/commandcode*.test.ts`. Merge: keep `commandcode` in
+`reload.ts` (`ORDER`) and in `limit-gate.ts` (`RECORDS_FETCH`), and keep the `normalizeResponsesImages` and
+`fitImagesToRequest` calls in `commandcode.ts` (`repairedStreamOptions` and the generate stream), plus
+`commandcode/response-images.ts` and `commandcode/request-images.ts`.
 
 ## Loop
 
