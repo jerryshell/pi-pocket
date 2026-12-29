@@ -70,7 +70,7 @@ test("a pasted key loses its terminal paste wrappers and control characters", ()
 });
 
 test("the prices carry the free tiers' zero rates, the dated Ling preview's list rates, and the ultrafast model's single rate", () => {
-    assert.equal(PRICING_LAST_VERIFIED, "2026-12-22");
+    assert.equal(PRICING_LAST_VERIFIED, "2026-12-28");
     assert.deepEqual(MODEL_COSTS["recursive/flint-v1.1:free"], {
         input: 0,
         output: 0,
@@ -93,14 +93,38 @@ test("the prices carry the free tiers' zero rates, the dated Ling preview's list
         assert.equal(MODEL_COSTS[id], undefined, `${id} left the API`);
     }
 
-    assert.equal(MODEL_COSTS["stealth/crux-alpha:free"], undefined, "the Crux Alpha preview ended");
-    assert.deepEqual(TEMPORARY_PRICING, []);
+    assert.deepEqual(MODEL_COSTS["stealth/crux-alpha:free"], {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+    });
+    assert.deepEqual(TEMPORARY_PRICING, [
+        {
+            models: ["stealth/crux-alpha:free"],
+            expiresAt: "2027-01-05T00:00:00Z",
+            description: "Crux Alpha free preview",
+        },
+    ]);
     assert.deepEqual(MODEL_COSTS["tencent/hy4-flash"], {
         input: 0.07,
         output: 0.281,
         cacheRead: 0.003,
         cacheWrite: 0,
     });
+    assert.deepEqual(MODEL_COSTS["tencent/hy4.1-flash"], {
+        input: 0.07,
+        output: 0.281,
+        cacheRead: 0.003,
+        cacheWrite: 0,
+    });
+    assert.deepEqual(MODEL_COSTS["moonshotai/Kimi-K3.2-Flash"], {
+        input: 0.3,
+        output: 1.2,
+        cacheRead: 0.006,
+        cacheWrite: 0.3,
+    });
+    assert.equal(MODEL_COSTS["moonshotai/Kimi-K2.6"], undefined, "the retired Kimi entry is gone");
     assert.deepEqual(MODEL_COSTS["Qwen/Qwen4-Max"], {
         input: 1.5,
         output: 4.5,
@@ -135,9 +159,9 @@ test("the prices carry the free tiers' zero rates, the dated Ling preview's list
         "the retired free entry is gone",
     );
     assert.deepEqual(MODEL_COSTS["deepseek/deepseek-v4.1-flash-ultrafast"], {
-        input: 1.2,
-        output: 4.8,
-        cacheRead: 0.024,
+        input: 0.375,
+        output: 1.5,
+        cacheRead: 0.0075,
         cacheWrite: 0,
     });
     assert.deepEqual(MODEL_COSTS["mistral/mistral-5-flash"], {
@@ -238,10 +262,20 @@ test("the prices carry the free tiers' zero rates, the dated Ling preview's list
     });
 });
 
-test("the CLI 1.100.1 catalog adds Gemini Helium, Astra 6.3, Mistral 5, and the new open and preview models", () => {
-    assert.equal(COMMAND_CODE_CLI_VERSION, "1.100.1");
+test("the CLI 1.100.3 catalog adds Claude 5.6 and SubQ Savant 1.5, alongside Gemini Helium, Astra 6.3, Mistral 5, and the open and preview models", () => {
+    assert.equal(COMMAND_CODE_CLI_VERSION, "1.100.3");
 
     const added = [
+        {
+            id: "claude-opus-5-6",
+            input: ["text", "image"],
+            efforts: ["low", "medium", "high", "xhigh", "max"],
+        },
+        {
+            id: "claude-sonnet-5-6",
+            input: ["text", "image"],
+            efforts: ["low", "medium", "high", "xhigh", "max"],
+        },
         {
             id: "google/gemini-helium",
             input: ["text", "image"],
@@ -288,6 +322,11 @@ test("the CLI 1.100.1 catalog adds Gemini Helium, Astra 6.3, Mistral 5, and the 
             efforts: ["low", "high", "max"],
         },
         {
+            id: "subquadratic/subq-savant-1.5",
+            input: ["text", "image"],
+            efforts: ["low", "high", "max"],
+        },
+        {
             id: "thinkingmachines/inkling-2-small",
             input: ["text", "image"],
             efforts: ["low", "medium", "high", "max"],
@@ -305,6 +344,11 @@ test("the CLI 1.100.1 catalog adds Gemini Helium, Astra 6.3, Mistral 5, and the 
     assert.equal(MODEL_MAX_OUTPUT_TOKENS["thinkingmachines/inkling-2-small"], 128_000);
     assert.equal(MODEL_REASONING["recursive/flint-v1.1:free"], true);
     assert.equal(MODEL_REASONING["recursive/flint-v1.0:free"], undefined);
+    assert.equal(
+        MODEL_EFFORTS["amazon/ergo-1.0"],
+        undefined,
+        "the CLI no longer lists selectable efforts for Ergo 1.0",
+    );
 
     for (const id of ["meta/muse-spark-1.2-contributor", "meta/muse-spark-1.3-contributor"]) {
         assert.equal(MODEL_REASONING[id], undefined, `${id} left the API`);
