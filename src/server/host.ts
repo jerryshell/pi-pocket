@@ -956,6 +956,8 @@ export interface PocketHost {
     readonly compaction: CompactionApi;
     /** The conversation's current working folder or workspace URI. @experimental @since 0.28.0 */
     cwdOf(conversationId: ConversationId): string;
+    /** Internal: the top-level session a conversation belongs to: itself, or its subagent's root session. */
+    rootOf(conversationId: ConversationId): ConversationId;
     /** Messages to Pi for later: the schedule tool sets up Pi's own. */
     readonly schedules: Pick<Schedules, "add" | "cancel" | "limits" | "list" | "relevant" | "task">;
     /** Saved Widget Things: the built-in widget tool runs its actions through `things.ts`. */

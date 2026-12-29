@@ -40,7 +40,7 @@ Some state lives in this process alone, and a restart forgets it. For example:
 
 - **Access:** `canSee`, `requireSee`, `requireSteer`, `requireDriver`.
 - **The conversation tree:** `rootOf`, `parentOf`, `conversationsOf`.
-- **Where a conversation works:** `cwdOf`, `agentState`, `sessionMeta`, `isBusy`.
+- **Where a conversation works:** `cwdOf`, `rootOf` (its top-level session), `agentState`, `sessionMeta`, `isBusy`.
 - **Live views:** `room`, `openRoom`, `releaseRoom`.
 - **Tabs and peek tiles:** `attach`, `detach`, `setPeeks`.
 - **The app's lifecycle:** `open` and `close`.

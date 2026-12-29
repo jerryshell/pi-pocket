@@ -226,7 +226,7 @@ test(
                 "x-pocket": "1",
                 "content-type": "application/json",
             },
-            body: JSON.stringify({ title: "外部添加" }),
+            body: JSON.stringify({ conversation: session, title: "外部添加" }),
         });
 
         assert.equal(response.status, 200);
@@ -245,7 +245,7 @@ test(
 
         // The card's notes came through to the server.
         const board = (await (
-            await fetch(`${base}/api/x/kanban/board`, {
+            await fetch(`${base}/api/x/kanban/board?conversation=${session}`, {
                 headers: {
                     authorization: `Bearer ${app.config.ownerToken}`,
                     "x-pocket": "1",

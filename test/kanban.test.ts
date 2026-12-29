@@ -11,6 +11,7 @@ import {
     root,
     say,
     scriptedModel,
+    until,
 } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -31,6 +32,21 @@ const route: FauxResponseStep = (request) => {
 
     if (role === "toolResult") {
         return fauxAssistantMessage([fauxText(`TOOL: ${text}`)]);
+    }
+
+    const spawn = /SPAWN: (\{.*\})$/s.exec(text);
+
+    if (spawn) {
+        return fauxAssistantMessage(
+            [
+                fauxToolCall("subagent", {
+                    action: "spawn",
+                    name: "helper",
+                    message: `CALL: ${spawn[1]!}`,
+                }),
+            ],
+            { stopReason: "toolUse" },
+        );
     }
 
     const call = /CALL: (\{.*\})$/s.exec(text);
@@ -103,26 +119,48 @@ async function call(who: string, method: string, path: string, body?: unknown) {
     return { status: response.status, data: (await response.json()) as Record<string, any> };
 }
 
-async function board(who = "owner") {
-    const answer = await call(who, "GET", "/api/x/kanban/board");
+async function kanbanCall(
+    who: string,
+    method: string,
+    path: string,
+    body?: Record<string, unknown>,
+    asked: ConversationId = sessionId,
+) {
+    if (method === "GET") {
+        return call(who, method, `${path}?conversation=${asked}`);
+    }
 
-    assert.equal(answer.status, 200);
+    if (method === "DELETE") {
+        return call(who, method, `${path}?conversation=${asked}`);
+    }
+
+    return call(who, method, path, { conversation: asked, ...body });
+}
+
+async function board(who = "owner", asked: ConversationId = sessionId) {
+    const answer = await kanbanCall(who, "GET", "/api/x/kanban/board", undefined, asked);
+
+    assert.equal(answer.status, 200, JSON.stringify(answer.data));
 
     return answer.data.columns as Record<string, any[]>;
 }
 
-async function addCard(who: string, body: Record<string, unknown>) {
-    const answer = await call(who, "POST", "/api/x/kanban/cards", body);
+async function addCard(
+    who: string,
+    body: Record<string, unknown>,
+    asked: ConversationId = sessionId,
+) {
+    const answer = await kanbanCall(who, "POST", "/api/x/kanban/cards", body, asked);
 
     assert.equal(answer.status, 200, JSON.stringify(answer.data));
 
     return answer.data.card as Record<string, any>;
 }
 
-async function clearBoard() {
-    for (const column of Object.values(await board())) {
+async function clearBoard(asked: ConversationId = sessionId) {
+    for (const column of Object.values(await board("owner", asked))) {
         for (const card of column) {
-            await call("owner", "DELETE", `/api/x/kanban/cards/${card.id}`);
+            await kanbanCall("owner", "DELETE", `/api/x/kanban/cards/${card.id}`, undefined, asked);
         }
     }
 }
@@ -141,7 +179,10 @@ test("the kanban module is on with its page and agent tool", async () => {
         send() {},
         error: (_status: number, message: string) => new Error(message),
     } as unknown as Parameters<typeof createKanban>[1];
-    const made = createKanban({}, web);
+    const made = createKanban(
+        { rootOf: (id: ConversationId) => id } as unknown as Parameters<typeof createKanban>[0],
+        web,
+    );
     const extension = Array.isArray(made) ? made[0] : made;
     const tool = extension?.tools?.[0] as { name?: string; subagents?: string } | undefined;
 
@@ -158,19 +199,25 @@ test("people who steer change the board; viewers read it; someone invited to one
     assert.equal(made.notes, "One line.");
     assert.equal(made.createdBy, owner(app).name);
 
-    const moved = await call("Gale", "PATCH", `/api/x/kanban/cards/${made.id}`, { column: "todo" });
+    const moved = await kanbanCall("Gale", "PATCH", `/api/x/kanban/cards/${made.id}`, {
+        column: "todo",
+    });
     const read = await board("Vic");
 
     assert.equal(moved.status, 200);
     assert.equal(read.todo![0]?.id, made.id);
 
-    assert.equal((await call("Vic", "POST", "/api/x/kanban/cards", { title: "No" })).status, 404);
     assert.equal(
-        (await call("Vic", "PATCH", `/api/x/kanban/cards/${made.id}`, { title: "No" })).status,
+        (await kanbanCall("Vic", "POST", "/api/x/kanban/cards", { title: "No" })).status,
         404,
     );
-    assert.equal((await call("Vic", "DELETE", `/api/x/kanban/cards/${made.id}`)).status, 404);
-    assert.equal((await call("Sid", "GET", "/api/x/kanban/board")).status, 404);
+    assert.equal(
+        (await kanbanCall("Vic", "PATCH", `/api/x/kanban/cards/${made.id}`, { title: "No" }))
+            .status,
+        404,
+    );
+    assert.equal((await kanbanCall("Vic", "DELETE", `/api/x/kanban/cards/${made.id}`)).status, 404);
+    assert.equal((await kanbanCall("Sid", "GET", "/api/x/kanban/board")).status, 404);
 });
 
 test("cards keep their column order, notes, and completion time", async () => {
@@ -186,8 +233,8 @@ test("cards keep their column order, notes, and completion time", async () => {
     );
 
     // A default move to todo goes to the bottom; a top move goes above.
-    await call("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { column: "todo" });
-    await call("owner", "PATCH", `/api/x/kanban/cards/${b.id}`, { column: "todo" });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { column: "todo" });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${b.id}`, { column: "todo" });
 
     const top = await addCard("owner", { title: "Urgent", column: "todo", position: "top" });
 
@@ -197,7 +244,7 @@ test("cards keep their column order, notes, and completion time", async () => {
         [top.id, a.id, b.id],
     );
 
-    await call("owner", "PATCH", `/api/x/kanban/cards/${b.id}`, { position: "up" });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${b.id}`, { position: "up" });
 
     columns = await board();
     assert.deepEqual(
@@ -205,7 +252,7 @@ test("cards keep their column order, notes, and completion time", async () => {
         [top.id, b.id, a.id],
     );
 
-    await call("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { position: "top" });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { position: "top" });
 
     columns = await board();
     assert.deepEqual(
@@ -214,12 +261,12 @@ test("cards keep their column order, notes, and completion time", async () => {
     );
 
     // Notes are edited and cleared; done sets doneAt and reopening clears it.
-    await call("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { notes: "  more\nlines  " });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { notes: "  more\nlines  " });
     columns = await board();
     assert.equal(columns.todo!.find((card) => card.id === a.id)?.notes, "more\nlines");
 
-    await call("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { notes: null });
-    await call("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { column: "done" });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { notes: null });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { column: "done" });
     columns = await board();
     assert.equal(
         columns.todo!.some((card) => card.id === a.id),
@@ -229,13 +276,13 @@ test("cards keep their column order, notes, and completion time", async () => {
     assert.equal(typeof columns.done![0]?.doneAt, "number");
     assert.equal(columns.done![0]?.notes, undefined);
 
-    await call("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { column: "todo" });
+    await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${a.id}`, { column: "todo" });
     columns = await board();
     assert.equal(columns.todo!.find((card) => card.id === a.id)?.doneAt, undefined);
 
     // A delete is gone; a missing card is a 404.
-    assert.equal((await call("owner", "DELETE", `/api/x/kanban/cards/${c.id}`)).status, 200);
-    assert.equal((await call("owner", "DELETE", `/api/x/kanban/cards/${c.id}`)).status, 404);
+    assert.equal((await kanbanCall("owner", "DELETE", `/api/x/kanban/cards/${c.id}`)).status, 200);
+    assert.equal((await kanbanCall("owner", "DELETE", `/api/x/kanban/cards/${c.id}`)).status, 404);
     columns = await board();
     assert.equal(
         Object.values(columns)
@@ -249,13 +296,14 @@ test("inputs are checked: a title, a column, a position, and a card id", async (
     await clearBoard();
 
     for (const body of [
-        {},
-        { title: "   " },
-        { title: "x".repeat(201) },
-        { title: "ok", column: "later" },
-        { title: "ok", position: "left" },
-        { title: "ok", notes: 7 },
-        { title: "ok", notes: "x".repeat(8001) },
+        { conversation: sessionId },
+        { conversation: sessionId, title: "   " },
+        { conversation: sessionId, title: "x".repeat(201) },
+        { conversation: sessionId, title: "ok", column: "later" },
+        { conversation: sessionId, title: "ok", position: "left" },
+        { conversation: sessionId, title: "ok", notes: 7 },
+        { conversation: sessionId, title: "ok", notes: "x".repeat(8001) },
+        { title: "missing conversation" },
     ]) {
         const answer = await call("owner", "POST", "/api/x/kanban/cards", body);
 
@@ -263,17 +311,28 @@ test("inputs are checked: a title, a column, a position, and a card id", async (
     }
 
     assert.equal(
-        (await call("owner", "PATCH", "/api/x/kanban/cards/not-an-id", { title: "x" })).status,
+        (
+            await kanbanCall("owner", "PATCH", "/api/x/kanban/cards/not-an-id", {
+                title: "x",
+            })
+        ).status,
         400,
     );
     assert.equal(
-        (await call("owner", "PATCH", "/api/x/kanban/cards/k_00000000", { title: "x" })).status,
+        (
+            await kanbanCall("owner", "PATCH", "/api/x/kanban/cards/k_00000000", {
+                title: "x",
+            })
+        ).status,
+        404,
+    );
+    assert.equal(
+        (await call("owner", "GET", "/api/x/kanban/board?conversation=999999")).status,
         404,
     );
 });
 
 test("the kanban tool adds, claims 未开始 from the top, updates, completes, moves, and deletes", async () => {
-    await clearBoard();
     const id = await newSession(app);
 
     // The first request carries the board's prompt section and the tool.
@@ -289,12 +348,12 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     const sections = Object.assign({}, ...system.map((message) => message.sections ?? {}));
     const tools = system.flatMap((message) => message.toolsAdded ?? []).map((tool) => tool.name);
 
-    assert.match(sections.kanban ?? "", /shared kanban board/i);
+    assert.match(sections.kanban ?? "", /belongs to this session/i);
     assert.match(sections.kanban ?? "", /未开始/);
     assert.match(sections.kanban ?? "", /subagent/i);
     assert.ok(tools.includes("kanban"));
 
-    let columns = await board();
+    let columns = await board("owner", id);
     const firstCard = columns.todo![0]!;
 
     assert.equal(firstCard.title, "First task");
@@ -302,7 +361,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     assert.match(firstCard.id, /^k_[0-9a-f]{8}$/);
 
     await say(app, id, 'CALL: {"action":"add","title":"Second task","column":"todo"}');
-    columns = await board();
+    columns = await board("owner", id);
     const secondCard = columns.todo![1]!;
 
     assert.deepEqual(
@@ -312,7 +371,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
 
     // Claim takes the top card of todo to the top of doing, with the session recorded.
     await say(app, id, 'CALL: {"action":"claim"}');
-    columns = await board();
+    columns = await board("owner", id);
     assert.deepEqual(
         columns.doing!.map((card) => card.id),
         [firstCard.id],
@@ -323,7 +382,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
 
     // The next claim takes the next card and puts it above the first.
     await say(app, id, 'CALL: {"action":"claim"}');
-    columns = await board();
+    columns = await board("owner", id);
     assert.deepEqual(
         columns.doing!.map((card) => card.id),
         [secondCard.id, firstCard.id],
@@ -336,7 +395,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     assert.match((await modelTexts(app, id)).join("\n"), /Details one/);
 
     await say(app, id, `CALL: {"action":"update","id":"${firstCard.id}","notes":"Result ok"}`);
-    columns = await board();
+    columns = await board("owner", id);
     assert.equal(columns.doing!.find((card) => card.id === firstCard.id)?.notes, "Result ok");
 
     await say(
@@ -344,7 +403,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
         id,
         `CALL: {"action":"complete","id":"${firstCard.id}","notes":"Finished and checked"}`,
     );
-    columns = await board();
+    columns = await board("owner", id);
     assert.equal(columns.done![0]!.id, firstCard.id);
     assert.equal(typeof columns.done![0]!.doneAt, "number");
     assert.equal(columns.done![0]!.notes, "Finished and checked");
@@ -358,7 +417,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
         id,
         `CALL: {"action":"move","id":"${firstCard.id}","column":"todo","position":"top"}`,
     );
-    columns = await board();
+    columns = await board("owner", id);
     assert.equal(columns.todo![0]!.id, firstCard.id);
     assert.equal(columns.todo![0]!.doneAt, undefined);
 
@@ -369,7 +428,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     assert.match(listed, new RegExp(firstCard.id));
 
     await say(app, id, `CALL: {"action":"delete","id":"${firstCard.id}"}`);
-    columns = await board();
+    columns = await board("owner", id);
     assert.equal(
         Object.values(columns)
             .flat()
@@ -392,9 +451,8 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
 });
 
 test("claim with an id refuses cards outside 未开始 and cannot take a missing card", async () => {
-    await clearBoard();
-    const inbox = await addCard("owner", { title: "Later" });
     const id = await newSession(app);
+    const inbox = await addCard("owner", { title: "Later" }, id);
 
     await say(app, id, `CALL: {"action":"claim","id":"${inbox.id}"}`);
     let texts = (await modelTexts(app, id)).join("\n");
@@ -404,6 +462,49 @@ test("claim with an id refuses cards outside 未开始 and cannot take a missing
     await say(app, id, 'CALL: {"action":"claim","id":"k_00000000"}');
     texts = (await modelTexts(app, id)).join("\n");
     assert.match(texts, /There is no card k_00000000/);
+});
+
+test("each session has its own board, and its routes name the session", async () => {
+    await clearBoard();
+    const other = await newSession(app);
+    const here = await addCard("owner", { title: "This session only", column: "todo" });
+    const elsewhere = await addCard("owner", { title: "The other session", column: "todo" }, other);
+
+    assert.equal((await board())["todo"]![0]?.id, here.id);
+    const theirs = await board("owner", other);
+
+    assert.deepEqual(
+        theirs.todo!.map((card) => card.id),
+        [elsewhere.id],
+    );
+    assert.equal(
+        theirs.todo!.some((card) => card.id === here.id),
+        false,
+    );
+
+    // A card of another session cannot be moved through this session's board.
+    assert.equal(
+        (
+            await kanbanCall("owner", "PATCH", `/api/x/kanban/cards/${elsewhere.id}`, {
+                column: "done",
+            })
+        ).status,
+        404,
+    );
+    assert.equal((await call("owner", "GET", "/api/x/kanban/board")).status, 400);
+    await clearBoard(other);
+});
+
+test("a subagent shares the board of the session that started it", async () => {
+    const parent = await newSession(app);
+
+    await say(app, parent, 'SPAWN: {"action":"add","title":"From helper","column":"todo"}');
+    await until(async () => {
+        const columns = await board("owner", parent);
+
+        return columns.todo!.some((card) => card.title === "From helper");
+    }, "the subagent's card on its parent session's board");
+    await clearBoard(parent);
 });
 
 test("cards last across a restart", async () => {

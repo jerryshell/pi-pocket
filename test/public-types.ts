@@ -99,7 +99,8 @@ type Internal =
     | "stopGate"
     | "runtimeFacts"
     | "transcriptRecall"
-    | "things";
+    | "things"
+    | "rootOf";
 
 type PublicHost = Pick<PocketHost, keyof Host>;
 

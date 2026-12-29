@@ -1,6 +1,6 @@
-// Kanban board's browser module: a page on the rail with the board's four columns (收集箱, 未开始, 进行中, 已完成),
-// quick adding, and a task sheet for editing, moving, ordering, and deleting cards. It uses only `pocket`; the board
-// itself is the server module's `x.kanban.board` document.
+// Kanban board's browser module: a page on the rail with the current session's four columns (收集箱, 未开始, 进行中,
+// 已完成), quick adding, and a task sheet for editing, moving, ordering, and deleting cards. It uses only `pocket`;
+// each session has its own `x.kanban.session-board` document on the server.
 export const pocketApi = 1;
 
 const COLUMNS = ["inbox", "todo", "doing", "done"];
@@ -33,10 +33,12 @@ function normalize(answer) {
 export default function setup(pocket) {
     const { html, useEffect, useState } = pocket;
 
-    /** The board as last read, whether it came, the last load failure, and who to redraw. */
+    /** The session this tab shows, its board as last read, whether it came, any load failure, and who to redraw. */
+    let session = null;
     let board = emptyBoard();
     let loaded = false;
     let loadError = null;
+    let info = { session: null, cwd: "" };
     let loads = 0;
     let told = false;
     const listeners = new Set();
@@ -59,27 +61,36 @@ export default function setup(pocket) {
             return;
         }
 
-        const pending = loaded ? pendingCount() : 0;
+        const pending = session !== null && loaded ? pendingCount() : 0;
 
         railButton.update({ badge: pending > 0 ? pending : null });
     }
 
     async function load() {
+        if (session === null) {
+            return;
+        }
+
+        const asked = session;
         const mine = ++loads;
 
         try {
-            const answer = await pocket.api("board");
+            const answer = await pocket.api(`board?conversation=${encodeURIComponent(asked)}`);
 
-            if (mine !== loads) {
+            if (mine !== loads || asked !== session) {
                 return;
             }
 
             board = normalize(answer);
+            info = {
+                session: typeof answer?.session === "number" ? answer.session : asked,
+                cwd: typeof answer?.cwd === "string" ? answer.cwd : "",
+            };
             loaded = true;
             loadError = null;
             told = false;
         } catch (failure) {
-            if (mine !== loads) {
+            if (mine !== loads || asked !== session) {
                 return;
             }
 
@@ -95,9 +106,20 @@ export default function setup(pocket) {
     }
 
     async function write(path, body, method = "POST") {
-        const answer = await pocket.api(path, body, method === "GET" ? undefined : { method });
+        if (session === null) {
+            throw new Error("先打开一个会话");
+        }
 
-        await load();
+        const target = session;
+        const targetPath =
+            method === "DELETE" ? `${path}?conversation=${encodeURIComponent(target)}` : path;
+        const targetBody =
+            method === "DELETE" ? undefined : { ...(body ?? {}), conversation: target };
+        const answer = await pocket.api(targetPath, targetBody, { method });
+
+        if (target === session) {
+            await load();
+        }
 
         return answer;
     }
@@ -155,10 +177,39 @@ export default function setup(pocket) {
         }, []);
     }
 
-    void load();
-    pocket.onDispose(pocket.on("changed", () => void load()));
+    // Each tab follows the session it shows: its own board, its own badge, and only its own change events.
+    pocket.onConversation((id) => {
+        if (id === session) {
+            return;
+        }
 
-    const back = () => document.visibilityState === "visible" && void load();
+        session = id;
+        board = emptyBoard();
+        loaded = false;
+        loadError = null;
+        info = { session: null, cwd: "" };
+        loads += 1;
+        told = false;
+        changed();
+
+        if (id !== null) {
+            void load();
+        }
+    });
+
+    pocket.onDispose(
+        pocket.on("changed", (data) => {
+            if (session !== null && Number(data?.conversation) === Number(session)) {
+                void load();
+            }
+        }),
+    );
+
+    const back = () => {
+        if (document.visibilityState === "visible" && session !== null) {
+            void load();
+        }
+    };
 
     document.addEventListener("visibilitychange", back);
     pocket.onDispose(() => document.removeEventListener("visibilitychange", back));
@@ -266,11 +317,11 @@ export default function setup(pocket) {
         useBoard();
         const [active, setActive] = useState("inbox");
 
-        useEffect(() => {
-            if (!loaded) {
-                void load();
-            }
-        }, []);
+        if (session === null) {
+            return html`<div class="kanban-page kanban-empty-state">
+                <p class="muted">看板按会话独立保存。打开一个会话后，这里显示它的看板。</p>
+            </div>`;
+        }
 
         if (!loaded && loadError !== null) {
             return html`<div class="kanban-page">
@@ -285,7 +336,11 @@ export default function setup(pocket) {
             </div>`;
         }
 
+        const folder = info.cwd.replace(/\/+$/, "").split("/").pop() || info.cwd;
+        const context = folder === "" ? `会话 #${session}` : `${folder} · 会话 #${session}`;
+
         return html`<div class="kanban-page">
+            <p class="kanban-context muted small" title=${info.cwd}>${context}</p>
             <div class="kanban-tabs" role="tablist" aria-label="看板分区">
                 ${COLUMNS.map(
                     (column) =>

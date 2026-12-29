@@ -98,23 +98,30 @@ Merge: keep `loop.ts` in `reload.ts` (`ORDER`). `host.complete` lives in `src/se
 
 ## Kanban board
 
-A shared task board with four columns: 收集箱 (inbox), 未开始 (todo), 进行中 (doing), and 已完成 (done).
+Each session has its own task board with four columns: 收集箱 (inbox), 未开始 (todo), 进行中 (doing), and 已完成
+(done). Subagents share the board of the session that started them; other sessions are separate, so a task on a
+session's board always belongs to that session's folder and project.
 
-- The rail's **看板** button (and the launcher) opens the board page: four columns on wide screens, and a tab per
-  column on phones so nothing scrolls sideways. Each card is one line; the plus button on a column adds a card, and a
+- The rail's **看板** button (and the launcher) opens the current session's board page, showing its folder and session
+  number: four columns on wide screens, and a tab per column on phones so nothing scrolls sideways. With no session
+  open, the page says boards are per session. Each card is one line; the plus button on a column adds a card, and a
   card opens a sheet to edit its title and notes, move it between columns, reorder it within a column (top, up, down),
   see who claimed or completed it, open the claiming session, or delete it (two taps). Cards update live in every
-  open tab; steerers can change the board, viewers read it.
-- The `kanban` tool gives Pi and its subagents the whole board: `list`, `get`, `add`, `update`, `move`, `claim`,
-  `complete` (with optional result notes), and `delete`. `claim` takes the top card of 未开始 (or a named card there)
-  atomically, moves it to the top of 进行中, and records Pi and the claiming session. Cards keep at most 500 per board,
-  200 characters in a title, and 8000 in notes.
-- The `kanban` prompt section tells Pi to claim that top card when it is idle (no waiting request, or in a loop),
-  work on independent cards in parallel with subagents (each told its card id and to keep it in 进行中 with notes),
-  otherwise work through cards sequentially, and freely add, edit, move, reopen, or delete cards.
-- Cards live in the server-wide `x.kanban.board` document (ordered id lists per column plus card records), so they
-  survive restarts and show in every session. Routes are under `/api/x/kanban/` (`board` GET view; `cards` POST,
-  `cards/:id` PATCH and DELETE steer). The browser module sends `changed` after every write.
+  open tab of that session; steerers can change the board, viewers read it.
+- The `kanban` tool gives Pi and its subagents the whole current session board: `list`, `get`, `add`, `update`,
+  `move`, `claim`, `complete` (with optional result notes), and `delete`. `claim` takes the top card of 未开始 (or a
+  named card there) atomically, moves it to the top of 进行中, and records Pi and the claiming session. Cards keep at
+  most 500 per board, 200 characters in a title, and 8000 in notes.
+- The `kanban` prompt section tells Pi that the board belongs to its session, to claim the top card when it is idle
+  (no waiting request, or in a loop), to work on independent cards in parallel with subagents (each told its card id
+  and to keep it in 进行中 with notes), otherwise to work sequentially, and to freely add, edit, move, reopen, or
+  delete cards.
+- Cards live in `x.kanban.session-board`, a conversation-scoped document on the top-level session (ordered id lists
+  per column plus card records), so they follow that session and survive restarts. `host.rootOf` (internal, in
+  `host.ts` and `app/host-factory.ts`) maps a subagent to its session's board. Routes under `/api/x/kanban/` name
+  the session (`board` GET view;
+  `cards` POST, `cards/:id` PATCH and DELETE steer), check that the person can see it, and each `changed` event carries
+  the board session.
 
 Code: `src/server/extensions/kanban.ts` and `src/server/extensions/kanban/` (`index.js`, `style.css`), seeded in
 `config.ts` (`FORK_EXTENSIONS`) and registered in `reload.ts` (`ORDER`, `TITLES`, `BUILT_IN_TOOLS`), with its library
@@ -122,7 +129,8 @@ line and feature details in `web/sheets/extension-library-model.js` and `web/fea
 `test/kanban.test.ts` and `test/kanban-ui.test.ts`.
 
 Merge: keep `kanban.ts` in `reload.ts` (`ORDER`, `TITLES`, `BUILT_IN_TOOLS`) and in `config.ts` (`FORK_EXTENSIONS`);
-keep its entries in the extension library and feature details; keep the raised lean prompt budget comment in
+keep `host.rootOf` in `src/server/host.ts`, `src/server/app/host-factory.ts`, and `test/public-types.ts`; keep its
+entries in the extension library and feature details; keep the raised lean prompt budget comment in
 `test/prompt-budget.test.ts`.
 
 ## Oppi tools
