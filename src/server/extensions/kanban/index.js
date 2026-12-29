@@ -1,14 +1,14 @@
-// Kanban board's browser module: a page on the rail with the current session's four columns (收集箱, 未开始, 进行中,
-// 已完成), quick adding, and a task sheet for editing, moving, ordering, and deleting cards. It uses only `pocket`;
-// each session has its own `x.kanban.session-board` document on the server.
+// Kanban board's browser module: a page on the rail with the current session's four columns (Inbox, Not Started, In
+// Progress, Completed), quick adding, and a card sheet for editing, moving, ordering, and deleting cards. It uses only
+// `pocket`; each session has its own `x.kanban.session-board` document on the server.
 export const pocketApi = 1;
 
 const COLUMNS = ["inbox", "todo", "doing", "done"];
 const LABELS = {
-    inbox: "收集箱",
-    todo: "未开始",
-    doing: "进行中",
-    done: "已完成",
+    inbox: "Inbox",
+    todo: "Not Started",
+    doing: "In Progress",
+    done: "Completed",
 };
 
 /** A board rail icon: four columns of cards. */
@@ -94,11 +94,11 @@ export default function setup(pocket) {
                 return;
             }
 
-            loadError = failure?.message ?? "无法载入看板";
+            loadError = failure?.message ?? "Could not load the board";
 
             if (!told) {
                 told = true;
-                pocket.notify("warning", `看板：${loadError}`);
+                pocket.notify("warning", `Kanban: ${loadError}`);
             }
         }
 
@@ -107,7 +107,7 @@ export default function setup(pocket) {
 
     async function write(path, body, method = "POST") {
         if (session === null) {
-            throw new Error("先打开一个会话");
+            throw new Error("Open a session first");
         }
 
         const target = session;
@@ -237,7 +237,7 @@ export default function setup(pocket) {
                 setText("");
                 setOpen(false);
             } catch (failure) {
-                pocket.notify("warning", `看板：${failure?.message ?? "无法添加任务"}`);
+                pocket.notify("warning", `Kanban: ${failure?.message ?? "Could not add the card"}`);
             } finally {
                 setSaving(false);
             }
@@ -247,8 +247,8 @@ export default function setup(pocket) {
             return html`<button
                 class="kanban-add"
                 type="button"
-                title=${`添加到${LABELS[column]}`}
-                aria-label=${`添加到${LABELS[column]}`}
+                title=${`Add to ${LABELS[column]}`}
+                aria-label=${`Add to ${LABELS[column]}`}
                 onClick=${() => setOpen(true)}
             >
                 <${pocket.Icon} name="plus" size=${16} />
@@ -259,8 +259,8 @@ export default function setup(pocket) {
             <input
                 class="kanban-input kanban-new-input"
                 type="text"
-                placeholder=${`添加到${LABELS[column]}…`}
-                aria-label=${`新任务标题（${LABELS[column]}）`}
+                placeholder=${`Add to ${LABELS[column]}…`}
+                aria-label=${`New card title in ${LABELS[column]}`}
                 maxlength=${200}
                 autofocus
                 value=${text}
@@ -274,7 +274,7 @@ export default function setup(pocket) {
                 }}
             />
             <button class="button primary" type="submit" disabled=${saving || text.trim() === ""}>
-                ${saving ? "添加中…" : "添加"}
+                ${saving ? "Adding…" : "Add"}
             </button>
         </form>`;
     }
@@ -306,7 +306,7 @@ export default function setup(pocket) {
             <div class="kanban-cards">
                 ${
                     cards.length === 0
-                        ? html`<p class="kanban-empty muted small">暂无任务</p>`
+                        ? html`<p class="kanban-empty muted small">No cards</p>`
                         : cards.map((card) => html`<${CardRow} key=${card.id} card=${card} />`)
                 }
             </div>
@@ -319,29 +319,31 @@ export default function setup(pocket) {
 
         if (session === null) {
             return html`<div class="kanban-page kanban-empty-state">
-                <p class="muted">看板按会话独立保存。打开一个会话后，这里显示它的看板。</p>
+                <p class="muted">
+                    Kanban boards belong to one session. Open a session to see its board.
+                </p>
             </div>`;
         }
 
         if (!loaded && loadError !== null) {
             return html`<div class="kanban-page">
                 <div class="error-box">${loadError}</div>
-                <button class="button" type="button" onClick=${() => void load()}>重试</button>
+                <button class="button" type="button" onClick=${() => void load()}>Try again</button>
             </div>`;
         }
 
         if (!loaded) {
             return html`<div class="kanban-page kanban-loading">
-                <${pocket.Loader} label="载入看板" />
+                <${pocket.Loader} label="Loading the board" />
             </div>`;
         }
 
         const folder = info.cwd.replace(/\/+$/, "").split("/").pop() || info.cwd;
-        const context = folder === "" ? `会话 #${session}` : `${folder} · 会话 #${session}`;
+        const context = folder === "" ? `Session #${session}` : `${folder} · Session #${session}`;
 
         return html`<div class="kanban-page">
             <p class="kanban-context muted small" title=${info.cwd}>${context}</p>
-            <div class="kanban-tabs" role="tablist" aria-label="看板分区">
+            <div class="kanban-tabs" role="tablist" aria-label="Kanban columns">
                 ${COLUMNS.map(
                     (column) =>
                         html`<button
@@ -394,9 +396,9 @@ export default function setup(pocket) {
 
         if (card === null) {
             return html`<div class="kanban-sheet">
-                <p class="muted">任务已删除或不存在。</p>
+                <p class="muted">This card was deleted or is no longer here.</p>
                 <div class="kanban-sheet-actions dialog-bar">
-                    <button class="button" type="button" onClick=${close}>关闭</button>
+                    <button class="button" type="button" onClick=${close}>Close</button>
                 </div>
             </div>`;
         }
@@ -416,7 +418,7 @@ export default function setup(pocket) {
             try {
                 await work();
             } catch (failure) {
-                setProblem(failure?.message ?? "操作失败");
+                setProblem(failure?.message ?? "Something went wrong");
             } finally {
                 setBusy(false);
             }
@@ -427,7 +429,7 @@ export default function setup(pocket) {
                 const nextTitle = title.trim();
 
                 if (nextTitle === "") {
-                    setProblem("标题不能为空");
+                    setProblem("Give the card a title.");
 
                     return;
                 }
@@ -464,12 +466,12 @@ export default function setup(pocket) {
         const claimed =
             card.claimedBy === undefined
                 ? ""
-                : `${card.claimedBy}${card.session === undefined ? "" : ` 在会话 #${card.session} 中`} ${card.claimedAt === undefined ? "领取" : `${ago(card.claimedAt)} 领取`}`;
-        const completed = card.doneAt === undefined ? "" : `完成于 ${ago(card.doneAt)}`;
+                : `Claimed by ${card.claimedBy}${card.session === undefined ? "" : ` in session #${card.session}`}${card.claimedAt === undefined ? "" : ` (${ago(card.claimedAt)})`}`;
+        const completed = card.doneAt === undefined ? "" : `Completed ${ago(card.doneAt)}`;
 
         return html`<div class="kanban-sheet">
             <label class="kanban-field">
-                <span class="kanban-field-label">标题</span>
+                <span class="kanban-field-label">Title</span>
                 <input
                     class="kanban-input"
                     type="text"
@@ -480,20 +482,20 @@ export default function setup(pocket) {
                 />
             </label>
             <label class="kanban-field">
-                <span class="kanban-field-label">备注</span>
+                <span class="kanban-field-label">Notes</span>
                 <textarea
                     class="kanban-input kanban-notes"
                     rows=${4}
                     maxlength=${8000}
-                    placeholder="补充细节、结果或链接"
+                    placeholder="Details, results, or links"
                     value=${notes}
                     disabled=${!canEdit || busy}
                     onInput=${(event) => setNotes(event.currentTarget.value)}
                 ></textarea>
             </label>
             <div class="kanban-field">
-                <span class="kanban-field-label">分区</span>
-                <div class="kanban-moves" role="group" aria-label="移到分区">
+                <span class="kanban-field-label">Column</span>
+                <div class="kanban-moves" role="group" aria-label="Move to column">
                     ${COLUMNS.map(
                         (column) =>
                             html`<button
@@ -513,34 +515,37 @@ export default function setup(pocket) {
             ${
                 found.count > 1 &&
                 html`<div class="kanban-field">
-                    <span class="kanban-field-label">排序</span>
+                    <span class="kanban-field-label">Order</span>
                     <div class="kanban-order">
                         <button
                             class="button"
                             type="button"
                             data-position="top"
+                            title="Move to top"
                             disabled=${!canEdit || busy || found.at === 0}
                             onClick=${() => move(undefined, "top")}
                         >
-                            置顶
+                            Top
                         </button>
                         <button
                             class="button"
                             type="button"
                             data-position="up"
+                            title="Move up"
                             disabled=${!canEdit || busy || found.at === 0}
                             onClick=${() => move(undefined, "up")}
                         >
-                            上移
+                            Up
                         </button>
                         <button
                             class="button"
                             type="button"
                             data-position="down"
+                            title="Move down"
                             disabled=${!canEdit || busy || found.at === found.count - 1}
                             onClick=${() => move(undefined, "down")}
                         >
-                            下移
+                            Down
                         </button>
                     </div>
                 </div>`
@@ -561,7 +566,7 @@ export default function setup(pocket) {
                                 pocket.openConversation(card.session);
                             }}
                         >
-                            打开会话
+                            Open session
                         </button>`
                     }
                 </div>`
@@ -576,10 +581,10 @@ export default function setup(pocket) {
                         disabled=${busy}
                         onClick=${remove}
                     >
-                        ${confirming ? "再点一次删除" : "删除"}
+                        ${confirming ? "Delete again" : "Delete"}
                     </button>`
                 }
-                <button class="button" type="button" onClick=${close}>关闭</button>
+                <button class="button" type="button" onClick=${close}>Close</button>
                 ${
                     canEdit &&
                     html`<button
@@ -588,7 +593,7 @@ export default function setup(pocket) {
                         disabled=${busy || !dirty || title.trim() === ""}
                         onClick=${save}
                     >
-                        ${busy ? "保存中…" : "保存"}
+                        ${busy ? "Saving…" : "Save"}
                     </button>`
                 }
             </div>
@@ -596,38 +601,43 @@ export default function setup(pocket) {
     }
 
     pocket.style("style.css");
-    pocket.page({ id: "board", title: "看板", component: BoardPage });
-    pocket.sheet({ id: "task", title: "任务", component: TaskSheet, size: "form" });
+    pocket.page({ id: "board", title: "Kanban", component: BoardPage });
+    pocket.sheet({ id: "task", title: "Card", component: TaskSheet, size: "form" });
     railButton = pocket.rail({
         id: "board",
-        title: "看板",
+        title: "Kanban",
         iconPath: BOARD_PATH,
         page: "board",
     });
     syncRail();
     pocket.launcher({
         id: "board",
-        label: "看板",
-        detail: "收集箱 · 未开始 · 进行中 · 已完成",
+        label: "Kanban",
+        detail: "Inbox · Not Started · In Progress · Completed",
         iconPath: BOARD_PATH,
-        keywords: ["kanban", "board", "tasks", "任务"],
+        keywords: ["kanban", "board", "tasks", "cards"],
         page: "board",
     });
     // Session menu, top bar, and message box buttons, so the board is one tap away in a session.
     pocket.menu({
         id: "board",
-        label: "看板",
-        hint: "当前会话的任务",
+        label: "Kanban",
+        hint: "This session's cards",
         iconPath: BOARD_PATH,
         group: "session",
         page: "board",
     });
 
     if (typeof pocket.topbar === "function") {
-        pocket.topbar({ id: "board", title: "看板", iconPath: BOARD_PATH, page: "board" });
+        pocket.topbar({ id: "board", title: "Kanban", iconPath: BOARD_PATH, page: "board" });
     }
 
     if (typeof pocket.composerButton === "function") {
-        pocket.composerButton({ id: "board", title: "看板", iconPath: BOARD_PATH, page: "board" });
+        pocket.composerButton({
+            id: "board",
+            title: "Kanban",
+            iconPath: BOARD_PATH,
+            page: "board",
+        });
     }
 }

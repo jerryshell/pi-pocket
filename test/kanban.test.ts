@@ -1,5 +1,5 @@
 // Kanban board: the board routes and who may use them, column order and card fields, the kanban tool (add, claim the
-// top of 未开始, update, complete, move, delete), the prompt section, and that cards last across a restart.
+// top of Not Started, update, complete, move, delete), the prompt section, and that cards last across a restart.
 import {
     type App,
     cleanUp,
@@ -332,7 +332,7 @@ test("inputs are checked: a title, a column, a position, and a card id", async (
     );
 });
 
-test("the kanban tool adds, claims 未开始 from the top, updates, completes, moves, and deletes", async () => {
+test("the kanban tool adds, claims Not Started from the top, updates, completes, moves, and deletes", async () => {
     const id = await newSession(app);
 
     // The first request carries the board's prompt section and the tool.
@@ -349,7 +349,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     const tools = system.flatMap((message) => message.toolsAdded ?? []).map((tool) => tool.name);
 
     assert.match(sections.kanban ?? "", /belongs to this session/i);
-    assert.match(sections.kanban ?? "", /未开始/);
+    assert.match(sections.kanban ?? "", /Not Started/);
     assert.match(sections.kanban ?? "", /subagent/i);
     assert.ok(tools.includes("kanban"));
 
@@ -389,7 +389,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     );
 
     await say(app, id, 'CALL: {"action":"claim"}');
-    assert.match((await modelTexts(app, id)).join("\n"), /未开始 \(todo\) is empty/);
+    assert.match((await modelTexts(app, id)).join("\n"), /Not Started \(todo\) is empty/);
 
     await say(app, id, `CALL: {"action":"get","id":"${firstCard.id}"}`);
     assert.match((await modelTexts(app, id)).join("\n"), /Details one/);
@@ -424,7 +424,7 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     await say(app, id, 'CALL: {"action":"list","column":"todo"}');
     const listed = (await modelTexts(app, id)).join("\n");
 
-    assert.match(listed, /未开始 \(todo, 1\):/);
+    assert.match(listed, /Not Started \(todo, 1\):/);
     assert.match(listed, new RegExp(firstCard.id));
 
     await say(app, id, `CALL: {"action":"delete","id":"${firstCard.id}"}`);
@@ -450,14 +450,14 @@ test("the kanban tool adds, claims 未开始 from the top, updates, completes, m
     assert.equal(new Set(kanbanSections).size, 1);
 });
 
-test("claim with an id refuses cards outside 未开始 and cannot take a missing card", async () => {
+test("claim with an id refuses cards outside Not Started and cannot take a missing card", async () => {
     const id = await newSession(app);
     const inbox = await addCard("owner", { title: "Later" }, id);
 
     await say(app, id, `CALL: {"action":"claim","id":"${inbox.id}"}`);
     let texts = (await modelTexts(app, id)).join("\n");
 
-    assert.match(texts, /move it to 未开始 \(todo\) first/);
+    assert.match(texts, /move it to Not Started \(todo\) first/);
 
     await say(app, id, 'CALL: {"action":"claim","id":"k_00000000"}');
     texts = (await modelTexts(app, id)).join("\n");

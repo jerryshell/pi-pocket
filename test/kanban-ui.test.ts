@@ -76,8 +76,8 @@ async function clickText(selector: string, text: string): Promise<void> {
 
 async function openBoard(): Promise<void> {
     await click('.desktop-rail [data-nav="tools"]');
-    await until(() => has('.nav-menu .rail-ext[title="看板"]'), "the kanban rail button");
-    await clickNavigation(page, { selector: '.nav-menu .rail-ext[title="看板"]' });
+    await until(() => has('.nav-menu .rail-ext[title="Kanban"]'), "the kanban rail button");
+    await clickNavigation(page, { selector: '.nav-menu .rail-ext[title="Kanban"]' });
     await until(() => has(".ext-page .kanban-page"), "the kanban page");
     await settle();
 }
@@ -166,7 +166,7 @@ test(
             await inPage<string[]>(
                 `return JSON.stringify([...document.querySelectorAll(".kanban-col-head h3")].map((each) => each.textContent.trim()))`,
             ),
-            ["收集箱", "未开始", "进行中", "已完成"],
+            ["Inbox", "Not Started", "In Progress", "Completed"],
         );
 
         await addCard("inbox", "整理需求");
@@ -174,7 +174,7 @@ test(
         await addCard("todo", "写测试");
         assert.deepEqual(await titlesIn("todo"), ["实现登录", "写测试"]);
 
-        // Notes save in the task sheet, then the card moves to 进行中 from it.
+        // Notes save in the card sheet, then the card moves to In Progress from it.
         await openCard("todo", "实现登录");
         assert.equal(
             await inPage<string>(
@@ -198,13 +198,13 @@ test(
                 (await inPage<boolean>(
                     `return JSON.stringify(document.querySelector('.sheet .kanban-move[data-column="doing"]')?.classList.contains("on") ?? false)`,
                 )) === true,
-            "the card to move to 进行中",
+            "the card to move to In Progress",
         );
-        await clickText(".sheet .kanban-sheet-actions .button", "关闭");
+        await clickText(".sheet .kanban-sheet-actions .button", "Close");
         await until(async () => (await titlesIn("doing")).includes("实现登录"), "the moved card");
         assert.equal(await has(".kanban-meta"), false, "no claim line on a card nobody claimed");
 
-        // Moving back to 未开始 puts it at the bottom; the sheet's 上移 brings it back up.
+        // Moving back to Not Started puts it at the bottom; the sheet's Up brings it back up.
         await openCard("doing", "实现登录");
         await click('.sheet .kanban-move[data-column="todo"]');
         await until(
@@ -212,7 +212,7 @@ test(
                 (await inPage<boolean>(
                     `return JSON.stringify(document.querySelector('.sheet .kanban-move[data-column="todo"]')?.classList.contains("on") ?? false)`,
                 )) === true,
-            "the card to move back to 未开始",
+            "the card to move back to Not Started",
         );
         await click('.sheet .kanban-order [data-position="up"]');
         await until(
@@ -222,7 +222,7 @@ test(
                 )) === true,
             "the card to move to the top",
         );
-        await clickText(".sheet .kanban-sheet-actions .button", "关闭");
+        await clickText(".sheet .kanban-sheet-actions .button", "Close");
         await until(async () => (await titlesIn("todo"))[0] === "实现登录", "the reordered card");
 
         // Another client adds a card: the page hears the event and draws it without a reload.
@@ -241,9 +241,9 @@ test(
 
         // Delete asks twice, then removes the card and closes its sheet.
         await openCard("inbox", "外部添加");
-        await clickText(".sheet .kanban-sheet-actions .button", "删除");
+        await clickText(".sheet .kanban-sheet-actions .button", "Delete");
         await until(
-            async () => (await textOf(".sheet .kanban-delete")) === "再点一次删除",
+            async () => (await textOf(".sheet .kanban-delete")) === "Delete again",
             "the delete confirmation",
         );
         await click(".sheet .kanban-delete");
@@ -290,7 +290,7 @@ test("on a phone the columns are tabs, one at a time, within the screen", real, 
         const shown = await visibleColumns();
 
         return shown.length === 1 && /kanban-todo/.test(shown[0]!);
-    }, "the 未开始 tab");
+    }, "the Not Started tab");
 
     // Add a card on a phone: the add button is a thumb's size, and the page does not scroll sideways.
     await addCard("todo", "手机上添加");

@@ -98,11 +98,11 @@ Merge: keep `loop.ts` in `reload.ts` (`ORDER`). `host.complete` lives in `src/se
 
 ## Kanban board
 
-Each session has its own task board with four columns: 收集箱 (inbox), 未开始 (todo), 进行中 (doing), and 已完成
-(done). Subagents share the board of the session that started them; other sessions are separate, so a task on a
+Each session has its own task board with four columns: Inbox (inbox), Not Started (todo), In Progress (doing), and
+Completed (done). Subagents share the board of the session that started them; other sessions are separate, so a task on a
 session's board always belongs to that session's folder and project.
 
-- **看板** opens the current session's board page from the session menu (This session), the top bar, the message box
+- **Kanban** opens the current session's board page from the session menu (This session), the top bar, the message box
   row (in its ⋯ menu on a phone), the rail under Tools, and the launcher. The page shows the session's folder and
   session number: four columns on wide screens, and a tab per column on phones so nothing scrolls sideways. With no session
   open, the page says boards are per session. Each card is one line; the plus button on a column adds a card, and a
@@ -110,12 +110,12 @@ session's board always belongs to that session's folder and project.
   see who claimed or completed it, open the claiming session, or delete it (two taps). Cards update live in every
   open tab of that session; steerers can change the board, viewers read it.
 - The `kanban` tool gives Pi and its subagents the whole current session board: `list`, `get`, `add`, `update`,
-  `move`, `claim`, `complete` (with optional result notes), and `delete`. `claim` takes the top card of 未开始 (or a
-  named card there) atomically, moves it to the top of 进行中, and records Pi and the claiming session. Cards keep at
+  `move`, `claim`, `complete` (with optional result notes), and `delete`. `claim` takes the top card of Not Started (or a
+  named card there) atomically, moves it to the top of In Progress, and records Pi and the claiming session. Cards keep at
   most 500 per board, 200 characters in a title, and 8000 in notes.
 - The `kanban` prompt section tells Pi that the board belongs to its session, to claim the top card when it is idle
   (no waiting request, or in a loop), to work on independent cards in parallel with subagents (each told its card id
-  and to keep it in 进行中 with notes), otherwise to work sequentially, and to freely add, edit, move, reopen, or
+  and to keep it in In Progress with notes), otherwise to work sequentially, and to freely add, edit, move, reopen, or
   delete cards.
 - Cards live in `x.kanban.session-board`, a conversation-scoped document on the top-level session (ordered id lists
   per column plus card records), so they follow that session and survive restarts. `host.rootOf` (internal, in
