@@ -30,8 +30,29 @@ function normalize(answer) {
     return board;
 }
 
+function sizeText(bytes) {
+    if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) {
+        return "";
+    }
+
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+
+    const units = ["KB", "MB", "GB"];
+    let value = bytes;
+    let unit = -1;
+
+    do {
+        value /= 1024;
+        unit += 1;
+    } while (value >= 1024 && unit < units.length - 1);
+
+    return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
 export default function setup(pocket) {
-    const { html, useEffect, useState } = pocket;
+    const { html, useEffect, useRef, useState } = pocket;
 
     /** The session this tab shows, its board as last read, whether it came, any load failure, and who to redraw. */
     let session = null;
@@ -303,7 +324,8 @@ export default function setup(pocket) {
     }
 
     function CardRow({ card }) {
-        const tip = card.notes ? `${card.title}\n\n${card.notes}` : card.title;
+        const files = card.attachments?.length ?? 0;
+        const tip = `${card.title}${card.notes ? `\n\n${card.notes}` : ""}${files > 0 ? `\n\n${files} ${files === 1 ? "attachment" : "attachments"}` : ""}`;
 
         return html`<button
             class="kanban-card"
@@ -313,6 +335,12 @@ export default function setup(pocket) {
             onClick=${() => pocket.openSheet("task", { id: card.id })}
         >
             <span class="kanban-card-title">${card.title}</span>
+            ${
+                files > 0 &&
+                html`<span class="kanban-card-files"
+                    ><${pocket.Icon} name="clip" size=${13} />${files > 1 ? files : ""}</span
+                >`
+            }
         </button>`;
     }
 
@@ -397,8 +425,10 @@ export default function setup(pocket) {
         const [title, setTitle] = useState(card?.title ?? "");
         const [notes, setNotes] = useState(card?.notes ?? "");
         const [busy, setBusy] = useState(false);
+        const [uploading, setUploading] = useState(false);
         const [problem, setProblem] = useState(null);
         const [confirming, setConfirming] = useState(false);
+        const fileInput = useRef(null);
 
         useEffect(() => {
             setTitle(card?.title ?? "");
@@ -460,6 +490,74 @@ export default function setup(pocket) {
 
         const move = (column, position) => act(() => moveCard(card.id, column, position));
 
+        const uploadFiles = async (input) => {
+            const picked = [...(input?.files ?? [])];
+
+            if (picked.length === 0 || uploading) {
+                return;
+            }
+
+            setUploading(true);
+            setProblem(null);
+
+            try {
+                if (session === null) {
+                    throw new Error("Open a session first");
+                }
+
+                for (const file of picked) {
+                    const response = await fetch(
+                        `/api/c/${encodeURIComponent(session)}/upload?name=${encodeURIComponent(file.name)}`,
+                        {
+                            method: "POST",
+                            headers: {
+                                "X-Pocket": "1",
+                                "content-type": file.type || "application/octet-stream",
+                            },
+                            body: file,
+                        },
+                    );
+                    const text = await response.text();
+                    let data;
+
+                    try {
+                        data = text ? JSON.parse(text) : {};
+                    } catch {
+                        data = { error: text };
+                    }
+
+                    if (!response.ok) {
+                        throw new Error(data.error || `HTTP ${response.status}`);
+                    }
+
+                    await write(`cards/${encodeURIComponent(card.id)}/attachments`, {
+                        attachment: data,
+                    });
+                }
+            } catch (failure) {
+                setProblem(failure?.message || "Could not upload the file");
+            } finally {
+                setUploading(false);
+
+                if (input) {
+                    input.value = "";
+                }
+            }
+        };
+
+        const detach = (attachmentId) =>
+            act(() =>
+                write(
+                    `cards/${encodeURIComponent(card.id)}/attachments/${encodeURIComponent(attachmentId)}`,
+                    undefined,
+                    "DELETE",
+                ),
+            );
+
+        const attachments = card.attachments ?? [];
+        const downloadUrl = (file) =>
+            `/api/c/${encodeURIComponent(session)}/download?path=${encodeURIComponent(file.path)}`;
+
         const remove = () =>
             act(async () => {
                 if (!confirming) {
@@ -505,6 +603,64 @@ export default function setup(pocket) {
                     onInput=${(event) => setNotes(event.currentTarget.value)}
                 ></textarea>
             </label>
+            <div class="kanban-field">
+                <span class="kanban-field-label">Attachments</span>
+                ${
+                    attachments.length > 0 &&
+                    html`<div class="kanban-attachments">
+                        ${attachments.map(
+                            (file) =>
+                                html`<div class="kanban-attachment" key=${file.id}>
+                                    <${pocket.Icon} name="clip" size=${14} />
+                                    ${
+                                        canEdit
+                                            ? html`<a
+                                                  class="kanban-attachment-name"
+                                                  href=${downloadUrl(file)}
+                                                  title=${file.name}
+                                                  >${file.name}</a
+                                              >`
+                                            : html`<span
+                                                  class="kanban-attachment-name"
+                                                  title=${file.name}
+                                                  >${file.name}</span
+                                              >`
+                                    }
+                                    <span class="kanban-attachment-size muted small"
+                                        >${sizeText(file.size)}</span
+                                    >
+                                    ${
+                                        canEdit &&
+                                        html`<button
+                                            type="button"
+                                            class="icon-button kanban-attachment-remove"
+                                            title=${`Remove ${file.name}`}
+                                            aria-label=${`Remove ${file.name}`}
+                                            disabled=${busy || uploading}
+                                            onClick=${() => detach(file.id)}
+                                        >
+                                            <${pocket.Icon} name="close" size=${13} />
+                                        </button>`
+                                    }
+                                </div>`,
+                        )}
+                    </div>`
+                }
+                ${
+                    canEdit &&
+                    html`<label class=${`button kanban-upload ${uploading ? "disabled" : ""}`}>
+                        <input
+                            ref=${fileInput}
+                            type="file"
+                            multiple
+                            hidden
+                            disabled=${busy || uploading}
+                            onChange=${(event) => void uploadFiles(event.currentTarget)}
+                        />
+                        ${uploading ? "Uploading…" : "Upload files"}
+                    </label>`
+                }
+            </div>
             <div class="kanban-field">
                 <span class="kanban-field-label">Column</span>
                 <div class="kanban-moves" role="group" aria-label="Move to column">

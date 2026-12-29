@@ -332,6 +332,80 @@ test("inputs are checked: a title, a column, a position, and a card id", async (
     );
 });
 
+test("a card carries files uploaded to its session, and no path outside its uploads", async () => {
+    await clearBoard();
+    const card = await addCard("owner", { title: "With a file" });
+    const upload = await fetch(`${base}/api/c/${sessionId}/upload?name=notes.txt`, {
+        method: "POST",
+        headers: {
+            authorization: `Bearer ${app.config.ownerToken}`,
+            "x-pocket": "1",
+            "content-type": "text/plain",
+        },
+        body: "hello attachment",
+    });
+
+    assert.equal(upload.status, 200);
+    const uploaded = (await upload.json()) as {
+        path: string;
+        name: string;
+        mime: string;
+        size: number;
+    };
+    const attached = await kanbanCall(
+        "owner",
+        "POST",
+        `/api/x/kanban/cards/${card.id}/attachments`,
+        { attachment: uploaded },
+    );
+
+    assert.equal(attached.status, 200, JSON.stringify(attached.data));
+    let columns = await board();
+    let files = columns.inbox!.find((each) => each.id === card.id)!.attachments ?? [];
+    let file = files[0]!;
+
+    assert.equal(files.length, 1);
+    assert.match(file.id, /^a_[0-9a-f]{8}$/);
+    assert.equal(file.name, "notes.txt");
+    assert.equal(file.mime, "text/plain");
+    assert.equal(file.path, uploaded.path);
+    assert.equal(file.addedBy, owner(app).name);
+
+    const downloaded = await fetch(
+        `${base}/api/c/${sessionId}/download?path=${encodeURIComponent(file.path)}`,
+        {
+            headers: {
+                authorization: `Bearer ${app.config.ownerToken}`,
+                "x-pocket": "1",
+            },
+        },
+    );
+
+    assert.equal(downloaded.status, 200);
+    assert.equal(await downloaded.text(), "hello attachment");
+
+    const outside = await kanbanCall(
+        "owner",
+        "POST",
+        `/api/x/kanban/cards/${card.id}/attachments`,
+        { attachment: { ...uploaded, path: "/etc/passwd" } },
+    );
+
+    assert.equal(outside.status, 400);
+
+    const removed = await kanbanCall(
+        "owner",
+        "DELETE",
+        `/api/x/kanban/cards/${card.id}/attachments/${file.id}`,
+    );
+
+    assert.equal(removed.status, 200);
+    columns = await board();
+    files = columns.inbox!.find((each) => each.id === card.id)!.attachments ?? [];
+    assert.equal(files.length, 0);
+    await clearBoard();
+});
+
 test("the kanban tool adds, claims Not Started from the top, updates, completes, moves, and deletes", async () => {
     const id = await newSession(app);
 

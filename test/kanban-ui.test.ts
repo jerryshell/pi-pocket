@@ -262,6 +262,45 @@ test(
         const moved = board.columns.todo!.find((card) => card.title === "实现登录");
 
         assert.equal(moved?.notes, "先写接口");
+
+        // Upload and remove an attachment from the card sheet.
+        await openCard("todo", "实现登录");
+        await page.evaluate(`
+            const input = document.querySelector(".kanban-upload input");
+            const transfer = new DataTransfer();
+
+            transfer.items.add(new File(["hello from the board"], "hello.txt", { type: "text/plain" }));
+            input.files = transfer.files;
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+            return "null";
+        `);
+        await until(
+            async () =>
+                (await inPage<boolean>(
+                    `return JSON.stringify(document.querySelector(".kanban-attachment-name")?.textContent === "hello.txt")`,
+                )) === true,
+            "the uploaded attachment",
+        );
+        const href = await inPage<string>(
+            `return JSON.stringify(document.querySelector(".kanban-attachment-name")?.getAttribute("href") ?? "")`,
+        );
+
+        assert.match(href, /\/api\/c\/\d+\/download\?path=/);
+        assert.equal(await has(".kanban-card-files"), true);
+
+        await page.evaluate(`
+            document.querySelector(".kanban-attachment-remove").click();
+            return "null";
+        `);
+        await until(
+            async () =>
+                (await inPage<boolean>(
+                    `return JSON.stringify(document.querySelector(".kanban-attachment") === null)`,
+                )) === true,
+            "the attachment removed",
+        );
+        await clickText(".sheet .kanban-sheet-actions .button", "Close");
+        await until(async () => !(await has(".sheet .kanban-sheet")), "the card sheet to close");
     },
 );
 

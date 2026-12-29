@@ -97,7 +97,9 @@
 }
 
 .kanban-card {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     padding: 10px 8px;
     border-radius: var(--r-row);
@@ -112,10 +114,21 @@
 }
 
 .kanban-card-title {
+    flex: 1;
+    min-width: 0;
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.kanban-card-files {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--muted);
+    font-size: 11px;
 }
 
 .kanban-done .kanban-card-title {
@@ -167,6 +180,63 @@
     min-height: 88px;
     line-height: 1.45;
     resize: vertical;
+}
+
+.kanban-attachments {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.kanban-attachment {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 2px;
+}
+
+.kanban-attachment > .icon {
+    flex: none;
+    color: var(--muted);
+}
+
+.kanban-attachment-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+a.kanban-attachment-name {
+    color: var(--accent);
+}
+
+a.kanban-attachment-name:hover {
+    text-decoration: underline;
+}
+
+.kanban-attachment-size {
+    flex: none;
+}
+
+.kanban-attachment-remove {
+    flex: none;
+    width: 28px;
+    height: 28px;
+}
+
+.kanban-upload {
+    align-self: flex-start;
+    cursor: pointer;
+}
+
+.kanban-upload.disabled {
+    opacity: 0.6;
+    pointer-events: none;
 }
 
 .kanban-moves {
