@@ -144,27 +144,23 @@ export default function setup(pocket) {
 
     pocket.onDispose(() => clearInterval(tick));
 
-    /** The hour and minute on this device, for when the loop began. */
-    const began = (at) =>
-        new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-    /** The loop's budget in a line: what it was, and what is left or what is next. */
+    /** The loop's budget in a line: what it was, and what is left. */
     const budgetLine = () => {
         if (loop.deadline === undefined || loop.budgetMs === undefined) {
-            return "No time budget: it goes on until someone stops it.";
+            return "No time budget";
         }
 
         const budget = leftWords(loop.budgetMs);
 
         if (loop.report) {
-            return `Time budget ${budget}: used up, and the closing report is being written.`;
+            return `Time budget ${budget}: closing report`;
         }
 
         const left = loop.deadline - Date.now();
 
         return left > 0
-            ? `Time budget ${budget}: ${leftWords(left)} left, then a closing report.`
-            : `Time budget ${budget}: used up, and the closing report comes next.`;
+            ? `Time budget ${budget}: ${leftWords(left)} left`
+            : `Time budget ${budget}: used up`;
     };
 
     /** The loop of this session: what it works toward, when it began, and how it ends. */
@@ -204,20 +200,7 @@ export default function setup(pocket) {
 
         return html`<div class="loop-sheet">
             <p class="loop-sheet-goal">${loop.goal}</p>
-            <p class="loop-sheet-meta muted small">
-                ${loop.round ? `Round ${loop.round}. ` : ""}Running since ${began(loop.at)}.
-            </p>
             <p class="loop-sheet-budget muted small">${budgetLine()}</p>
-            ${
-                loop.judge && loop.judge !== "off"
-                    ? html`<p class="loop-sheet-meta muted small">
-                          A judge model reads the aim and the session after each answer, and decides
-                          whether Pi goes on. A judge that cannot answer lets the loop go on.
-                      </p>`
-                    : html`<p class="loop-sheet-meta muted small">
-                          Every round is a message and model calls.
-                      </p>`
-            }
             ${problem === "" ? null : html`<p class="loop-sheet-problem">${problem}</p>`}
             ${
                 pocket.me()?.role === "viewer"
@@ -226,15 +209,6 @@ export default function setup(pocket) {
                           ${stopping ? "Stopping…" : "Stop the loop"}
                       </button>`
             }
-            <p class="loop-sheet-what">
-                <strong>Pi keeps going.</strong> After each of its answers it takes the next step
-                toward the aim, checks its own work, and goes on until you stop it or its budget
-                runs out.
-            </p>
-            <p class="muted small">
-                Stop, by the message box, ends Pi's run now. <code>/loop-off</code> ends the loop
-                after its next answer, and a failed round is tried again.
-            </p>
         </div>`;
     }
 

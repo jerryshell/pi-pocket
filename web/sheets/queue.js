@@ -10,11 +10,10 @@ const MODES = [
 
 const modeOf = (value) => (value === "one-at-a-time" ? "one-at-a-time" : "all");
 
-function ModeRow({ setting, label, description, value, disabled, onChoose }) {
+function ModeRow({ setting, label, value, disabled, onChoose }) {
     return html`<div class="setting-row" data-setting=${setting}>
         <div class="setting-text">
             <span>${label}</span>
-            <span>${description}</span>
         </div>
         <div class="segmented" role="group" aria-label=${label}>
             ${MODES.map(
@@ -85,14 +84,10 @@ export function QueueSheet() {
     };
 
     return html`<${Sheet} title="Queue" onClose=${closeSheet} size="form">
-        <p class="muted small">
-            ${"When messages wait for Pi, they can go in together at the next pause, or one at a time."}
-        </p>
         <div class="sheet-list" data-section="queue-settings">
             <${ModeRow}
                 setting="queue-follow-up-mode"
                 label="Queued messages"
-                description="Wait for the current run to end; one at a time sends the next after each answer."
                 value=${followUp}
                 disabled=${!owner || saving !== null}
                 onChoose=${(mode) => void save("followUpMode", mode)}
@@ -100,7 +95,6 @@ export function QueueSheet() {
             <${ModeRow}
                 setting="queue-steering-mode"
                 label="Steered messages"
-                description="Join the run at its next tool round; one at a time sends only the first at each pause."
                 value=${steering}
                 disabled=${!owner || saving !== null}
                 onChoose=${(mode) => void save("steeringMode", mode)}
@@ -108,8 +102,5 @@ export function QueueSheet() {
         </div>
         ${saving && html`<p class="muted small" role="status">Saving…</p>`}
         ${error && html`<div class="error-box small" role="alert">${error}</div>`}
-        <p class="muted small">
-            ${"A choice here overrides Pi's settings.json. Without one, Pi's setting is used, or all at once."}
-        </p>
     <//>`;
 }

@@ -2221,16 +2221,13 @@ export function Composer({ focusOnOpen = true }) {
                             data-part="queued-compaction"
                             data-task=${item.task}
                             key=${`compact-${item.task}`}
-                            title="Starts when Pi is idle"
                         >
                             <span class="queued-mode">
                                 Compact queued
                                 <span class="muted">${queuedBy(item)}</span>
                             </span>
                             <span class="queued-text">
-                                <span class="queued-words">
-                                    ${item.instructions || "Starts when Pi is idle"}
-                                </span>
+                                <span class="queued-words">${item.instructions || ""}</span>
                             </span>
                             ${
                                 canSteer() &&

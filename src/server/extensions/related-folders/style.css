@@ -4,7 +4,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 6px;
-    margin: 0 0 10px;
     font-size: 12px;
 }
 
@@ -13,26 +12,10 @@
     color: var(--muted);
 }
 
-.related-working .related-label {
-    color: var(--faint);
-}
-
 .related-working .related-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.related-heading {
-    margin: 2px 0 8px;
-    color: var(--faint);
-    font-size: 11px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-}
-
-.related-note {
-    margin: 12px 0 0;
 }
 
 .related-list {
@@ -83,17 +66,20 @@
     flex: none;
 }
 
+.rf-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
 .rf-sheet p {
-    margin: 0 0 10px;
+    margin: 0;
 }
 
 .rf-picker {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin-top: 14px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
 }
 
 .rf-path {

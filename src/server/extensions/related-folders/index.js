@@ -17,21 +17,6 @@ export function shortPath(path, home) {
     return home !== null && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-/** What a menu says under the action: one or two names, a count for more, or nothing yet. */
-export function hintOf(folders) {
-    if (folders === undefined) {
-        return "Pi's other folders";
-    }
-
-    if (folders.length === 0) {
-        return "none yet";
-    }
-
-    const names = folders.slice(0, 2).map(nameOf).join(", ");
-
-    return folders.length > 2 || names.length > 44 ? `${folders.length} folders` : names;
-}
-
 export default function setup(pocket) {
     const { html, useEffect, useState } = pocket;
 
@@ -45,7 +30,6 @@ export default function setup(pocket) {
     /** The open sheet's redraw, when one is open. */
     let wake = null;
     let topbar = null;
-    let launcher = null;
 
     /** The button is there while a session is open, as the menu's place is: its badge says how many it has, if any. */
     const syncTopbar = (id, count) => {
@@ -56,32 +40,25 @@ export default function setup(pocket) {
             return;
         }
 
-        const title = count === 0 ? "Related folders" : `${String(count)} related folders`;
-
         if (topbar !== null) {
-            topbar.update({ badge: count, title });
+            topbar.update({ badge: count });
 
             return;
         }
 
         topbar = pocket.topbar({
             id: "related",
-            title,
+            title: "Related folders",
             icon: "folder",
             badge: count,
             run: () => openFor(pocket.conversationId()),
         });
     };
 
-    const syncLauncher = (folders) => {
-        launcher?.update({ detail: hintOf(folders) });
-    };
-
     const read = async (id) => {
         const answer = await pocket.api(`folders/${id}`);
 
         known.set(id, answer.folders);
-        syncLauncher(answer.folders);
 
         return answer;
     };
@@ -121,7 +98,6 @@ export default function setup(pocket) {
 
         if (pocket.conversationId() === id) {
             syncTopbar(id, data.folders.length);
-            syncLauncher(data.folders);
         }
 
         wake?.(id, data.folders);
@@ -234,7 +210,6 @@ export default function setup(pocket) {
         return html`<div class="rf-sheet">
             <div class="related-working">
                 <${pocket.Icon} name="folder" size=${14} />
-                <span class="related-label">Working folder</span>
                 ${
                     cwd !== null &&
                     html`<span class="related-name">${nameOf(cwd)}</span>
@@ -246,20 +221,6 @@ export default function setup(pocket) {
                 folders === null &&
                 problem === null &&
                 html`<p class="muted">Reading the related folders…</p>`
-            }
-            ${
-                folders !== null &&
-                list.length > 0 &&
-                html`<p class="related-heading">Also works with</p>`
-            }
-            ${
-                folders !== null &&
-                list.length === 0 &&
-                !adding &&
-                html`<p class="muted">
-                    No related folders yet. Add one to let Pi work with another project in this
-                    session.
-                </p>`
             }
             ${
                 list.length > 0 &&
@@ -291,7 +252,6 @@ export default function setup(pocket) {
             ${
                 adding &&
                 html`<div class="rf-picker">
-                    <p class="related-heading">Add a related folder</p>
                     <form
                         class="rf-path"
                         onSubmit=${(event) => {
@@ -306,7 +266,7 @@ export default function setup(pocket) {
                             type="text"
                             class="rf-input"
                             aria-label="Folder path"
-                            placeholder="A folder's path, such as ~/work/other"
+                            placeholder="Folder path"
                             value=${typed}
                             onInput=${(event) => setTyped(event.currentTarget.value)}
                         />
@@ -327,23 +287,23 @@ export default function setup(pocket) {
                                     ${shortPath(browse.path, home)}
                                 </span>
                             </div>
-                            <div class="rf-dirs">
-                                ${options.map(
-                                    (dir) =>
-                                        html`<button
-                                            type="button"
-                                            class="rf-dir"
-                                            key=${dir.path}
-                                            onClick=${() => go(dir.path)}
-                                        >
-                                            <${pocket.Icon} name="folder" size=${14} /> ${dir.name}
-                                        </button>`,
-                                )}
-                                ${
-                                    options.length === 0 &&
-                                    html`<p class="muted small">No folders here.</p>`
-                                }
-                            </div>`
+                            ${
+                                options.length > 0 &&
+                                html`<div class="rf-dirs">
+                                    ${options.map(
+                                        (dir) =>
+                                            html`<button
+                                                type="button"
+                                                class="rf-dir"
+                                                key=${dir.path}
+                                                onClick=${() => go(dir.path)}
+                                            >
+                                                <${pocket.Icon} name="folder" size=${14} />
+                                                ${dir.name}
+                                            </button>`,
+                                    )}
+                                </div>`
+                            }`
                     }
                     ${
                         (picks.length > 0 || recent.length > 0) &&
@@ -410,21 +370,17 @@ export default function setup(pocket) {
             }
             ${
                 !adding &&
-                html`<p class="related-note muted small">
-                        Pi can read and change these folders. Files and Changes show the working
-                        folder, and a worktree covers it only.
-                    </p>
-                    <div class="sheet-actions">
-                        <button
-                            type="button"
-                            class="button"
-                            disabled=${folders === null || busy || list.length >= MAX_FOLDERS}
-                            onClick=${startAdding}
-                        >
-                            Add folder
-                        </button>
-                        <button type="button" class="button primary" onClick=${close}>Done</button>
-                    </div>`
+                html`<div class="sheet-actions">
+                    <button
+                        type="button"
+                        class="button"
+                        disabled=${folders === null || busy || list.length >= MAX_FOLDERS}
+                        onClick=${startAdding}
+                    >
+                        Add folder
+                    </button>
+                    <button type="button" class="button primary" onClick=${close}>Done</button>
+                </div>`
             }
         </div>`;
     }
@@ -437,10 +393,9 @@ export default function setup(pocket) {
         icon: "folder",
         sheet: "related",
     });
-    launcher = pocket.launcher({
+    pocket.launcher({
         id: "related",
         label: "Related folders",
-        detail: hintOf(undefined),
         icon: "folder",
         keywords: ["other folders", "context", "workspace"],
         run: () => openFor(pocket.conversationId()),

@@ -230,7 +230,7 @@ defineItem("topbar", {
             html`<button
                 class="icon-button"
                 aria-label="Start a subagent"
-                title=${starting ? "Starting a subagent…" : "Start a subagent on this task"}
+                title=${starting ? "Starting a subagent…" : "Start a subagent"}
                 onClick=${() => openSheet({ type: "handoff", id: conversation.id })}
             >
                 <${Icon} name="handoff" />

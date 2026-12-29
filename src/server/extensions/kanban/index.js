@@ -43,8 +43,30 @@ export default function setup(pocket) {
     let told = false;
     const listeners = new Set();
     let railButton = null;
+    let pageEntry = null;
+    let pageTitle = "Kanban";
+
+    function syncTitle() {
+        if (pageEntry === null) {
+            return;
+        }
+
+        const folder = info.cwd.replace(/\/+$/, "").split("/").pop() || "";
+        const next =
+            session === null
+                ? "Kanban"
+                : folder === ""
+                  ? `Kanban · Session #${session}`
+                  : `Kanban · ${folder}`;
+
+        if (next !== pageTitle) {
+            pageTitle = next;
+            pageEntry.update({ title: next });
+        }
+    }
 
     function changed() {
+        syncTitle();
         syncRail();
 
         for (const listener of [...listeners]) {
@@ -190,6 +212,7 @@ export default function setup(pocket) {
         info = { session: null, cwd: "" };
         loads += 1;
         told = false;
+        syncTitle();
         changed();
 
         if (id !== null) {
@@ -304,11 +327,7 @@ export default function setup(pocket) {
                 ${canEdit && html`<${AddCard} column=${column} />`}
             </header>
             <div class="kanban-cards">
-                ${
-                    cards.length === 0
-                        ? html`<p class="kanban-empty muted small">No cards</p>`
-                        : cards.map((card) => html`<${CardRow} key=${card.id} card=${card} />`)
-                }
+                ${cards.map((card) => html`<${CardRow} key=${card.id} card=${card} />`)}
             </div>
         </section>`;
     }
@@ -319,9 +338,7 @@ export default function setup(pocket) {
 
         if (session === null) {
             return html`<div class="kanban-page kanban-empty-state">
-                <p class="muted">
-                    Kanban boards belong to one session. Open a session to see its board.
-                </p>
+                <p class="muted">Open a session to see its board.</p>
             </div>`;
         }
 
@@ -338,11 +355,7 @@ export default function setup(pocket) {
             </div>`;
         }
 
-        const folder = info.cwd.replace(/\/+$/, "").split("/").pop() || info.cwd;
-        const context = folder === "" ? `Session #${session}` : `${folder} · Session #${session}`;
-
         return html`<div class="kanban-page">
-            <p class="kanban-context muted small" title=${info.cwd}>${context}</p>
             <div class="kanban-tabs" role="tablist" aria-label="Kanban columns">
                 ${COLUMNS.map(
                     (column) =>
@@ -487,7 +500,6 @@ export default function setup(pocket) {
                     class="kanban-input kanban-notes"
                     rows=${4}
                     maxlength=${8000}
-                    placeholder="Details, results, or links"
                     value=${notes}
                     disabled=${!canEdit || busy}
                     onInput=${(event) => setNotes(event.currentTarget.value)}
@@ -601,7 +613,7 @@ export default function setup(pocket) {
     }
 
     pocket.style("style.css");
-    pocket.page({ id: "board", title: "Kanban", component: BoardPage });
+    pageEntry = pocket.page({ id: "board", title: "Kanban", component: BoardPage });
     pocket.sheet({ id: "task", title: "Card", component: TaskSheet, size: "form" });
     railButton = pocket.rail({
         id: "board",

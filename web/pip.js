@@ -1319,7 +1319,6 @@ function Waiting({ id, view, busy }) {
                 Compaction queued${item.instructions ? `: ${item.instructions}` : ""}
             </div>
             <div class="pip-pending-line">
-                <span>Starts when PiP is idle</span>
                 ${
                     me?.role !== "viewer" &&
                     html`<button

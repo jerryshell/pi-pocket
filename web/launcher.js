@@ -349,7 +349,6 @@ function actionItems() {
             !released &&
             !conversation.pip && {
                 label: "Start a subagent",
-                detail: "hand off this session's work",
                 keywords: "handoff worker",
                 icon: "handoff",
                 run: () => openSheet({ type: "handoff", id: conversation.id }),
@@ -469,7 +468,6 @@ function actionItems() {
             },
         conversation && {
             label: "Export conversation…",
-            detail: "Markdown, HTML, JSON, JSONL, or ZIP",
             keywords: "download save backup",
             icon: "download",
             run: () => openSheet({ type: "export" }),
@@ -590,7 +588,6 @@ function actionItems() {
         },
         me?.role === "owner" && {
             label: "Queue",
-            detail: server?.followUpMode === "one-at-a-time" ? "one at a time" : "all at once",
             keywords: "steering followup messages delivery mode",
             icon: "sliders",
             run: () => openSheet({ type: "queue" }),

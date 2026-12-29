@@ -503,10 +503,7 @@ function CacheMissNote({ misses }) {
     const label = counted.length > 1 ? "Cache misses" : "Cache miss";
     const paid = cost >= 0.01 ? ` (~$${cost.toFixed(2)})` : "";
 
-    return html`<div
-        class="cache-miss"
-        title="The provider no longer held the prompt cached, so these tokens were billed again. A model switch, or 5 minutes or more of idle, is the usual cause."
-    >
+    return html`<div class="cache-miss">
         ${label}${cause}: ${formatTokens(tokens)} tokens re-billed${paid}
     </div>`;
 }

@@ -1696,7 +1696,7 @@ function CommitList({ id, repo, asked }) {
     }
 
     if (state.commits.length === 0 && state.incoming.length === 0) {
-        return html`<p class="cm-empty muted">No commits yet: this repository has no history to show.</p>`;
+        return html`<p class="cm-empty muted">No commits yet</p>`;
     }
 
     // Commits this branch has that its remote branch does not: the ↑ in the same place.
@@ -1706,7 +1706,6 @@ function CommitList({ id, repo, asked }) {
             type="button"
             class=${`cm-row ${opened === commit.hash ? "open" : ""}`}
             aria-expanded=${opened === commit.hash ? "true" : "false"}
-            title="Show what this commit changed"
             onClick=${() => setOpened(opened === commit.hash ? null : commit.hash)}
         >
             <span class="cm-hash mono">${commit.short}</span>
@@ -1721,22 +1720,24 @@ function CommitList({ id, repo, asked }) {
         ${opened === commit.hash && html`<${CommitDiff} id=${id} repo=${repo} commit=${commit.hash} />`}
     </div>`;
 
+    const hasIncoming = state.incoming.length > 0;
+
     return html`<div class="cm-view">
         ${
-            state.incoming.length > 0 &&
+            hasIncoming &&
             html`<p class="cm-group">
-                Not here yet: ${state.incoming.length} on ${state.upstream}
-            </p>
-            <div class="cm-list" role="list">
-                ${state.incoming.map(item)}
-            </div>`
+                    Not here yet: ${state.incoming.length} on ${state.upstream}
+                </p>
+                <div class="cm-list" role="list">
+                    ${state.incoming.map(item)}
+                </div>`
         }
         ${
             state.commits.length > 0 &&
-            state.incoming.length > 0 &&
-            html`<p class="cm-group">On this branch</p>`
+            html`<div class=${`cm-list ${hasIncoming ? "cm-local" : ""}`} role="list">
+                ${state.commits.map(item)}
+            </div>`
         }
-        <div class="cm-list" role="list">${state.commits.map(item)}</div>
     </div>`;
 }
 
@@ -1778,7 +1779,7 @@ function CommitDiff({ id, repo, commit }) {
     }
 
     if (state.files.length === 0) {
-        return html`<p class="cm-diff muted">No files to show: git writes no diff for a merge commit.</p>`;
+        return html`<p class="cm-diff muted">No files to show</p>`;
     }
 
     const added = state.files.reduce((sum, file) => sum + (file.added ?? 0), 0);
@@ -2462,9 +2463,9 @@ export function DiffReview({ active = true, autoFocus = false, covering = false 
                               hint="see the commits in History"
                           />
                       </span>`
-                    : repos.length > 0
-                      ? html`<span class="muted small">Pick a repository under this folder.</span>`
-                      : html`<span class="muted small">Not a git repository: only Pi's edits are listed.</span>`
+                    : repos.length === 0
+                      ? html`<span class="muted small">Not a git repository: only Pi's edits are listed.</span>`
+                      : null
             }
             ${
                 !history &&

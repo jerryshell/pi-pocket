@@ -286,8 +286,8 @@ export function DriverBar() {
  */
 /** What each step of a handoff is doing, as the bar says it (`handoff.ts`). */
 const HANDOFF_STEPS = {
-    brief: "Writing the brief",
-    starting: "Starting it",
+    brief: "writing the brief",
+    starting: "starting it",
 };
 
 /**
@@ -301,13 +301,10 @@ export function HandoffBar() {
         return null;
     }
 
-    const step = HANDOFF_STEPS[handoff.phase] ?? "Working";
+    const step = HANDOFF_STEPS[handoff.phase] ?? "working";
 
     return html`<div class="handoff-bar" data-part="handoff">
-        <span class="grow">
-            <strong>Starting a subagent.</strong>
-            ${step}… this session stays usable, and the report comes back here.
-        </span>
+        <span class="grow"><strong>Starting a subagent</strong> · ${step}…</span>
     </div>`;
 }
 

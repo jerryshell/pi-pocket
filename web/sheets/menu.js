@@ -632,10 +632,6 @@ function overview(places) {
     ];
 }
 
-function queueHint(server) {
-    return server?.followUpMode === "one-at-a-time" ? "one at a time" : "all at once";
-}
-
 function worktreesHint(server) {
     if (server?.worktreesEnabled === false) {
         return "off";
@@ -792,12 +788,7 @@ function commands() {
                     },
                     "this browser",
                 ),
-            conversation &&
-                item(
-                    "Export conversation…",
-                    () => openSheet({ type: "export" }),
-                    "Markdown, HTML, JSON, JSONL, or ZIP",
-                ),
+            conversation && item("Export conversation…", () => openSheet({ type: "export" })),
             session &&
                 steer &&
                 item(conversation.archived ? "Unarchive" : "Archive", () => {
@@ -1035,7 +1026,7 @@ function settings() {
             owner && item("Providers", () => openSheet({ type: "providers" })),
             owner &&
                 item("Worktrees", () => openSheet({ type: "worktree" }), worktreesHint(server)),
-            owner && item("Queue", () => openSheet({ type: "queue" }), queueHint(server)),
+            owner && item("Queue", () => openSheet({ type: "queue" })),
             item("Pocket Models", () => openSheet({ type: "models" }), "local models"),
             modelRefreshAvailable() &&
                 item(

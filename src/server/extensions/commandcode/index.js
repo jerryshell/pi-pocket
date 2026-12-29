@@ -53,13 +53,6 @@ function periodEnd(iso) {
         : ` · renews ${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 }
 
-/** `just now`, `4m ago`: when the numbers were read. */
-function readAt(at, now = Date.now()) {
-    const minutes = Math.floor((now - at) / 60_000);
-
-    return minutes < 1 ? "just now" : `${minutes}m ago`;
-}
-
 export default function setup(pocket) {
     const { html, useEffect, useState } = pocket;
 
@@ -67,7 +60,6 @@ export default function setup(pocket) {
     const row = pocket.menu({
         id: "usage",
         label: "Command Code usage",
-        hint: "Read credits and limits",
         sheet: "usage",
     });
 
@@ -96,15 +88,11 @@ export default function setup(pocket) {
 
     /** The credits line, its bar, and a bar for each window: the same for this account and for a typed key. */
     function Numbers({ usage }) {
-        return html`<div class="usage-head">
-                <div class="usage-remaining">
-                    ${money(usage.remaining)}
-                    <span class="muted"> left of ${money(usage.pool)}</span>
-                </div>
-                <div class="muted small">
-                    ${usage.percent}%
-                    used${usage.plan ? ` · plan ${usage.plan}` : ""}${periodEnd(usage.periodEnd)}
-                </div>
+        const detail = `${usage.percent}% used${usage.plan ? ` · plan ${usage.plan}` : ""}${periodEnd(usage.periodEnd)}`;
+
+        return html`<div class="usage-head" title=${detail}>
+                <span class="usage-remaining">${money(usage.remaining)}</span>
+                <span class="muted">left of ${money(usage.pool)}</span>
             </div>
             <div class="usage-bar" role="img" aria-label=${`${usage.percent}% used`}>
                 <span style=${`width: ${Math.min(100, Math.max(0, usage.percent))}%`}></span>
@@ -116,7 +104,8 @@ export default function setup(pocket) {
                             <div class="usage-window-head">
                                 <span>${WINDOW_LABELS[window.id] ?? window.id}</span>
                                 <span class="muted">
-                                    ${window.used.toFixed(2)} / ${window.cap.toFixed(2)}
+                                    ${window.used.toFixed(2)} / ${window.cap.toFixed(2)} ·
+                                    ${window.percent}%${window.resetAt ? ` · resets ${resetIn(window.resetAt)}` : ""}
                                 </span>
                             </div>
                             <div class="usage-bar small">
@@ -124,16 +113,12 @@ export default function setup(pocket) {
                                     style=${`width: ${Math.min(100, Math.max(0, window.percent))}%`}
                                 ></span>
                             </div>
-                            <div class="muted small">
-                                ${window.percent}%
-                                used${window.resetAt ? ` · resets ${resetIn(window.resetAt)}` : ""}
-                            </div>
                         </div>`,
                 )}
             </div>
             ${
                 usage.unavailable.length > 0 &&
-                html`<p class="muted small">Unavailable now: ${usage.unavailable.join(", ")}.</p>`
+                html`<p class="muted small">Unavailable: ${usage.unavailable.join(", ")}</p>`
             }`;
     }
 
@@ -214,30 +199,29 @@ export default function setup(pocket) {
                     <button class="button" onClick=${again}>Try again</button>
                 </div>`
             }
-            ${!usage && !error && html`<${pocket.Loader} label="Reading Command Code usage" />`}
+            ${!usage && !error && html`<${pocket.Loader} label="Reading usage" />`}
             ${usage?.configured === false && html`<p class="muted small">${usage.reason}</p>`}
             ${
                 usage?.configured !== false &&
                 usage &&
                 html`<${Numbers} usage=${usage} />
-                    <p class="muted small">
-                        Requests: ${TRANSPORT_LABELS[usage.transport] ?? TRANSPORT_LABELS.unknown}
-                    </p>
                     <div class="usage-foot">
-                        <span class="muted small">${readAt(usage.at)}</span>
+                        <a
+                            class="muted small"
+                            href=${USAGE_URL}
+                            target="_blank"
+                            rel="noopener"
+                            title=${`Requests: ${TRANSPORT_LABELS[usage.transport] ?? TRANSPORT_LABELS.unknown}`}
+                            >Command Code usage</a
+                        >
                         <button class="button small" disabled=${busy} onClick=${again}>
                             ${busy ? "Refreshing…" : "Refresh"}
                         </button>
-                    </div>
-                    <p class="muted small">
-                        <a href=${USAGE_URL} target="_blank" rel="noopener"
-                            >Full detail on Command Code</a
-                        >
-                    </p>`
+                    </div>`
             }
             <form class="usage-key" onSubmit=${check}>
                 <div class="field">
-                    <label class="label" for="commandcode-usage-key">Check another key</label>
+                    <label class="label" for="commandcode-usage-key">Check a key</label>
                     <div class="usage-key-row">
                         <input
                             id="commandcode-usage-key"
@@ -245,7 +229,7 @@ export default function setup(pocket) {
                             autocomplete="off"
                             spellcheck="false"
                             maxlength=${MAX_KEY_LENGTH}
-                            placeholder="Paste an API key"
+                            placeholder="API key"
                             value=${typed}
                             onInput=${(event) => setTyped(event.currentTarget.value)}
                         />
@@ -258,9 +242,6 @@ export default function setup(pocket) {
                         </button>
                     </div>
                 </div>
-                <p class="muted small">
-                    Read once for that key. It is not saved, and it is not used for this account.
-                </p>
             </form>
             ${
                 otherError &&
@@ -272,13 +253,9 @@ export default function setup(pocket) {
                 other &&
                 html`<div class="usage-other">
                     <div class="usage-other-head">
-                        <span>Another key</span>
+                        <span>${other.keyName || "Another key"}</span>
                         <button class="button small" onClick=${() => setOther(null)}>Clear</button>
                     </div>
-                    ${
-                        other.keyName &&
-                        html`<p class="muted small">Command Code names it “${other.keyName}”.</p>`
-                    }
                     <${Numbers} usage=${other} />
                 </div>`
             }

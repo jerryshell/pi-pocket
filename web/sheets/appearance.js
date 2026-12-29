@@ -918,10 +918,7 @@ function AppearanceSettings({ p, desktop }) {
                     onChange=${() => setPrefs({ foldActivity: !p.foldActivity })}
                 />
             <//>
-            <${SettingRow}
-                title="Cache miss notices"
-                detail="Under the answer that paid for a large prompt-cache miss: the tokens billed again, roughly what they cost, and whether a model switch or a long idle came before. The status line's cache item keeps the session's total"
-            >
+            <${SettingRow} title="Cache miss notices">
                 <${Switch}
                     on=${p.cacheMiss}
                     label="Cache miss notices"

@@ -20854,6 +20854,10 @@ button.dr-branch:focus-visible {
     flex-direction: column;
 }
 
+.cm-local {
+    margin-top: 10px;
+}
+
 /* The commits that are not here yet, and the branch's own under them. */
 .cm-group {
     margin: 10px 0 2px;

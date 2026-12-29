@@ -78,7 +78,6 @@ export function RenameSheet({ id, initial = "" }) {
 
     return html`<${Sheet} title="Rename" onClose=${closeSheet} size="small">
         <div class="field">
-            <div class="label">Session title</div>
             <input
                 ref=${field}
                 aria-label="Session title"

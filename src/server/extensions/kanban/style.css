@@ -6,13 +6,6 @@
     min-height: 100%;
 }
 
-.kanban-context {
-    margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .kanban-empty-state {
     justify-content: center;
     padding: 32px 0;
@@ -101,11 +94,6 @@
 .kanban-cards {
     display: flex;
     flex-direction: column;
-}
-
-.kanban-empty {
-    margin: 0;
-    padding: 10px 8px;
 }
 
 .kanban-card {

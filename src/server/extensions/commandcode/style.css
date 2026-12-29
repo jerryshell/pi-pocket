@@ -7,8 +7,8 @@
 
 .usage-head {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: baseline;
+    gap: 8px;
 }
 
 .usage-remaining {

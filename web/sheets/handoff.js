@@ -10,34 +10,22 @@ import { html, Sheet } from "../ui.js";
 export const handOff = (id, choice) =>
     attempt(async () => {
         await actions.handoff(id, choice.note, choice.worktree, choice.summarize);
-        notify(
-            "info",
-            choice.summarize === false
-                ? "Starting a subagent with a brief written from this conversation."
-                : "Starting a subagent. The brief is a summary of this conversation.",
-        );
+        notify("info", "Starting a subagent.");
     });
 
 export function HandoffSheet({ id }) {
-    const { view, sessions, conversationId } = store.state;
+    const { view, conversationId } = store.state;
     const target = id ?? conversationId;
     const here = String(view.conversation?.id ?? "") === String(target);
-    const agent = here ? view.agent : undefined;
     const [note, setNote] = useState("");
     const [worktree, setWorktree] = useState(false);
     const [summarize, setSummarize] = useState(true);
     const [busy, setBusy] = useState(false);
-    const model = agent?.model
-        ? `${agent.model.provider}/${agent.model.modelId}`
-        : "the session's model";
-    const busyNow = here && view.live?.busy === true;
-    const queued = here ? (view.inbox?.length ?? 0) + (view.held?.length ?? 0) : 0;
-    const jobs = sessions?.find((each) => each.id === target)?.background ?? 0;
-    const starting = Boolean(here && store.state.view.handoff);
+    const starting = Boolean(here && view.handoff);
     const ready = note.trim() !== "";
 
     const go = () => {
-        if (busy || !ready) {
+        if (busy || starting || !ready) {
             return;
         }
 
@@ -49,25 +37,18 @@ export function HandoffSheet({ id }) {
     };
 
     return html`<${Sheet} title="Start a subagent" onClose=${closeSheet}>
-        <p class="muted small">
-            This session keeps its context and its run. The subagent answers here by itself.
-        </p>
         <div class="field">
             <div class="label">What the subagent should do</div>
             <textarea
                 rows="4"
                 maxlength="4000"
                 aria-label="What the subagent should do"
-                placeholder="What to build, what to find out, and the paths and limits it needs."
                 value=${note}
                 onInput=${(event) => setNote(event.currentTarget.value)}
             ></textarea>
         </div>
         <div class="handoff-options">
-            <label
-                class="check"
-                title="The brief is a summary of this conversation, read from the provider's cache. Without it the brief is written from the newest messages here, so nothing is paid for twice."
-            >
+            <label class="check">
                 <input
                     type="checkbox"
                     checked=${summarize}
@@ -75,10 +56,7 @@ export function HandoffSheet({ id }) {
                 />
                 Summarize this conversation first
             </label>
-            <label
-                class="check"
-                title="The subagent gets a branch of its own, apart from this folder"
-            >
+            <label class="check">
                 <input
                     type="checkbox"
                     checked=${worktree}
@@ -87,21 +65,12 @@ export function HandoffSheet({ id }) {
                 Own git worktree
             </label>
         </div>
-        ${
-            (here || jobs > 0) &&
-            html`<p class="muted small">
-                ${here ? `The subagent runs on ${model}.` : ""}${busyNow ? " This session keeps working meanwhile." : ""}
-                ${queued > 0 ? ` ${queued} queued ${queued === 1 ? "message stays" : "messages stay"} here.` : ""}
-                ${jobs > 0 ? ` ${jobs} background ${jobs === 1 ? "job stays" : "jobs stay"} here.` : ""}
-                ${starting ? " A subagent is already starting here." : ""}
-            </p>`
-        }
         <div class="sheet-actions">
             <button type="button" class="button" disabled=${busy} onClick=${closeSheet}>
                 Cancel
             </button>
-            <button type="button" class="button primary" disabled=${busy || !ready} onClick=${go}>
-                ${busy ? "Starting…" : "Start it"}
+            <button type="button" class="button primary" disabled=${busy || starting || !ready} onClick=${go}>
+                ${busy || starting ? "Starting…" : "Start it"}
             </button>
         </div>
     <//>`;
