@@ -1,5 +1,5 @@
 // Kanban board: the board routes and who may use them, column order and card fields, the kanban tool (add, claim the
-// top of Not Started, update, complete, move, delete), the prompt section, and that cards last across a restart.
+// top of Todo, update, complete, move, delete), the prompt section, and that cards last across a restart.
 import {
     type App,
     cleanUp,
@@ -406,7 +406,7 @@ test("a card carries files uploaded to its session, and no path outside its uplo
     await clearBoard();
 });
 
-test("the kanban tool adds, claims Not Started from the top, updates, completes, moves, and deletes", async () => {
+test("the kanban tool adds, claims Todo from the top, updates, completes, moves, and deletes", async () => {
     const id = await newSession(app);
 
     // The first request carries the board's prompt section and the tool.
@@ -423,7 +423,7 @@ test("the kanban tool adds, claims Not Started from the top, updates, completes,
     const tools = system.flatMap((message) => message.toolsAdded ?? []).map((tool) => tool.name);
 
     assert.match(sections.kanban ?? "", /belongs to this session/i);
-    assert.match(sections.kanban ?? "", /Not Started/);
+    assert.match(sections.kanban ?? "", /Todo/);
     assert.match(sections.kanban ?? "", /subagent/i);
     assert.ok(tools.includes("kanban"));
 
@@ -463,7 +463,7 @@ test("the kanban tool adds, claims Not Started from the top, updates, completes,
     );
 
     await say(app, id, 'CALL: {"action":"claim"}');
-    assert.match((await modelTexts(app, id)).join("\n"), /Not Started \(todo\) is empty/);
+    assert.match((await modelTexts(app, id)).join("\n"), /Todo \(todo\) is empty/);
 
     await say(app, id, `CALL: {"action":"get","id":"${firstCard.id}"}`);
     assert.match((await modelTexts(app, id)).join("\n"), /Details one/);
@@ -498,7 +498,7 @@ test("the kanban tool adds, claims Not Started from the top, updates, completes,
     await say(app, id, 'CALL: {"action":"list","column":"todo"}');
     const listed = (await modelTexts(app, id)).join("\n");
 
-    assert.match(listed, /Not Started \(todo, 1\):/);
+    assert.match(listed, /Todo \(todo, 1\):/);
     assert.match(listed, new RegExp(firstCard.id));
 
     await say(app, id, `CALL: {"action":"delete","id":"${firstCard.id}"}`);
@@ -524,14 +524,14 @@ test("the kanban tool adds, claims Not Started from the top, updates, completes,
     assert.equal(new Set(kanbanSections).size, 1);
 });
 
-test("claim with an id refuses cards outside Not Started and cannot take a missing card", async () => {
+test("claim with an id refuses cards outside Todo and cannot take a missing card", async () => {
     const id = await newSession(app);
     const inbox = await addCard("owner", { title: "Later" }, id);
 
     await say(app, id, `CALL: {"action":"claim","id":"${inbox.id}"}`);
     let texts = (await modelTexts(app, id)).join("\n");
 
-    assert.match(texts, /move it to Not Started \(todo\) first/);
+    assert.match(texts, /move it to Todo \(todo\) first/);
 
     await say(app, id, 'CALL: {"action":"claim","id":"k_00000000"}');
     texts = (await modelTexts(app, id)).join("\n");

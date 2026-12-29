@@ -83,7 +83,10 @@ async function openBoard(): Promise<void> {
 }
 
 async function addCard(column: string, title: string): Promise<void> {
-    await click(`.kanban-${column} .kanban-add`);
+    if (!(await has(`.kanban-${column} .kanban-new-input`))) {
+        await click(`.kanban-${column} .kanban-add`);
+    }
+
     await until(() => has(`.kanban-${column} .kanban-new-input`), "the new card field");
     await click(`.kanban-${column} .kanban-new-input`);
     await page.type({ selector: `.kanban-${column} .kanban-new-input` }, title);
@@ -181,15 +184,42 @@ test(
             await inPage<string[]>(
                 `return JSON.stringify([...document.querySelectorAll(".kanban-col-head h3")].map((each) => each.textContent.trim()))`,
             ),
-            ["Inbox", "Not Started", "In Progress", "Completed"],
+            ["Inbox", "Todo", "Doing", "Done"],
         );
+        assert.equal(
+            await inPage<string>(
+                `return JSON.stringify(document.querySelector(".ext-panel-title h2")?.textContent.trim() ?? "")`,
+            ),
+            "Kanban",
+        );
+        assert.equal(await has(".ext-panel-sub"), false, "no subtitle under the panel's title");
 
         await addCard("inbox", "整理需求");
+        // The add field stays open and ready for the next card; leaving it closes it.
+        assert.equal(
+            await inPage<string>(
+                `return JSON.stringify(document.querySelector(".kanban-inbox .kanban-new-input")?.value ?? null)`,
+            ),
+            "",
+            "the add field stays open and empty after a card is added",
+        );
         await addCard("todo", "实现登录");
         await addCard("todo", "写测试");
         assert.deepEqual(await titlesIn("todo"), ["实现登录", "写测试"]);
 
-        // Notes save in the card sheet, then the card moves to In Progress from it.
+        // The add field keeps the focus for the next card, and Esc closes it.
+        assert.equal(
+            await inPage<string>(`return JSON.stringify(document.activeElement?.className ?? "")`),
+            "kanban-input kanban-new-input",
+        );
+        await page.press("Escape");
+        await until(
+            async () => !(await has(".kanban-todo .kanban-new-input")),
+            "the add field to close",
+        );
+        assert.equal(await has(".kanban-todo .kanban-add"), true, "the add button returns");
+
+        // Notes save in the card sheet, then the card moves to Doing from it.
         await openCard("todo", "实现登录");
         assert.equal(
             await inPage<string>(
@@ -213,13 +243,13 @@ test(
                 (await inPage<boolean>(
                     `return JSON.stringify(document.querySelector('.sheet .kanban-move[data-column="doing"]')?.classList.contains("on") ?? false)`,
                 )) === true,
-            "the card to move to In Progress",
+            "the card to move to Doing",
         );
         await clickText(".sheet .kanban-sheet-actions .button", "Close");
         await until(async () => (await titlesIn("doing")).includes("实现登录"), "the moved card");
         assert.equal(await has(".kanban-meta"), false, "no claim line on a card nobody claimed");
 
-        // Moving back to Not Started puts it at the bottom; the sheet's Up brings it back up.
+        // Moving back to Todo puts it at the bottom; the sheet's Up brings it back up.
         await openCard("doing", "实现登录");
         await click('.sheet .kanban-move[data-column="todo"]');
         await until(
@@ -227,7 +257,7 @@ test(
                 (await inPage<boolean>(
                     `return JSON.stringify(document.querySelector('.sheet .kanban-move[data-column="todo"]')?.classList.contains("on") ?? false)`,
                 )) === true,
-            "the card to move back to Not Started",
+            "the card to move back to Todo",
         );
         await click('.sheet .kanban-order [data-position="up"]');
         await until(
@@ -344,7 +374,7 @@ test("on a phone the columns are tabs, one at a time, within the screen", real, 
         const shown = await visibleColumns();
 
         return shown.length === 1 && /kanban-todo/.test(shown[0]!);
-    }, "the Not Started tab");
+    }, "the Todo tab");
 
     // Add a card on a phone: the add button is a thumb's size, and the page does not scroll sideways.
     await addCard("todo", "手机上添加");
@@ -354,3 +384,206 @@ test("on a phone the columns are tabs, one at a time, within the screen", real, 
 
     assert.equal(fits, true);
 });
+
+test(
+    "the board holds the worst case: long and hard text, many cards, and a long column",
+    real,
+    async () => {
+        await page.setViewport(VIEWPORTS.desktop);
+
+        const worst = await newSession(app);
+
+        const post = async (path: string, body: unknown) => {
+            const response = await fetch(`${base}/api/x/kanban/${path}`, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${app.config.ownerToken}`,
+                    "x-pocket": "1",
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({ conversation: worst, ...(body as object) }),
+            });
+
+            assert.equal(response.status, 200, `POST ${path}`);
+
+            return (await response.json()) as { card: { id: string } };
+        };
+
+        const longTitle = (
+            "整理 Q4 支付回调遗留问题：确认 northwind-industries-holdings.example.com 的 webhook 重复投递告警已关闭，" +
+            "核对 3 个币种的对账差异，并逐条回复财务、法务与合规团队提出的 12 条批注和后续跟进事项。"
+        )
+            .repeat(3)
+            .slice(0, 200);
+        const longNotes =
+            "验收标准：支付回调重试最多 5 次，指数退避上限 15 分钟；超过后写入 dead-letter 队列并通知值班人。".repeat(
+                6,
+            );
+        const longName =
+            "northwind-industries-holdings-Q3-board-deck-FINAL-revised-v12-approved-by-legal-appendix-2025-12-31.pdf";
+        const rtlTitle =
+            "مراجعة إعدادات الفوترة والاشتراكات للعملاء في منطقة الشرق الأوسط وشمال أفريقيا";
+
+        const longCard = (
+            await post("cards", { title: longTitle, notes: longNotes, column: "inbox" })
+        ).card;
+        const rtlCard = (await post("cards", { title: rtlTitle, column: "inbox" })).card;
+
+        await post("cards", {
+            title: "<script>alert(1)</script> &amp; **bold** <b>tag</b>",
+            column: "inbox",
+        });
+        await post("cards", { title: "唯一的一张", column: "todo" });
+
+        for (let n = 1; n <= 30; n += 1) {
+            await post("cards", { title: `任务 ${String(n)}`, column: "inbox" });
+        }
+
+        const upload = await fetch(
+            `${base}/api/c/${String(worst)}/upload?name=${encodeURIComponent(longName)}`,
+            {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${app.config.ownerToken}`,
+                    "x-pocket": "1",
+                    "content-type": "application/pdf",
+                },
+                body: "%PDF-1.4",
+            },
+        );
+
+        assert.equal(upload.status, 200);
+        const uploaded = (await upload.json()) as {
+            path: string;
+            name: string;
+            mime: string;
+            size: number;
+        };
+
+        await post(`cards/${longCard.id}/attachments`, { attachment: uploaded });
+
+        await page.navigate(`${base}/s/${String(worst)}`);
+        await until(() => has(".composer"), "the message box");
+
+        if (!(await has(".ext-panel .kanban-page"))) {
+            await openBoard();
+        }
+
+        await settle();
+
+        // Every column stays on screen and scrolls its own cards: the panel itself does not scroll.
+        const layout = await inPage<{
+            bodyScrolls: boolean;
+            inboxScrolls: boolean;
+            headsOnScreen: boolean;
+            headStayed: boolean;
+        }>(`
+        const body = document.querySelector(".ext-panel-body");
+        const panel = document.querySelector(".ext-panel").getBoundingClientRect();
+        const heads = [...document.querySelectorAll(".kanban-col-head")];
+        const cards = document.querySelector(".kanban-inbox .kanban-cards");
+        const head = document.querySelector(".kanban-inbox .kanban-col-head");
+        const before = head.getBoundingClientRect().top;
+        cards.scrollTop = 200;
+        return JSON.stringify({
+            bodyScrolls: body.scrollHeight > body.clientHeight + 1,
+            inboxScrolls: cards.scrollHeight > cards.clientHeight + 1,
+            headsOnScreen: heads.every((each) => {
+                const r = each.getBoundingClientRect();
+                return r.top >= panel.top - 1 && r.bottom <= panel.bottom + 1;
+            }),
+            headStayed: head.getBoundingClientRect().top === before,
+        });
+    `);
+
+        assert.equal(layout.bodyScrolls, false, "the panel itself does not scroll");
+        assert.equal(layout.inboxScrolls, true, "a long column scrolls its own cards");
+        assert.equal(layout.headsOnScreen, true, "every column header stays on screen");
+        assert.equal(layout.headStayed, true, "a column header stays put while its cards scroll");
+
+        // A card's tooltip keeps a short preview of long notes, not all of them.
+        const tip = await inPage<string>(
+            `return JSON.stringify(document.querySelector('[data-card="${longCard.id}"]').title)`,
+        );
+
+        assert.ok(
+            tip.length < longTitle.length + 220,
+            `the tooltip stays short (${String(tip.length)})`,
+        );
+        assert.match(tip, /…\n\n1 attachment$/);
+
+        // An RTL title reads from the right.
+        assert.equal(
+            await inPage<string>(
+                `return JSON.stringify(getComputedStyle(document.querySelector('[data-card="${rtlCard.id}"] .kanban-card-title')).direction)`,
+            ),
+            "rtl",
+        );
+
+        // Card text is escaped, never markup.
+        assert.equal(
+            await inPage<number>(
+                `return JSON.stringify(document.querySelectorAll(".kanban-inbox script, .kanban-inbox b").length)`,
+            ),
+            0,
+        );
+
+        // The sheet keeps all the notes, and a long file name keeps its extension in view.
+        await openCard("inbox", longTitle);
+        const sheet = await inPage<{ notes: number; ext: string; fits: boolean }>(`
+        const name = document.querySelector(".sheet .kanban-attachment-name");
+        return JSON.stringify({
+            notes: document.querySelector(".sheet .kanban-notes").value.length,
+            ext: document.querySelector(".sheet .kanban-attachment-ext")?.textContent ?? "",
+            fits: name !== null && name.scrollWidth <= name.clientWidth + 1,
+        });
+    `);
+
+        assert.equal(sheet.notes, longNotes.length);
+        assert.equal(sheet.ext, ".pdf");
+        assert.equal(sheet.fits, true);
+        await clickText(".sheet .kanban-sheet-actions .button", "Close");
+        await until(async () => !(await has(".sheet .kanban-sheet")), "the card sheet to close");
+
+        // On a phone the tabs and the column header stay put while the column scrolls, and the file's remove
+        // button has a thumb's size.
+        await page.setViewport(VIEWPORTS.mobile);
+        await until(
+            async () =>
+                (await inPage<boolean>(
+                    `return JSON.stringify(getComputedStyle(document.querySelector(".kanban-tabs")).display !== "none")`,
+                )) === true,
+            "the column tabs on a phone",
+        );
+        const phone = await inPage<{ scrolls: boolean; headStayed: boolean; fits: boolean }>(`
+        const cards = document.querySelector(".kanban-inbox .kanban-cards");
+        const head = document.querySelector(".kanban-inbox .kanban-col-head");
+        const before = head.getBoundingClientRect().top;
+        cards.scrollTop = 120;
+        return JSON.stringify({
+            scrolls: cards.scrollHeight > cards.clientHeight + 1,
+            headStayed: head.getBoundingClientRect().top === before,
+            fits: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        });
+    `);
+
+        assert.equal(phone.scrolls, true);
+        assert.equal(phone.headStayed, true);
+        assert.equal(phone.fits, true);
+
+        await page.evaluate(`
+        document.querySelector('[data-card="${longCard.id}"]').click();
+        return "null";
+    `);
+        await until(() => has(".sheet .kanban-sheet"), "the task sheet");
+        await settle();
+        const remove = await inPage<number[]>(
+            `const rect = document.querySelector(".sheet .kanban-attachment-remove").getBoundingClientRect();
+        return JSON.stringify([Math.round(rect.width), Math.round(rect.height)]);`,
+        );
+
+        assert.deepEqual(remove, [40, 40], "the attachment's remove button is a thumb's size");
+        await clickText(".sheet .kanban-sheet-actions .button", "Close");
+        await until(async () => !(await has(".sheet .kanban-sheet")), "the card sheet to close");
+    },
+);

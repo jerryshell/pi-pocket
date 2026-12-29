@@ -144,7 +144,8 @@ function sessionItems(session, released) {
             "Extensions",
             ...sessionActions().map((action) => ({
                 label: action.label,
-                hint: action.module,
+                // The module's name tells nothing when it is the row's own label (Related folders).
+                hint: action.module === action.label ? undefined : action.module,
                 run: () => action.run([id]),
             })),
         ],

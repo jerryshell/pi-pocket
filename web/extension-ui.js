@@ -2377,7 +2377,7 @@ export function extensionLauncherItems() {
     return added("launcher").map(({ record, spec }) => ({
         key: `action:ext:${record.module}:${spec.id}`,
         label: spec.label,
-        detail: spec.detail ?? record.title,
+        detail: spec.detail ?? "",
         iconPath: pathOf(spec),
         keywords: Array.isArray(spec.keywords) ? spec.keywords.join(" ") : "",
         run: () => activate(record, spec),

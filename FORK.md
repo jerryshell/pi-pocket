@@ -98,24 +98,25 @@ Merge: keep `loop.ts` in `reload.ts` (`ORDER`). `host.complete` lives in `src/se
 
 ## Kanban board
 
-Each session has its own task board with four columns: Inbox (inbox), Not Started (todo), In Progress (doing), and
-Completed (done). Subagents share the board of the session that started them; other sessions are separate, so a task on a
+Each session has its own task board with four columns: Inbox (inbox), Todo (todo), Doing (doing), and Done (done). Subagents share the board of the session that started them; other sessions are separate, so a task on a
 session's board always belongs to that session's folder and project.
 
 - **Kanban** opens the current session's board beside the conversation as a panel (on narrow screens it covers the
   conversation), from the session menu (This session), the top bar, the message box row (in its ⋯ menu on a phone),
-  the rail under Tools, and the launcher. Cards carry uploaded files of the session: four columns on wide screens, and a tab per column on phones so nothing scrolls sideways. With no session
-  open, the page says boards are per session. Each card is one line; the plus button on a column adds a card, and a
-  card opens a sheet to edit its title and notes, move it between columns, reorder it within a column (top, up, down),
-  see who claimed or completed it, open the claiming session, or delete it (two taps). Cards update live in every
-  open tab of that session; steerers can change the board, viewers read it.
+  the rail under Tools, and the launcher. Cards carry uploaded files of the session: four columns on wide screens, and
+  a tab per column on phones so nothing scrolls sideways. Each column keeps its heading and scrolls its own cards, so
+  a long list never pushes the other columns away. With no session open, the page says boards are per session. Each
+  card is one line; the plus button on a column opens an add field that stays open for the next card (leaving it
+  closes it, or Esc), and a card opens a sheet to edit its title and notes, move it between columns, reorder it
+  within a column (top, up, down), see who claimed or completed it, open the claiming session, or delete it (two
+  taps). Cards update live in every open tab of that session; steerers can change the board, viewers read it.
 - The `kanban` tool gives Pi and its subagents the whole current session board: `list`, `get`, `add`, `update`,
-  `move`, `claim`, `complete` (with optional result notes), and `delete`. `claim` takes the top card of Not Started (or a
-  named card there) atomically, moves it to the top of In Progress, and records Pi and the claiming session. Cards keep at
+  `move`, `claim`, `complete` (with optional result notes), and `delete`. `claim` takes the top card of Todo (or a
+  named card there) atomically, moves it to the top of Doing, and records Pi and the claiming session. Cards keep at
   most 500 per board, 200 characters in a title, and 8000 in notes.
 - The `kanban` prompt section tells Pi that the board belongs to its session, to claim the top card when it is idle
   (no waiting request, or in a loop), to work on independent cards in parallel with subagents (each told its card id
-  and to keep it in In Progress with notes), otherwise to work sequentially, and to freely add, edit, move, reopen, or
+  and to keep it in Doing with notes), otherwise to work sequentially, and to freely add, edit, move, reopen, or
   delete cards.
 - Cards live in `x.kanban.session-board`, a conversation-scoped document on the top-level session (ordered id lists
   per column plus card records), so they follow that session and survive restarts. `host.rootOf` (internal, in
@@ -466,6 +467,8 @@ then fit the new upstream behavior around it.
   many files, so take the fork's side of a formatting conflict and run `npm run format`.
 - Delete what upstream brings back: `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and
   `eslint.config.js`.
+- Extension frames: `extensionLauncherItems` in `web/extension-ui.js` adds no default detail line, and
+  `web/sheets/session.js` hides a session action's module name when it is the action's own label.
 - The fork's own docs are `README.md`, this page, and `CONTRIBUTING.md`.
 
 ## Syncing

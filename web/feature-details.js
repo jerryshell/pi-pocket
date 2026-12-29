@@ -71,8 +71,8 @@ export const featureDetails = new Map([
     [
         "kanban.ts",
         {
-            does: "A per-session board with Inbox, Not Started, In Progress, and Completed columns. Pi can add, move, claim, and finish cards.",
-            helps: "Useful for lining up tasks for Pi and letting it take the top card of Not Started when it is idle.",
+            does: "A per-session board with Inbox, Todo, Doing, and Done columns. Pi can add, move, claim, and finish cards.",
+            helps: "Useful for lining up tasks for Pi and letting it take the top card of Todo when it is idle.",
             note: "Everyone who can steer sees and changes the board. When cards are independent, Pi can hand some to subagents in parallel.",
         },
     ],

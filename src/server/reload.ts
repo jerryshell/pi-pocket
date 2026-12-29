@@ -127,7 +127,7 @@ const TITLES: Record<string, string> = {
     "antigravity.ts": "Antigravity",
     "goals.ts": "Done when",
     "loop.ts": "Loop",
-    "kanban.ts": "Kanban board",
+    "kanban.ts": "Kanban",
     "plan.ts": "Plan mode",
     "anthropic-subscription.ts": "Claude subscription billing",
     "claude-code.ts": "Claude Code",

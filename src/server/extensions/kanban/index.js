@@ -1,14 +1,14 @@
-// Kanban board's browser module: a page on the rail with the current session's four columns (Inbox, Not Started, In
-// Progress, Completed), quick adding, and a card sheet for editing, moving, ordering, and deleting cards. It uses only
-// `pocket`; each session has its own `x.kanban.session-board` document on the server.
+// Kanban board's browser module: a page on the rail with the current session's four columns (Inbox, Todo, Doing,
+// Done), quick adding, and a card sheet for editing, moving, ordering, and deleting cards. It uses only `pocket`; each
+// session has its own `x.kanban.session-board` document on the server.
 export const pocketApi = 1;
 
 const COLUMNS = ["inbox", "todo", "doing", "done"];
 const LABELS = {
     inbox: "Inbox",
-    todo: "Not Started",
-    doing: "In Progress",
-    done: "Completed",
+    todo: "Todo",
+    doing: "Doing",
+    done: "Done",
 };
 
 /** A board rail icon: four columns of cards. */
@@ -49,6 +49,18 @@ function sizeText(bytes) {
     } while (value >= 1024 && unit < units.length - 1);
 
     return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+/** A file name's base and its extension, so a truncated name keeps its extension in view. */
+function splitName(name) {
+    const at = name.lastIndexOf(".");
+    const ext = at > 0 ? name.slice(at) : "";
+
+    if (ext.length < 2 || ext.length > 9 || /\s/.test(ext)) {
+        return { base: name, ext: "" };
+    }
+
+    return { base: name.slice(0, at), ext };
 }
 
 export default function setup(pocket) {
@@ -231,10 +243,33 @@ export default function setup(pocket) {
 
     const copy = (card) => ({ ...card });
 
-    function AddCard({ column }) {
-        const [open, setOpen] = useState(false);
+    // The form stays open after a card is added, so a list of cards can be typed in one go; a click outside
+    // it closes it, and so does Escape.
+    function AddCard({ column, onDone }) {
         const [text, setText] = useState("");
         const [saving, setSaving] = useState(false);
+        const form = useRef(null);
+        const input = useRef(null);
+
+        useEffect(() => {
+            if (!saving) {
+                input.current?.focus();
+            }
+        }, [saving]);
+
+        useEffect(() => {
+            const away = (event) => {
+                if (form.current !== null && !form.current.contains(event.target)) {
+                    onDone();
+                }
+            };
+
+            // In the bubble phase, after a click on a card or another control has done its work: the form
+            // goes and the cards below it move up only once that click has landed.
+            document.addEventListener("click", away);
+
+            return () => document.removeEventListener("click", away);
+        }, []);
 
         const submit = async (event) => {
             event.preventDefault();
@@ -250,7 +285,6 @@ export default function setup(pocket) {
             try {
                 await addCard(column, title);
                 setText("");
-                setOpen(false);
             } catch (failure) {
                 pocket.notify("warning", `Kanban: ${failure?.message ?? "Could not add the card"}`);
             } finally {
@@ -258,33 +292,20 @@ export default function setup(pocket) {
             }
         };
 
-        if (!open) {
-            return html`<button
-                class="kanban-add"
-                type="button"
-                title=${`Add to ${LABELS[column]}`}
-                aria-label=${`Add to ${LABELS[column]}`}
-                onClick=${() => setOpen(true)}
-            >
-                <${pocket.Icon} name="plus" size=${16} />
-            </button>`;
-        }
-
-        return html`<form class="kanban-new" onSubmit=${submit}>
+        return html`<form ref=${form} class="kanban-new" onSubmit=${submit}>
             <input
+                ref=${input}
                 class="kanban-input kanban-new-input"
                 type="text"
                 placeholder=${`Add to ${LABELS[column]}…`}
                 aria-label=${`New card title in ${LABELS[column]}`}
                 maxlength=${200}
-                autofocus
                 value=${text}
                 disabled=${saving}
                 onInput=${(event) => setText(event.currentTarget.value)}
                 onKeyDown=${(event) => {
-                    if (event.key === "Escape") {
-                        setOpen(false);
-                        setText("");
+                    if (event.key === "Escape" && !event.isComposing) {
+                        onDone();
                     }
                 }}
             />
@@ -296,7 +317,10 @@ export default function setup(pocket) {
 
     function CardRow({ card }) {
         const files = card.attachments?.length ?? 0;
-        const tip = `${card.title}${card.notes ? `\n\n${card.notes}` : ""}${files > 0 ? `\n\n${files} ${files === 1 ? "attachment" : "attachments"}` : ""}`;
+        const notes = [...(card.notes ?? "")];
+        const preview =
+            notes.length > 200 ? `${notes.slice(0, 200).join("").trimEnd()}…` : notes.join("");
+        const tip = `${card.title}${preview === "" ? "" : `\n\n${preview}`}${files > 0 ? `\n\n${files} ${files === 1 ? "attachment" : "attachments"}` : ""}`;
 
         return html`<button
             class="kanban-card"
@@ -305,7 +329,7 @@ export default function setup(pocket) {
             title=${tip}
             onClick=${() => pocket.openSheet("task", { id: card.id })}
         >
-            <span class="kanban-card-title">${card.title}</span>
+            <span class="kanban-card-title" dir="auto">${card.title}</span>
             ${
                 files > 0 &&
                 html`<span class="kanban-card-files"
@@ -318,13 +342,31 @@ export default function setup(pocket) {
     function Column({ column }) {
         const canEdit = pocket.me()?.role !== "viewer";
         const cards = board[column];
+        const [adding, setAdding] = useState(false);
 
         return html`<section class=${`kanban-col kanban-${column}`} aria-label=${LABELS[column]}>
             <header class="kanban-col-head">
                 <h3>${LABELS[column]}</h3>
                 ${cards.length > 0 && html`<span class="kanban-count">${cards.length}</span>`}
-                ${canEdit && html`<${AddCard} column=${column} />`}
+                ${
+                    canEdit &&
+                    !adding &&
+                    html`<button
+                        class="kanban-add"
+                        type="button"
+                        title=${`Add to ${LABELS[column]}`}
+                        aria-label=${`Add to ${LABELS[column]}`}
+                        onClick=${() => setAdding(true)}
+                    >
+                        <${pocket.Icon} name="plus" size=${16} />
+                    </button>`
+                }
             </header>
+            ${
+                canEdit &&
+                adding &&
+                html`<${AddCard} column=${column} onDone=${() => setAdding(false)} />`
+            }
             <div class="kanban-cards">
                 ${cards.map((card) => html`<${CardRow} key=${card.id} card=${card} />`)}
             </div>
@@ -557,16 +599,30 @@ export default function setup(pocket) {
                 <input
                     class="kanban-input"
                     type="text"
+                    dir="auto"
                     maxlength=${200}
                     value=${title}
                     disabled=${!canEdit || busy}
                     onInput=${(event) => setTitle(event.currentTarget.value)}
+                    onKeyDown=${(event) => {
+                        if (
+                            event.key === "Enter" &&
+                            !event.isComposing &&
+                            dirty &&
+                            title.trim() !== "" &&
+                            !busy
+                        ) {
+                            event.preventDefault();
+                            void save();
+                        }
+                    }}
                 />
             </label>
             <label class="kanban-field">
                 <span class="kanban-field-label">Notes</span>
                 <textarea
                     class="kanban-input kanban-notes"
+                    dir="auto"
                     rows=${4}
                     maxlength=${8000}
                     value=${notes}
@@ -579,42 +635,52 @@ export default function setup(pocket) {
                 ${
                     attachments.length > 0 &&
                     html`<div class="kanban-attachments">
-                        ${attachments.map(
-                            (file) =>
-                                html`<div class="kanban-attachment" key=${file.id}>
-                                    <${pocket.Icon} name="clip" size=${14} />
-                                    ${
-                                        canEdit
-                                            ? html`<a
-                                                  class="kanban-attachment-name"
-                                                  href=${downloadUrl(file)}
-                                                  title=${file.name}
-                                                  >${file.name}</a
-                                              >`
-                                            : html`<span
-                                                  class="kanban-attachment-name"
-                                                  title=${file.name}
-                                                  >${file.name}</span
-                                              >`
-                                    }
-                                    <span class="kanban-attachment-size muted small"
-                                        >${sizeText(file.size)}</span
+                        ${attachments.map((file) => {
+                            const parts = splitName(file.name);
+                            const label = html`<span class="kanban-attachment-base" dir="auto"
+                                    >${parts.base}</span
+                                >${
+                                    parts.ext === ""
+                                        ? ""
+                                        : html`<span class="kanban-attachment-ext"
+                                              >${parts.ext}</span
+                                          >`
+                                }`;
+
+                            return html`<div class="kanban-attachment" key=${file.id}>
+                                <${pocket.Icon} name="clip" size=${14} />
+                                ${
+                                    canEdit
+                                        ? html`<a
+                                              class="kanban-attachment-name"
+                                              href=${downloadUrl(file)}
+                                              title=${file.name}
+                                              >${label}</a
+                                          >`
+                                        : html`<span
+                                              class="kanban-attachment-name"
+                                              title=${file.name}
+                                              >${label}</span
+                                          >`
+                                }
+                                <span class="kanban-attachment-size muted small"
+                                    >${sizeText(file.size)}</span
+                                >
+                                ${
+                                    canEdit &&
+                                    html`<button
+                                        type="button"
+                                        class="icon-button kanban-attachment-remove"
+                                        title=${`Remove ${file.name}`}
+                                        aria-label=${`Remove ${file.name}`}
+                                        disabled=${busy || uploading}
+                                        onClick=${() => detach(file.id)}
                                     >
-                                    ${
-                                        canEdit &&
-                                        html`<button
-                                            type="button"
-                                            class="icon-button kanban-attachment-remove"
-                                            title=${`Remove ${file.name}`}
-                                            aria-label=${`Remove ${file.name}`}
-                                            disabled=${busy || uploading}
-                                            onClick=${() => detach(file.id)}
-                                        >
-                                            <${pocket.Icon} name="close" size=${13} />
-                                        </button>`
-                                    }
-                                </div>`,
-                        )}
+                                        <${pocket.Icon} name="close" size=${13} />
+                                    </button>`
+                                }
+                            </div>`;
+                        })}
                     </div>`
                 }
                 ${

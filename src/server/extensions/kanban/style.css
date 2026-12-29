@@ -1,10 +1,12 @@
-/* The kanban board's page, columns, cards, and task sheet, in the app's colors and with thumb-sized controls. */
+/* The kanban board's page, columns, cards, and task sheet, in the app's colors and with thumb-sized controls. Animates
+ * only color and panel states, with the app's own curves and motion setting. */
 .kanban-page {
     container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    min-height: 100%;
+    height: 100%;
+    min-height: 0;
 }
 
 .kanban-empty-state {
@@ -25,19 +27,32 @@
 
 .kanban-columns-view {
     display: grid;
+    flex: 1;
+    min-height: 0;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
     gap: 18px;
-    align-items: start;
+    align-items: stretch;
+}
+
+.kanban-col-wrap {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
 }
 
 .kanban-col {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
 }
 
 .kanban-col-head {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 6px;
     min-height: 38px;
@@ -67,17 +82,29 @@
     margin-left: auto;
     border-radius: var(--r-control);
     color: var(--muted);
+    transition:
+        background-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
 }
 
-.kanban-add:hover {
+@media (hover: hover) {
+    .kanban-add:hover {
+        color: var(--text);
+        background: var(--hover);
+    }
+}
+
+.kanban-add:active {
     color: var(--text);
-    background: var(--hover);
+    background: var(--pressed);
+    transition: none;
 }
 
 .kanban-new {
     display: flex;
+    align-items: center;
     gap: 6px;
-    padding: 6px 0;
+    padding: 8px 0 2px;
 }
 
 .kanban-new-input {
@@ -87,14 +114,19 @@
 
 .kanban-new .button {
     flex: none;
-    min-height: 34px;
+    min-height: 36px;
     padding: 0 10px;
     font-size: 13px;
 }
 
+/* Each column scrolls its own cards: a long list never pushes the other columns out of view. */
 .kanban-cards {
     display: flex;
+    flex: 1;
     flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .kanban-card {
@@ -107,11 +139,21 @@
     color: var(--text);
     font-size: 13.5px;
     line-height: 1.35;
-    text-align: left;
+    text-align: start;
+    transition:
+        background-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
 }
 
-.kanban-card:hover {
-    background: var(--hover);
+@media (hover: hover) {
+    .kanban-card:hover {
+        background: var(--hover);
+    }
+}
+
+.kanban-card:active {
+    background: var(--pressed);
+    transition: none;
 }
 
 .kanban-card-title {
@@ -169,6 +211,10 @@
     background: var(--bg);
     color: var(--text);
     font-size: 14px;
+    transition:
+        border-color var(--t-hover) var(--ease-out),
+        background-color var(--t-hover) var(--ease-out),
+        box-shadow var(--t-hover) var(--ease-out);
 }
 
 .kanban-input:focus {
@@ -203,12 +249,25 @@
 }
 
 .kanban-attachment-name {
+    display: flex;
     flex: 1;
     min-width: 0;
     overflow: hidden;
     color: var(--text);
     font-size: 13.5px;
+    white-space: nowrap;
+}
+
+/* The extension stays in view when a long file name is cut: the base gives up the room. */
+.kanban-attachment-base {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kanban-attachment-ext {
+    flex: none;
     white-space: nowrap;
 }
 
@@ -216,8 +275,10 @@ a.kanban-attachment-name {
     color: var(--accent);
 }
 
-a.kanban-attachment-name:hover {
-    text-decoration: underline;
+@media (hover: hover) {
+    a.kanban-attachment-name:hover {
+        text-decoration: underline;
+    }
 }
 
 .kanban-attachment-size {
@@ -256,6 +317,22 @@ a.kanban-attachment-name:hover {
     font-size: 12.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
+    transition:
+        background-color var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+}
+
+@media (hover: hover) {
+    .kanban-move:hover:where(:not(:disabled)) {
+        border-color: var(--line-strong);
+        color: var(--text);
+    }
+}
+
+.kanban-move:active:where(:not(:disabled)) {
+    background: var(--pressed);
+    transition: none;
 }
 
 .kanban-move.on {
@@ -293,6 +370,13 @@ a.kanban-attachment-name:hover {
     color: var(--accent);
     font-size: 12px;
     text-decoration: underline;
+    transition: color var(--t-hover) var(--ease-out);
+}
+
+@media (hover: hover) {
+    .kanban-link:hover {
+        color: var(--text);
+    }
 }
 
 .kanban-sheet-actions {
@@ -314,6 +398,7 @@ a.kanban-attachment-name:hover {
 @container (max-width: 520px) {
     .kanban-tabs {
         display: flex;
+        flex: none;
         gap: 4px;
         margin-bottom: 2px;
         overflow-x: auto;
@@ -334,6 +419,20 @@ a.kanban-attachment-name:hover {
         color: var(--muted);
         font-size: 12.5px;
         white-space: nowrap;
+        transition:
+            border-color var(--t-hover) var(--ease-out),
+            color var(--t-hover) var(--ease-out);
+    }
+
+    @media (hover: hover) {
+        .kanban-tab:hover:where(:not(.on)) {
+            color: var(--text);
+        }
+    }
+
+    .kanban-tab:active {
+        color: var(--text);
+        transition: none;
     }
 
     .kanban-tab.on {
@@ -343,7 +442,8 @@ a.kanban-attachment-name:hover {
     }
 
     .kanban-columns-view {
-        display: block;
+        display: flex;
+        flex-direction: column;
     }
 
     .kanban-col-wrap {
@@ -351,7 +451,8 @@ a.kanban-attachment-name:hover {
     }
 
     .kanban-col-wrap.on {
-        display: block;
+        display: flex;
+        flex: 1;
     }
 
     .kanban-col-head {
@@ -383,5 +484,23 @@ a.kanban-attachment-name:hover {
 
     .kanban-move {
         font-size: 13px;
+    }
+
+    .kanban-add {
+        width: 40px;
+        height: 40px;
+    }
+
+    .kanban-card {
+        min-height: 44px;
+    }
+
+    .kanban-attachment {
+        min-height: 40px;
+    }
+
+    .kanban-attachment-remove {
+        width: 40px;
+        height: 40px;
     }
 }
