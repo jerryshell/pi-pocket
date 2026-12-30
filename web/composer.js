@@ -1,6 +1,7 @@
 // The message box: send, steer or queue while busy, attach files, mention files with @, run commands with !, recall
 // what was sent before (↑, Ctrl+R), fold long pastes, pick the model, stop.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { isNetworkError, NETWORK_ERROR_MESSAGE } from "./api-client.js";
 import { boxKey, keyBox } from "./box-keys.js";
 import { browserAvailable } from "./browser.js";
 import { chatUnread, TypingLine } from "./chat.js";
@@ -58,9 +59,11 @@ import { TeamBar } from "./team-bar.js";
 import { TrustBar } from "./trust.js";
 import { StatusLine } from "./status-line.js";
 import { fingerprint } from "./text-hash.js";
+import { cardDraft, CARD_ATTACHMENTS_MAX, CARD_NOTES_MAX, shortTitle } from "./card-draft.js";
 import { prefs } from "./theme.js";
 import { MicButton, useDictation } from "./voice.js";
 import {
+    DestinationPick,
     DriverBar,
     FROM,
     FolderWaitBar,
@@ -430,6 +433,9 @@ export function Composer({ focusOnOpen = true }) {
     const [files, setFiles] = useState(() => loadAttached(conversationId));
     // How a message goes while Pi works: "steer", "followUp" (Queue), or "interrupt" (stop the run, then send).
     const [sendMode, setSendMode] = useState("steer");
+    // Where Send goes: "pi" (a message to Pi) or "kanban" (a new card in the session's Inbox). Never saved.
+    const [destination, setDestination] = useState("pi");
+    const cardMode = destination === "kanban";
     // The queued message tapped open, wrapped: one line each until then. The queue holds only a message's start.
     const [reading, setReading] = useState(null);
     // The queued message whose Interrupt was tapped once (`CONFIRM_INTERRUPT`).
@@ -464,6 +470,15 @@ export function Composer({ focusOnOpen = true }) {
     const boxText = searchQuery ?? text;
     const [inlineFiles, setInlineFiles] = useState(() => localStorage.getItem(INLINE_KEY) === "1");
     const box = useRef(null);
+    // Whether this box is still on screen, for an Undo notice that outlives it (a session switch).
+    const alive = useRef(true);
+
+    useEffect(
+        () => () => {
+            alive.current = false;
+        },
+        [],
+    );
 
     // While the box makes an edit of its own (`rewrite`), its `beforeinput` is not checked again.
     const rewriting = useRef(false);
@@ -779,6 +794,7 @@ export function Composer({ focusOnOpen = true }) {
         const draft = drafts.get(conversationId);
 
         dictation.stop(true);
+        setDestination("pi");
         setText(draft);
         setCaret(box.current?.value === draft ? box.current.selectionStart : draft.length);
         setPastes(loadPastes(conversationId));
@@ -966,8 +982,13 @@ export function Composer({ focusOnOpen = true }) {
             loadTemplates();
         }
 
-        // A command is not a message to Pi: no "typing to Pi" for it.
-        typing(value.trim() === "" || value.startsWith("/") ? null : "pi");
+        // A command is not a message to Pi: no "typing to Pi" for it. Nor is a card for Kanban.
+        typing(value.trim() === "" || value.startsWith("/") || cardMode ? null : "pi");
+    };
+
+    const pickDestination = (value) => {
+        setDestination(value);
+        typing(value === "kanban" || text.trim() === "" || text.startsWith("/") ? null : "pi");
     };
 
     /**
@@ -992,32 +1013,36 @@ export function Composer({ focusOnOpen = true }) {
     // Ctrl+R: what was sent before that has the words in the box.
     const recalled = searching ? searchHistory(searchQuery, historyScope) : [];
     const chosenRecall = recalled[Math.min(pick, recalled.length - 1)];
-    const suggestions = hideCommands || searching ? [] : suggestCommands(text);
+    // A card's words are plain: /, !, and @ do not run commands, a shell, or mention files.
+    const suggestions = hideCommands || searching || cardMode ? [] : suggestCommands(text);
     const chosen = suggestions[Math.min(pick, suggestions.length - 1)];
-    const parsed = searching ? null : parseCommand(text);
-    const template = parsed || searching ? null : parseTemplate(text);
+    const parsed = searching || cardMode ? null : parseCommand(text);
+    const template = parsed || searching || cardMode ? null : parseTemplate(text);
     const unknownCommand =
-        !parsed && !template && !searching && !hideCommands && templatesKnown()
+        !parsed && !template && !searching && !hideCommands && !cardMode && templatesKnown()
             ? /^\/([\w:-]+)(?:\s|$)/.exec(text)?.[1]
             : undefined;
     const offTitle = unknownCommand && offFeature(unknownCommand);
     // `!command` runs in the session's folder and Pi sees it; `!!command`, only the people here.
     const shell =
-        !searching && text.startsWith("!")
+        !searching && !cardMode && text.startsWith("!")
             ? { context: !text.startsWith("!!"), command: text.replace(/^!!?/, "").trim() }
             : null;
     // A file named in a quote is the passage's: only one in the person's own words goes along.
     const mentionsFiles =
-        !searching && !shell && !parsed && MENTIONS_FILE.test(outsideQuotes(text));
+        !searching && !cardMode && !shell && !parsed && MENTIONS_FILE.test(outsideQuotes(text));
     const pasted = !searching && PASTED.test(text);
 
     PASTED.lastIndex = 0;
     // The @path being typed at the caret, and the files that match it. Slash command names come first.
     // The quotes of the box that are pieces: drawn under its text, and each kept whole. An @ in one is the passage's.
     const quoted = searching ? [] : piecesIn(text, pieces);
+    const card = cardMode
+        ? cardDraft(text, quoted, strips, (words) => expandPastes(words, pastes))
+        : null;
     const inQuote = quoted.some((block) => caret > block.start && caret <= block.end);
     const typed =
-        suggestions.length === 0 && !searching && !shell && !inQuote
+        suggestions.length === 0 && !searching && !shell && !inQuote && !cardMode
             ? mentionAt(text, caret)
             : null;
     const mention = typed && typed.start !== hiddenMention ? typed : null;
@@ -1164,7 +1189,11 @@ export function Composer({ focusOnOpen = true }) {
         store.state.me != null &&
         !sending &&
         !uploading &&
-        (boxText.trim() !== "" || strips.length > 0 || files.some((file) => file.state === "done"));
+        (cardMode
+            ? card !== null && card.title !== ""
+            : boxText.trim() !== "" ||
+              strips.length > 0 ||
+              files.some((file) => file.state === "done"));
 
     /** Take strip `index` away, or all of them. */
     const dropStrips = (index = null) => {
@@ -1221,6 +1250,168 @@ export function Composer({ focusOnOpen = true }) {
         sent(full);
     };
 
+    /**
+     * A message to the session's Kanban board: `card` is its title and notes. Its files go with it, uploaded to the
+     * session already, and attached to the card after it is made. A failure leaves the words, files, quotes, and the
+     * Kanban destination for a retry.
+     */
+    const sendCard = async (card) => {
+        if (store.state.connection === "closed") {
+            store.reconnectNow?.();
+            notify("error", "You appear to be offline — reconnecting. Try again in a moment.");
+
+            return;
+        }
+
+        const attachments = files
+            .filter((file) => file.state === "done")
+            .map((file) => file.attachment);
+
+        if (attachments.length > CARD_ATTACHMENTS_MAX) {
+            notify(
+                "error",
+                `Could not add the card: A card can have up to ${CARD_ATTACHMENTS_MAX} attachments.`,
+            );
+
+            return;
+        }
+
+        if (card.notes !== null && [...card.notes].length > CARD_NOTES_MAX) {
+            notify(
+                "error",
+                `Could not add the card: Notes are at most ${CARD_NOTES_MAX} characters.`,
+            );
+
+            return;
+        }
+
+        // What Undo puts back: the box as it was, its pastes, quotes, and files.
+        const snapshot = {
+            text,
+            pastes: { ...pastes },
+            pieces: quoted,
+            strips: [...strips],
+            attachments,
+        };
+        const paths = attachments.map((attachment) => attachment.path);
+        const record = beginSend(conversationId, { text, strips, files: paths }, [
+            "card",
+            card.title,
+            card.notes ?? "",
+            paths,
+        ]);
+
+        if (!record) {
+            return;
+        }
+
+        let made;
+
+        try {
+            const answer = await actions.kanbanAdd(conversationId, {
+                title: card.title,
+                column: "inbox",
+                ...(card.notes === null ? {} : { notes: card.notes }),
+            });
+
+            made = answer?.card?.id;
+
+            if (typeof made !== "string") {
+                throw new Error("The card could not be read.");
+            }
+
+            for (const attachment of attachments) {
+                await actions.kanbanAttach(conversationId, made, attachment);
+            }
+        } catch (error) {
+            if (made !== undefined) {
+                await actions.kanbanDelete(conversationId, made).catch(() => {});
+            }
+
+            endSend(conversationId, record, false);
+            const reason = isNetworkError(error)
+                ? NETWORK_ERROR_MESSAGE
+                : (error?.message ?? String(error));
+
+            notify("error", `Could not add the card: ${reason}`);
+
+            return;
+        }
+
+        endSend(conversationId, record, true);
+        forget(files);
+        setFiles([]);
+        saveAttached(conversationId, []);
+        setDestination("pi");
+        typing(null);
+        notify(
+            "info",
+            `Added to Inbox: “${shortTitle(card.title)}”`,
+            () => void undoCard(made, snapshot),
+            "Undo",
+        );
+
+        if (!coarse) {
+            box.current?.focus();
+        }
+    };
+
+    /**
+     * Undo on a card's notice: delete the card, and put its words, files, and quotes back in the box, ready to send
+     * to Kanban again. A card that is already gone (404) still gets its words back.
+     */
+    const undoCard = async (cardId, snapshot) => {
+        let failure;
+
+        try {
+            await actions.kanbanDelete(conversationId, cardId);
+        } catch (error) {
+            if (error?.status !== 404) {
+                failure = error;
+            }
+        }
+
+        const restored = snapshot.attachments.map(chipOf);
+
+        drafts.set(conversationId, snapshot.text);
+        savePastes(conversationId, snapshot.pastes);
+        savePieces(conversationId, snapshot.pieces);
+        saveStrips(conversationId, snapshot.strips);
+        saveAttached(conversationId, restored);
+
+        if (alive.current && store.state.conversationId === conversationId) {
+            setSearching(null);
+            setBrowsing(null);
+            setText(snapshot.text);
+            setCaret(snapshot.text.length);
+            setPastes(snapshot.pastes);
+            piecesNow.current = snapshot.pieces;
+            removed.current = [];
+            setPieces(snapshot.pieces);
+            setMarked(null);
+            setStrips(snapshot.strips);
+            setFiles(restored);
+            setDestination("kanban");
+            typing(null);
+            requestAnimationFrame(() => {
+                const element = box.current;
+
+                if (element) {
+                    element.focus();
+                    element.setSelectionRange(element.value.length, element.value.length);
+                }
+            });
+        }
+
+        if (failure !== undefined) {
+            const reason = isNetworkError(failure)
+                ? NETWORK_ERROR_MESSAGE
+                : (failure.message ?? String(failure));
+
+            notify("error", `Could not remove the card: ${reason}`);
+        }
+    };
+
     // `other`: Ctrl/⌘+Enter, which sends the other way round (Steer and Queue swap; Interrupt stays).
     const send = async (other = false) => {
         if (!canSend) {
@@ -1241,6 +1432,26 @@ export function Composer({ focusOnOpen = true }) {
             }
 
             return;
+        }
+
+        if (cardMode) {
+            // An input method's edit can cut a placeholder that `pasteEdit` could not hold back.
+            const broken = brokenPastes(text, pastes);
+
+            if (broken.length > 0) {
+                return notify(
+                    "error",
+                    `Pasted text #${broken[0]} lost part of its placeholder, so it would not go. Undo or remove it first.`,
+                );
+            }
+
+            if (card.title === "") {
+                return;
+            }
+
+            dictation.stop(true);
+
+            return sendCard(card);
         }
 
         // A command runs or expands only as it is: a quote with it, in strips that go first or in its own text, would
@@ -2046,15 +2257,17 @@ export function Composer({ focusOnOpen = true }) {
 
     const placeholder = dictation.listening
         ? "Listening…"
-        : busy
-          ? sendMode === "steer"
-              ? "Steer the current run…"
-              : sendMode === "interrupt"
-                ? "Stop the run and send this now…"
-                : "Queue a message for after this run…"
-          : compacting
-            ? "Queue a message for after compacting…"
-            : "Ask Pi anything…";
+        : cardMode
+          ? "Card title, then notes…"
+          : busy
+            ? sendMode === "steer"
+                ? "Steer the current run…"
+                : sendMode === "interrupt"
+                  ? "Stop the run and send this now…"
+                  : "Queue a message for after this run…"
+            : compacting
+              ? "Queue a message for after compacting…"
+              : "Ask Pi anything…";
     const inbox = view.inbox ?? [];
     const queuedCompactions = view.queuedCompactions ?? [];
     const waitingCount = inbox.length + queuedCompactions.length;
@@ -2179,29 +2392,36 @@ export function Composer({ focusOnOpen = true }) {
             ? agent.thinkingLevel
             : null;
     const mod = APPLE ? "⌘" : "Ctrl+";
-    const sendLabel = sending
-        ? "Sending"
-        : shell
-          ? shell.context
-              ? "Run in the folder"
-              : "Run in the folder, hidden from Pi"
-          : !busy
-            ? compacting
-                ? "Send to queue"
-                : "Send"
-            : sendMode === "interrupt"
-              ? "Interrupt and send"
-              : sendMode === "followUp"
-                ? "Send to queue"
-                : "Send to steer";
-    const sendTitle =
-        coarse || sending
+    const sendLabel = cardMode
+        ? sending
+            ? "Adding"
+            : "Add card to Inbox"
+        : sending
+          ? "Sending"
+          : shell
+            ? shell.context
+                ? "Run in the folder"
+                : "Run in the folder, hidden from Pi"
+            : !busy
+              ? compacting
+                  ? "Send to queue"
+                  : "Send"
+              : sendMode === "interrupt"
+                ? "Interrupt and send"
+                : sendMode === "followUp"
+                  ? "Send to queue"
+                  : "Send to steer";
+    const sendTitle = cardMode
+        ? coarse || sending
             ? sendLabel
-            : !busy || shell || sendMode === "interrupt"
-              ? `${sendLabel} (Enter)`
-              : sendMode === "followUp"
-                ? `Queue (Enter · ${mod}Enter to steer)`
-                : `Steer (Enter · ${mod}Enter to queue)`;
+            : "Add card to Inbox (Enter)"
+        : coarse || sending
+          ? sendLabel
+          : !busy || shell || sendMode === "interrupt"
+            ? `${sendLabel} (Enter)`
+            : sendMode === "followUp"
+              ? `Queue (Enter · ${mod}Enter to steer)`
+              : `Steer (Enter · ${mod}Enter to queue)`;
 
     return html`<footer class="composer-wrap" data-part="composer">
         <div class="dock" data-part="dock" ref=${dock}>
@@ -2590,8 +2810,14 @@ export function Composer({ focusOnOpen = true }) {
                         } <span class="muted">· ${template.skill ? "skill" : "prompt template"}</span>
                     </div>`
                 }
+                ${
+                    cardMode &&
+                    html`<div class="command-hint kanban-hint" data-part="kanban-hint">
+                        <span class="muted">First line is the title; the rest goes in Notes.</span>
+                    </div>`
+                }
                 <div
-                    class=${`composer ${busy ? "busy" : ""} ${filled ? "filled" : ""} ${sending ? "sending" : ""} ${quoted.length > 0 ? "quoting" : ""} ${resting && boxText === "" && !filled && !busy && !dictation.listening ? "resting" : ""}`}
+                    class=${`composer ${busy ? "busy" : ""} ${filled ? "filled" : ""} ${sending ? "sending" : ""} ${quoted.length > 0 ? "quoting" : ""} ${cardMode ? "to-kanban" : ""} ${resting && boxText === "" && !filled && !busy && !dictation.listening ? "resting" : ""}`}
                     data-quote-style=${quoteStyle === "separate" ? undefined : quoteStyle}
                     data-part="message-box"
                     aria-busy=${sending ? "true" : undefined}
@@ -2772,7 +2998,7 @@ export function Composer({ focusOnOpen = true }) {
                         rows="1"
                         value=${boxText}
                         readonly=${sending}
-                        aria-label="Message to Pi"
+                        aria-label=${cardMode ? "New card for Inbox" : "Message to Pi"}
                         aria-autocomplete="list"
                         aria-controls=${optionCount ? "composer-options" : undefined}
                         aria-activedescendant=${
@@ -2811,8 +3037,8 @@ export function Composer({ focusOnOpen = true }) {
                         enterkeyhint=${coarse ? "enter" : "send"}
                     ></textarea>
                     <${ComposerRow}
-                        context=${{ picker, agent, level, view, dictation, busy, filled }}
-                        fits=${`${busy}|${filled}|${dictation.listening}|${sendMode}|${shortModel(agent)}|${level}|${agent?.available}`}
+                        context=${{ picker, agent, level, view, dictation, busy, filled, destination, setDestination: pickDestination }}
+                        fits=${`${busy}|${filled}|${dictation.listening}|${sendMode}|${shortModel(agent)}|${level}|${agent?.available}|${destination}`}
                     >
                         ${(narrow) => html`<input
                             ref=${picker}
@@ -2825,8 +3051,8 @@ export function Composer({ focusOnOpen = true }) {
                             }}
                         />
                         <span class="grow"></span>
-                        ${busy && html`<${ModeSwitch} mode=${sendMode} onPick=${setSendMode} />`}
-                        ${busy && html`<${ModePick} mode=${sendMode} onPick=${setSendMode} />`}
+                        ${busy && !cardMode && html`<${ModeSwitch} mode=${sendMode} onPick=${setSendMode} />`}
+                        ${busy && !cardMode && html`<${ModePick} mode=${sendMode} onPick=${setSendMode} />`}
                         ${busy && !narrow && html`<${StopButton} />`}
                         <${MicButton}
                             dictation=${dictation}
@@ -2835,7 +3061,7 @@ export function Composer({ focusOnOpen = true }) {
                             disabled=${sending}
                         />
                         <button
-                            class=${`send-button ${canSend ? "ready" : ""} ${busy && sendMode === "interrupt" ? "interrupt" : ""} ${shell ? "run" : ""}`}
+                            class=${`send-button ${canSend ? "ready" : ""} ${busy && !cardMode && sendMode === "interrupt" ? "interrupt" : ""} ${shell ? "run" : ""}`}
                             data-part="send-button"
                             data-state=${canSend ? "ready" : undefined}
                             aria-label=${sendLabel}
@@ -2844,10 +3070,10 @@ export function Composer({ focusOnOpen = true }) {
                             onClick=${send}
                         >
                             <${Icon}
-                                key=${shell ? "terminal" : "send"}
-                                name=${shell ? "terminal" : "send"}
+                                key=${cardMode ? "plus" : shell ? "terminal" : "send"}
+                                name=${cardMode ? "plus" : shell ? "terminal" : "send"}
                                 size=${16}
-                                stroke=${shell ? 2.2 : 2.4}
+                                stroke=${shell || cardMode ? 2.2 : 2.4}
                             />
                             ${sending && html`<${Spinner} />`}
                         </button>
@@ -2874,7 +3100,7 @@ defineItem("composer", {
     id: "core:attach",
     label: "Attach files",
     order: 200,
-    // Where the model's name would be cut short, in a box up to 480px wide, it folds into ⋯ (`composer-more.js`).
+    // Where the model's name would be cut short, in a box up to 550px wide, it folds into ⋯ (`composer-more.js`).
     fold: 2,
     more: ({ picker }) => ({
         name: "Attach files",
@@ -2891,6 +3117,15 @@ defineItem("composer", {
         >
             <${Icon} name="clip" size=${17} />
         </button>`,
+});
+// Fixed between Attach and Model: Appearance neither moves nor hides it. Defaults to Pi; not saved.
+defineItem("composer", {
+    id: "core:destination",
+    label: "Destination",
+    order: 250,
+    fixed: true,
+    render: ({ destination, setDestination }) =>
+        html`<${DestinationPick} destination=${destination} onPick=${setDestination} />`,
 });
 defineItem("composer", {
     id: "core:model",

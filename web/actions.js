@@ -211,6 +211,20 @@ export const actions = {
     /** A title written by the session's own model from its conversation, for the rename sheet. */
     generateTitle: (id) => api(`sessions/${id}/generate-title`, {}),
     upload: (file) => api(`c/${current()}/upload?name=${encodeURIComponent(file.name)}`, file),
+    /** Add a card to a session's Kanban board (the kanban extension's route); the card is always in `inbox`. */
+    kanbanAdd: (conversation, card) => api("x/kanban/cards", { conversation, ...card }),
+    /** Attach a file uploaded to the session to one of its Kanban cards. */
+    kanbanAttach: (conversation, cardId, attachment) =>
+        api(`x/kanban/cards/${encodeURIComponent(cardId)}/attachments`, {
+            conversation,
+            attachment,
+        }),
+    kanbanDelete: (conversation, cardId) =>
+        api(
+            `x/kanban/cards/${encodeURIComponent(cardId)}?conversation=${encodeURIComponent(conversation)}`,
+            undefined,
+            { method: "DELETE" },
+        ),
     fullEntry: (entryId) => api(`c/${current()}/entry/${entryId}`),
     /** Show a path in the server machine's file manager: the owner's only. */
     reveal: (path) => api(`c/${current()}/reveal`, { path }),

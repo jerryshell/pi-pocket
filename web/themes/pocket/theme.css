@@ -1844,6 +1844,17 @@ a.list-item {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
+/* A card for Kanban takes the accent's tint and line, focused or not. */
+.composer-edit > .composer.to-kanban,
+.composer-edit > .composer.to-kanban:not(:focus-within):hover,
+.composer-edit > .composer.to-kanban:has(textarea:focus),
+:root[data-mode="light"] .composer-edit > .composer.to-kanban,
+:root[data-mode="light"] .composer-edit > .composer.to-kanban:not(:focus-within):hover,
+:root[data-mode="light"] .composer-edit > .composer.to-kanban:has(textarea:focus) {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+}
+
 .composer .files {
     padding-inline: calc(16px * var(--space-x));
     gap: 6px;

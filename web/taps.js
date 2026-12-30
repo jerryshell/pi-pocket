@@ -47,7 +47,7 @@ function resumeHover({ pointerType, currentTarget }) {
 // Keep gesture owners (session rows, hold-to-talk) out of the shared press treatment.
 const PRESS_TARGETS = [
     ".button, .icon-button, .list-item, .segmented button, .switch, .notice",
-    ".send-button, .stop-button, .model-chip, .mode-pick-button, .mode-switch button, .plan-chip",
+    ".send-button, .stop-button, .model-chip, .destination-chip, .mode-pick-button, .mode-switch button, .plan-chip",
     ".status-line .context, .status-line .usage-now, .pop-menu-row",
     ".answer-actions .answer-tool, .answer-actions .reaction, .activity-head, .step-head",
     ".new-button, .search-launcher, .title-open, .rail-place:not(.rail-assistant)",

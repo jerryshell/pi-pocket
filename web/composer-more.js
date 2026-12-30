@@ -1,4 +1,4 @@
-// The message box's ⋯ button and its sheet. In a box up to 480px wide the row is always one row: Plan and the buttons
+// The message box's ⋯ button and its sheet. In a box up to 550px wide the row is always one row: Plan and the buttons
 // that extensions added fold into one ⋯ button after the last item that stays, and Attach joins them where the model's
 // name would show less than eight characters. The items keep their order from the slot (Appearance sets it).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -8,7 +8,7 @@ import { html, Icon, Sheet } from "./ui.js";
 import { voiceAvailable } from "./voice.js";
 
 /** The widest box (its content, as the stylesheet's container query sees it) whose row folds. */
-export const NARROW = 480;
+export const NARROW = 550;
 /** The model's name, cut, shows less than this (about eight characters) when Attach folds too. */
 const NAME_MIN = 52;
 
@@ -73,7 +73,7 @@ function tight(row) {
 
         return (
             (name && name.scrollWidth > name.clientWidth && name.clientWidth < NAME_MIN) ||
-            row.scrollWidth > row.clientWidth
+            row.scrollWidth > row.clientWidth + 2
         );
     });
 

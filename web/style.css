@@ -5461,11 +5461,23 @@ pre.diff .del {
     border-radius: var(--r-sheet);
     transition:
         border-color var(--t-hover) var(--ease-out),
+        background-color var(--t-hover) var(--ease-out),
         box-shadow var(--t-hover) var(--ease-out);
 }
 
 .composer:focus-within {
     border-color: var(--focus-ring);
+}
+
+.composer-edit > .composer.to-kanban,
+.composer-edit > .composer.to-kanban:focus-within,
+.composer-edit > .composer.to-kanban:has(textarea:focus),
+.composer-edit > .composer.to-kanban:not(:focus-within):hover,
+:root[data-mode="light"] .composer-edit > .composer.to-kanban,
+:root[data-mode="light"] .composer-edit > .composer.to-kanban:has(textarea:focus),
+:root[data-mode="light"] .composer-edit > .composer.to-kanban:not(:focus-within):hover {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
 }
 
 @media (max-width: 699px) {
@@ -5900,7 +5912,7 @@ pre.diff .del {
     }
 }
 
-/* The row is one row, always. In a box up to 480px wide Plan and the buttons that extensions add are in the ⋯ button's
+/* The row is one row, always. In a box up to 550px wide Plan and the buttons that extensions add are in the ⋯ button's
  * sheet instead (`composer-more.js`), and so is Attach where the model's name would be cut to under eight characters.
  * Without a ⋯ (nothing else to put in it), a box up to 340px wide that Pi works in gives up Attach, so the model keeps
  * room for its name beside the mode button and Stop. Attach comes back when Pi stops. */
@@ -6086,7 +6098,77 @@ pre.diff .del {
     background: var(--raised);
 }
 
-.composer-row :is(.model-chip, .mode-pick-button, .plan-chip, .mode-switch button):active {
+.destination-pick {
+    position: relative;
+    flex: none;
+}
+
+/* To Pi or To Kanban: like the mode button, with the accent while Kanban is chosen. */
+.destination-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-in);
+    height: var(--scale-control, 30px);
+    padding: 0 8px 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--r-control);
+    background: var(--hover);
+    font-size: var(--scale-label, 12.5px);
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    transition:
+        color var(--t-hover) var(--ease-out),
+        border-color var(--t-hover) var(--ease-out),
+        background-color var(--t-hover) var(--ease-out);
+}
+
+@media (hover: hover) {
+    .destination-chip:hover:where(:not([data-touch-hover])) {
+        background: var(--card-2);
+    }
+}
+
+.destination-chip[aria-expanded="true"] {
+    background: var(--raised);
+}
+
+.destination-chip.on {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.destination-chip.on[aria-expanded="true"] {
+    background: var(--accent-soft);
+}
+
+.destination-caret {
+    color: var(--faint);
+    transform: rotate(90deg);
+    transition: transform var(--t-fade) var(--ease-out);
+}
+
+.destination-chip.on .destination-caret {
+    color: var(--accent);
+}
+
+.destination-chip[aria-expanded="true"] .destination-caret {
+    transform: rotate(-90deg);
+}
+
+.destination-pick .destination-menu {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + var(--gap-out));
+    z-index: 2;
+    min-width: 220px;
+    max-height: max(80px, calc(var(--compose-height) - 152px - env(safe-area-inset-bottom)));
+    transform-origin: 32px 100%;
+}
+
+.composer-row
+    :is(.model-chip, .mode-pick-button, .destination-chip, .plan-chip, .mode-switch button):active {
     background: var(--pressed);
 }
 
@@ -6127,7 +6209,8 @@ pre.diff .del {
         position: relative;
     }
 
-    .mode-pick {
+    .mode-pick,
+    .destination-pick {
         position: static;
     }
 
@@ -6135,6 +6218,14 @@ pre.diff .del {
         right: clamp(var(--gap-out), 100% - 276px, 88px);
         bottom: 100%;
         min-width: 0;
+        max-width: min(268px, calc(100% - 2 * var(--gap-out)));
+    }
+
+    .destination-pick .destination-menu {
+        left: var(--gap-out);
+        right: auto;
+        bottom: 100%;
+        min-width: 220px;
         max-width: min(268px, calc(100% - 2 * var(--gap-out)));
     }
 }
@@ -23907,6 +23998,7 @@ button.ft-row:active {
             .attach-button,
             .more-button,
             .model-chip,
+            .destination-chip,
             .plan-chip,
             .mode-pick-button,
             .composer-mic,
@@ -23921,6 +24013,7 @@ button.ft-row:active {
             .attach-button,
             .more-button,
             .model-chip,
+            .destination-chip,
             .plan-chip,
             .mode-pick-button,
             .composer-mic,
@@ -30451,11 +30544,20 @@ textarea.surf-input {
         outline-offset: 1px;
     }
 
-    .composer-row :is(.model-chip, .mode-pick-button, .mode-switch, .stop-button, .send-button) {
+    .composer-row
+        :is(
+            .model-chip,
+            .mode-pick-button,
+            .destination-chip,
+            .mode-switch,
+            .stop-button,
+            .send-button
+        ) {
         border: 1px solid ButtonBorder;
     }
 
-    .composer-row :is(.plan-chip.on, .mode-switch button.on, .send-button.ready) {
+    .composer-row
+        :is(.destination-chip.on, .plan-chip.on, .mode-switch button.on, .send-button.ready) {
         border-color: Highlight;
         background: Highlight;
         color: HighlightText;

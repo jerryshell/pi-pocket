@@ -38,6 +38,12 @@ export const SEND_MODES = [
     ["interrupt", "Interrupt", "Stop run now and send; queued messages stay"],
 ];
 
+/** Where the message box sends: to Pi as a message, or as a new card in the session's Kanban Inbox. */
+export const DESTINATIONS = [
+    ["pi", "Pi", "Message to Pi"],
+    ["kanban", "Kanban", "New card in Inbox"],
+];
+
 /** What a send mode does, for a queued message's buttons. */
 export const modeHint = (mode) => SEND_MODES.find(([value]) => value === mode)[2];
 
@@ -173,6 +179,141 @@ export function ModePick({ mode, onPick }) {
                             <span class="mode-menu-tip">${tip}</span>
                         </span>
                         ${mode === value && html`<${Icon} name="check" size=${14} />`}
+                    </button>`,
+                )}
+            </div>`
+        }
+    </div>`;
+}
+
+/**
+ * Where the message box sends: `To Pi` or `To Kanban`, as one button and its menu, like `ModePick`. A click or tap
+ * opens it and leaves the focus in the box (a phone keeps its keyboard); Enter, Space, ↑, or ↓ open it with the focus
+ * on the current destination. A pick, Esc, a press outside, or back closes it.
+ */
+export function DestinationPick({ destination, onPick }) {
+    const [open, setOpen] = useState(false);
+    const [shown, leaving] = usePresence(open ? true : null, 150);
+    const wrap = useRef(null);
+    const menu = useRef(null);
+    // Opened from the keyboard: the focus goes to the current destination.
+    const keyed = useRef(false);
+    const label = destination === "kanban" ? "To Kanban" : "To Pi";
+
+    // Closed from inside the menu, the focus goes back to the chip; from the box, it stays there.
+    const close = () => {
+        if (menu.current?.contains(document.activeElement)) {
+            wrap.current?.querySelector(".destination-chip").focus();
+        }
+
+        setOpen(false);
+    };
+
+    useBack(open, close);
+    useLayoutEffect(() => {
+        if (open && keyed.current) {
+            keyed.current = false;
+            menu.current?.querySelector('[aria-checked="true"]')?.focus();
+        }
+    });
+    // Before the first frame, not after it: a press right after the menu shows closes it too.
+    useLayoutEffect(() => {
+        if (!open) {
+            return;
+        }
+
+        const outside = (event) => !wrap.current?.contains(event.target) && setOpen(false);
+        const hidden = new ResizeObserver(() => wrap.current?.offsetWidth === 0 && setOpen(false));
+
+        // Esc closes the menu, and does not count as the first of the two presses that stop Pi (`app.js`).
+        const onKey = (event) => {
+            if (event.key === "Escape" && !event.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+            } else if (event.key === "Tab") {
+                setOpen(false);
+            }
+        };
+
+        addEventListener("pointerdown", outside, true);
+        addEventListener("keydown", onKey, true);
+        hidden.observe(wrap.current);
+
+        return () => {
+            removeEventListener("pointerdown", outside, true);
+            removeEventListener("keydown", onKey, true);
+            hidden.disconnect();
+        };
+    }, [open]);
+
+    const onMenuKey = (event) => {
+        const items = [...menu.current.querySelectorAll("button")];
+        const index = items.indexOf(document.activeElement);
+        const target = {
+            ArrowDown: items[(index + 1) % items.length],
+            ArrowUp: items[(index - 1 + items.length) % items.length],
+            Home: items[0],
+            End: items.at(-1),
+        }[event.key];
+
+        if (target) {
+            event.preventDefault();
+            target.focus();
+        }
+    };
+
+    return html`<div class="destination-pick" data-part="composer-button" ref=${wrap}>
+        <button
+            class=${`destination-chip ${destination === "kanban" ? "on" : ""}`}
+            aria-haspopup="menu"
+            aria-expanded=${open ? "true" : "false"}
+            onMouseDown=${(event) => event.preventDefault()}
+            onClick=${(event) => {
+                // `detail` is 0 for Enter or Space.
+                keyed.current = event.detail === 0;
+                setOpen(!open);
+            }}
+            onKeyDown=${(event) => {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    keyed.current = true;
+                    setOpen(true);
+                }
+            }}
+        >
+            <span class="destination-label">${label}</span>
+            <${Icon} name="chevron" size=${12} stroke=${2.2} class="destination-caret" />
+        </button>
+        ${
+            shown &&
+            html`<div
+                class=${`pop-menu session-menu mode-menu destination-menu ${leaving ? "leaving" : ""}`}
+                data-state=${leaving ? "closing" : undefined}
+                inert=${leaving}
+                role="menu"
+                aria-label="Destination"
+                ref=${menu}
+                onKeyDown=${onMenuKey}
+            >
+                ${DESTINATIONS.map(
+                    ([value, name, tip]) => html`<button
+                        class="session-menu-item"
+                        role="menuitemradio"
+                        aria-checked=${destination === value ? "true" : "false"}
+                        tabindex="-1"
+                        title=${tip}
+                        onMouseDown=${(event) => event.preventDefault()}
+                        onClick=${() => {
+                            onPick(value);
+                            close();
+                        }}
+                    >
+                        <span class="mode-menu-text">
+                            <span class="mode-menu-name">${name}</span>
+                            <span class="mode-menu-tip">${tip}</span>
+                        </span>
+                        ${destination === value && html`<${Icon} name="check" size=${14} />`}
                     </button>`,
                 )}
             </div>`

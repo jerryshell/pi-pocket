@@ -135,6 +135,44 @@ keep `host.rootOf` in `src/server/host.ts`, `src/server/app/host-factory.ts`, an
 entries in the extension library and feature details; keep the raised lean prompt budget comment in
 `test/prompt-budget.test.ts`.
 
+## Message box destination: To Pi or To Kanban
+
+The message box has a fixed destination chip between Attach and Model (also on a phone; not in the ⋯ menu and not
+changed by Appearance): **To Pi** by default, or **To Kanban** for a new card in the session's **Inbox**. Its menu is
+a menu button like the narrow box's `ModePick`: two `menuitemradio` choices, **Pi** (`Message to Pi`) and **Kanban**
+(`New card in Inbox`), with the current one checked. A click or tap opens it and leaves the focus in the text box; Enter,
+Space, ↑, or ↓ opens it with focus on the current choice; Esc, Tab, a press outside, or back closes it.
+
+- **Default and reset.** The destination starts at Pi, is not written to browser storage, and returns to Pi on a
+  session switch, a page reload, or a successful card. Switching destination keeps the words, caret, attachments, and
+  quotes in one draft.
+- **Card payload.** The card is created with `POST /api/x/kanban/cards` as `{conversation, title, column: "inbox",
+  notes?}`. The first line (trimmed, whitespace collapsed) is the title; if it is over 200 characters it is cut at a
+  space within 200 and the rest goes at the start of Notes. The rest of the words are Notes; pastes are expanded.
+  Quotes (inline pieces and quote strips) are added at the end of Notes as Markdown quotes. `/`, `!`, `!!`, and `@`
+  are plain text: commands, shell, and file mentions are not parsed. Files uploaded to the session go with the card
+  through `POST /api/x/kanban/cards/:id/attachments` (`{attachment}`), with the board's limits (20 per card, 50 MB
+  each, Notes at most 8,000 characters, 500 cards per board). A file without words cannot be sent.
+- **While Pi works.** Adding a card does not change Pi's run, queue, or Plan mode. Kanban mode tints the box, shows
+  `First line is the title; the rest goes in Notes.`, labels the field **New card for Inbox** with placeholder `Card
+  title, then notes…`, changes Send to a `plus` with **Add card to Inbox**, and hides the Steer/Queue/Interrupt
+  switch, keeping Stop. The board panel updates through the kanban module's `changed` event; when closed, only the
+  rail's badge updates.
+- **Undo.** After a card is added, the box clears (text, files, quotes, dictation) and returns to Pi. A 7-second
+  notice `Added to Inbox: “title”` (title cut to about 48 characters) offers **Undo**, which deletes the card
+  (`DELETE /api/x/kanban/cards/:id`) and puts the original words, files, and quotes back in the box with the
+  destination set to Kanban and focus in the box. A 404 (the card is already gone or moved) still restores the words.
+  A failure shows `Could not add the card: …` and keeps the words, files, quotes, and Kanban destination to retry.
+- **Who.** The chip shows where the message box shows, so viewers (and people without steering rights) have no entry;
+  a subagent's message box uses the session's shared board through `host.rootOf`.
+
+Code: `web/card-draft.js`, `web/composer.js`, `web/composer-bars.js` (`DestinationPick`), `web/composer-more.js`,
+`web/style.css`, `web/themes/pocket/theme.css`, `web/taps.js`, and the kanban module's routes. Tests:
+`test/card-draft.test.ts` and `test/kanban-composer-ui.test.ts`. Merge: keep the destination slot item in `composer.js`,
+`DestinationPick` in `composer-bars.js`, `card-draft.js` (new), the `to-kanban` composer rule in `style.css` and
+`themes/pocket/theme.css`, the destination chip's touch press target in `taps.js`, the 550 px fold width (`NARROW`) and
+the 2 px rounding tolerance in `composer-more.js`.
+
 ## Oppi tools
 
 Tool behavior ported from Hugging Face's Oppi (the Harness Leaderboard findings), in a built-in module that wraps
