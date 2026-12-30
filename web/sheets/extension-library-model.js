@@ -20,6 +20,7 @@ const GROUPS = {
         "ask-someone": ["reply", "Draft a question for someone outside the chat."],
         surfaces: ["tiles", "Show interactive cards in a conversation."],
         pip: ["pip", "Follow work with your personal assistant."],
+        peers: ["users", "Find and message sessions in the same folder."],
     },
     "Work & safety": {
         guard: ["shield", "Check risky tool calls before they run."],

@@ -41,6 +41,19 @@ All the numbers that limit a module, in one place. Each group links to the guide
 
 **Note:** since 0.19.0, no count limit applies to a team. The spend limit of the top session is the brake. The owner can set a session budget for a team in Menu → Spend.
 
+## Session peers
+
+[Session peers](../extensions.md) (the `peers` and `peers_send` tools)
+
+- **A message to a peer:** 8,000 characters at most; none may be empty.
+- **A transcript read:** 4 to 60 recent entries (24 by default), at most 10,000 characters of output.
+- **An answer to an ask:** the peer's final answer, clipped to the first 3,000 and last 3,000 characters, with the rest left in its session.
+- **The peer list:** 40 peers at most, newest first. A session has one address per peer, and the peer's title and state show only while everyone who sees the asking session sees it too.
+- **Messages sent:** 60 an hour from one session, and 20 an hour to the same peer (kept in memory; a restart clears the counts). A repeat with the same key sends once and returns the first result.
+- **Call records:** 30 days, and the newest 1,000 calls of each session.
+- **Same-file notes:** a peer that changed a file in the last hour, once for each file and pair (kept in memory).
+- **Reads and answers:** in plan mode `peers` (list, read) is allowed; `peers_send` is blocked as a change. Linked workers, subagents, PiP, archived sessions, and sandbox or remote workspace sessions do not take part.
+
 ## Browser modules
 
 [Browser modules](../browser-modules.md)

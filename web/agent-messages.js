@@ -188,8 +188,13 @@ const VIA = /^\[via ([^\]\n]{1,300})\] /;
 const SCHEDULED = "[scheduled] ";
 const LINKED_VIA = /^linked session (\S+)$/;
 
+const PEER_VIA = /^peer session (\S+)$/;
+
 /** The sender's address in a linked session's `[via …]` label, or undefined. */
 export const linkedAddress = (label) => LINKED_VIA.exec(label)?.[1];
+
+/** The sender's address in a peer session's `[via …]` label, or undefined. */
+export const peerAddress = (label) => PEER_VIA.exec(label)?.[1];
 
 function linkedCard(address, sent) {
     const { text: unlabelled, outcome } = takeOutcome(sent);
@@ -227,6 +232,56 @@ function linkedCard(address, sent) {
         body,
         outcome,
         meta: late === undefined ? [] : [`Delivered late (held at ${late})`],
+    };
+}
+
+function peerCard(address, sent) {
+    const { text: unlabelled, outcome } = takeOutcome(sent);
+    const fence =
+        /^([\s\S]*?)\n?<peer-session-message>\n([\s\S]*)\n<\/peer-session-message>\s*$/.exec(
+            unlabelled,
+        );
+    const preface = fence ? fence[1] : unlabelled;
+    const said = fence?.[2].trim() ?? "";
+    const answer = /^Peer session \S+ answered your question/.test(preface);
+    const failed = /^Peer session \S+ failed/.test(preface);
+    const stopped = /^Peer session \S+ was stopped/.test(preface);
+    const noAnswer = /^Peer session \S+ ended without an answer/.test(preface);
+    const question = /^Question from peer session \S+/.test(preface);
+
+    if (!fence && !answer && !failed && !stopped && !noAnswer) {
+        return undefined;
+    }
+
+    const body = stopped
+        ? said === "" || said === "Its run was stopped before it answered."
+            ? { type: "quiet", text: "It was stopped before it answered." }
+            : { type: "plain", text: said }
+        : noAnswer && said === ""
+          ? { type: "quiet", text: "It ended without an answer." }
+          : said === ""
+            ? undefined
+            : { type: failed || noAnswer ? "plain" : "markdown", text: said };
+
+    return {
+        kind: "peer",
+        icon: "users",
+        tone: failed ? "err" : stopped || noAnswer ? "warn" : "agent",
+        state: answer
+            ? "Answer"
+            : failed
+              ? "Failed"
+              : stopped
+                ? "Stopped"
+                : noAnswer
+                  ? "No answer"
+                  : question
+                    ? "Question"
+                    : "Message",
+        source: "Peer session",
+        address,
+        body,
+        outcome,
     };
 }
 
@@ -412,6 +467,14 @@ export function parseAgentMessage({ text, written, named, author, authored }) {
 
         if (address !== undefined) {
             const card = linkedCard(address, body);
+
+            return card ? [card] : null;
+        }
+
+        const peer = peerAddress(label);
+
+        if (peer !== undefined) {
+            const card = peerCard(peer, body);
 
             return card ? [card] : null;
         }

@@ -38,6 +38,7 @@ const DEFAULT_ON = new Set([
     "kanban.ts",
     "loop.ts",
     "oppi.ts",
+    "peers.ts",
     "related-folders.ts",
     "updates.ts",
 ]);

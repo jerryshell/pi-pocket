@@ -46,6 +46,7 @@ import {
     NotesDoc,
     type Pin,
     PinsDoc,
+    PeerAddressesDoc,
     PlanDoc,
     PlanDraftDoc,
     type PrWatch,
@@ -110,6 +111,7 @@ export const ROOM_DOCS = new Set(
         GoalDoc,
         WatchDoc,
         LinkedSessionPeersDoc,
+        PeerAddressesDoc,
         HeldDoc,
         SurfacesDoc,
         HandoffsDoc,
@@ -456,8 +458,10 @@ export class Room {
     /** Compactions a person asked for while Pi was busy: the dock shows them until they start. */
     queuedCompactions: QueuedCompactionItem[] = [];
     watch: PrWatch | undefined;
-    /** The sessions this one knows by an address (`linked-sessions.ts`): whom each linked session's message is from. */
+    /** The sessions this one knows by an address: linked sessions, and folder peers (`linked-sessions.ts`, `peers.ts`). */
     peers: Record<string, number> = {};
+    #linkedPeers: Record<string, number> = {};
+    #peerPeers: Record<string, number> = {};
     /** Who is typing where, by user id. Memory only: it means nothing after a restart. */
     readonly #typing = new Map<string, { where: TypingPlace; timer: NodeJS.Timeout }>();
     parent: { id: ConversationId; title: string } | undefined;
@@ -545,9 +549,13 @@ export class Room {
         this.handoff = await this.#app.commands.handoffPending(this.id);
         this.queuedCompactions = await this.#app.commands.queuedCompactions(this.id);
         this.watch = (await harness.snapshot(WatchDoc, this.id, context))?.watch;
-        this.peers = {
+        this.#linkedPeers = {
             ...((await harness.snapshot(LinkedSessionPeersDoc, this.id, context))?.peers ?? {}),
         };
+        this.#peerPeers = {
+            ...((await harness.snapshot(PeerAddressesDoc, this.id, context))?.peers ?? {}),
+        };
+        this.peers = { ...this.#linkedPeers, ...this.#peerPeers };
 
         if (owner !== undefined) {
             const siblings =
@@ -629,7 +637,11 @@ export class Room {
         } else if (kind === WatchDoc.definition.kind) {
             this.watch = (value?.watch as PrWatch | undefined) ?? undefined;
         } else if (kind === LinkedSessionPeersDoc.definition.kind) {
-            this.peers = { ...((value?.peers as Record<string, number>) ?? {}) };
+            this.#linkedPeers = { ...((value?.peers as Record<string, number>) ?? {}) };
+            this.peers = { ...this.#linkedPeers, ...this.#peerPeers };
+        } else if (kind === PeerAddressesDoc.definition.kind) {
+            this.#peerPeers = { ...((value?.peers as Record<string, number>) ?? {}) };
+            this.peers = { ...this.#linkedPeers, ...this.#peerPeers };
         } else if (kind === SurfacesDoc.definition.kind) {
             this.surfaces = { ...((value?.items as Record<string, Surface>) ?? {}) };
         }

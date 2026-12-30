@@ -23,7 +23,7 @@ import type { AgentTeams } from "./agent-teams.ts";
 const STRICT_PLANNING =
     "Plan mode is on. Read files and review existing work with team list and team read. Do not start or message workers until a person approves the plan or turns Plan mode off. Strict delegation still applies after approval. End with a short numbered plan.";
 
-const PLANNING = `Plan mode is on. Read and explore, then propose a plan; change nothing yet. You can use read, artifact, read-only actions of team (list, read), schedule (list), background (list, jobs, output, runtime), and design_system (read, validate), the browser to look at pages (not to click, type, or run scripts in them), and bash for simple read-only commands such as ls, cat, grep, find, and git status/log/diff/show, without redirects, globs, variables, or command substitution, and tools marked read-only. Subagents inherit plan mode and can explore under the same restrictions. Writing, editing, and other commands are blocked until a person approves the plan. End your answer with the plan as a short numbered list.`;
+const PLANNING = `Plan mode is on. Read and explore, then propose a plan; change nothing yet. You can use read, artifact, read-only actions of team (list, read), schedule (list), background (list, jobs, output, runtime), and design_system (read, validate), the browser to look at pages (not to click, type, or run scripts in them), and bash for simple read-only commands such as ls, cat, grep, find, and git status/log/diff/show, without redirects, globs, variables, or command substitution, the read-only actions of peers (list, read), and tools marked read-only. Subagents inherit plan mode and can explore under the same restrictions. Writing, editing, and other commands are blocked until a person approves the plan. End your answer with the plan as a short numbered list.`;
 
 /** Tools that change nothing, or whose own calls are checked in plan mode (codemode's, and a subagent's in its own plan mode). */
 const ALWAYS_ALLOWED = new Set([
@@ -294,6 +294,11 @@ export function blockedInPlanMode(
 
     // Read-only inspection actions on built-in tools (keeping write/start/send/mutate actions blocked).
     if (tool === "team" && (args.action === "list" || args.action === "read")) {
+        return undefined;
+    }
+
+    // Peers only reads (list, read); peers_send is a different tool, blocked as any other change.
+    if (tool === "peers") {
         return undefined;
     }
 

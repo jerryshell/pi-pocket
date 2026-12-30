@@ -2427,7 +2427,7 @@ button.pop-menu-row.on[data-touch-press] {
 }
 
 /* Its first line is its main point (agents write it first): it leads, when more follows. */
-.acard:is([data-kind="linked"], [data-kind="subagent"], [data-kind="pip"])
+.acard:is([data-kind="linked"], [data-kind="peer"], [data-kind="subagent"], [data-kind="pip"])
     .acard-body
     > .md
     > p:first-child:not(:last-child) {

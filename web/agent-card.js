@@ -69,7 +69,7 @@ export function AgentCard({ card, id, time, who, unknown, go, extras, onRaw, ren
         data-part="acard"
         data-kind=${card.kind}
         data-tone=${card.tone}
-        data-from=${card.kind === "linked" ? "linked" : "other"}
+        data-from=${card.kind === "linked" || card.kind === "peer" ? "linked" : "other"}
         tabindex="0"
         onClick=${tap}
         onKeyDown=${(event) => {

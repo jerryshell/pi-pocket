@@ -420,6 +420,55 @@ export const LinkedSessionPeersDoc = defineDoc<{ peers: Record<string, number> }
 });
 
 /**
+ * The peers each session knows by an address (`peers.ts`): sessions in the same folder. A fork starts with none, so
+ * the addresses in the history it inherited do not resolve there.
+ */
+export const PeerAddressesDoc = defineDoc<{ peers: Record<string, number> }>({
+    kind: "pocket.peer-addresses",
+    version: 1,
+    ...rebased,
+    scope: "conversation",
+    history: "latest",
+    fork: "initial",
+    initial: () => ({ peers: {} }),
+});
+
+/** Whether a session is hidden from the peer lists of other sessions in its folder, and if so, since when. */
+export const PeerSettingsDoc = defineDoc<{ hidden?: true }>({
+    kind: "pocket.peer-settings",
+    version: 1,
+    ...rebased,
+    scope: "conversation",
+    history: "latest",
+    fork: "initial",
+    initial: () => ({}),
+});
+
+export type PeerCallRecord = {
+    conversationId?: number;
+    by?: string;
+    at: number;
+    result?: { busy: boolean; queued: number };
+    /** The durable task that waits for an `ask`'s answer, and when it settled. */
+    askTaskId?: number;
+    askDoneAt?: number;
+};
+
+/**
+ * What each peer call did, by its key hashed with the session (`peers.ts`): the peer it acted on, whom Pi worked for,
+ * what it returned, and for an `ask` the task that brings its answer back. Kept 30 days, the newest 1000.
+ */
+export const PeerCallsDoc = defineDoc<{ items: Record<string, PeerCallRecord> }>({
+    kind: "pocket.peer-calls",
+    version: 1,
+    ...rebased,
+    scope: "conversation",
+    history: "latest",
+    fork: "initial",
+    initial: () => ({ items: {} }),
+});
+
+/**
  * Messages between the linked sessions of one team since a person last wrote in any of them, kept on the team's top
  * session. Before 0.19.0 sessions stopped past 20 until a person wrote; since 0.28.0 nothing counts them, and this is
  * no longer written. Kept so the copies older versions stored keep their definition.

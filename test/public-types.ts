@@ -100,7 +100,8 @@ type Internal =
     | "runtimeFacts"
     | "transcriptRecall"
     | "things"
-    | "rootOf";
+    | "rootOf"
+    | "peers";
 
 type PublicHost = Pick<PocketHost, keyof Host>;
 

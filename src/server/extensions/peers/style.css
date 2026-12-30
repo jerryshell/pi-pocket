@@ -1,0 +1,78 @@
+/* Session peers: the list of other sessions in this folder, and the visibility setting. */
+.peers-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.peers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.peers-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-row);
+    background: var(--card);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.peers-row:hover {
+    background: var(--card-2);
+}
+
+.peers-row-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.peers-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.peers-go {
+    flex: none;
+    font-size: 12px;
+    color: var(--accent);
+}
+
+.peers-state {
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.peers-setting {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+}
+
+.peers-setting-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.peers-setting .switch {
+    flex: none;
+}

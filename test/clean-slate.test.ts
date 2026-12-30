@@ -88,6 +88,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
+            "peers.ts",
             "updates.ts",
         ]);
         assert.ok(
@@ -105,6 +106,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "kanban.ts",
             "loop.ts",
             "oppi.ts",
+            "peers.ts",
             "related-folders.ts",
             "updates.ts",
         ]);
@@ -128,6 +130,7 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
+            "peers.ts",
             "transcript-recall.ts",
         ]);
         assert.equal((await serverState(app)).onboarding, "pending", "until the owner finishes");
@@ -211,6 +214,7 @@ test("a clean-slate profile made before the fork's modules were seeded turns the
         "kanban.ts",
         "loop.ts",
         "oppi.ts",
+        "peers.ts",
         "related-folders.ts",
         "updates.ts",
     ];
@@ -231,6 +235,7 @@ test("a clean-slate profile made before the fork's modules were seeded turns the
         "commandcode.ts",
         "kanban.ts",
         "oppi.ts",
+        "peers.ts",
         "related-folders.ts",
         "updates.ts",
     ]);
@@ -322,6 +327,7 @@ test("only the owner sees and finishes the walkthrough, and it closes in all of 
             "claude-code.ts",
             "commandcode.ts",
             "related-folders.ts",
+            "peers.ts",
             "updates.ts",
         ],
         "finishing turns nothing on",
@@ -351,6 +357,7 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
         "claude-code.ts",
         "commandcode.ts",
         "related-folders.ts",
+        "peers.ts",
         "updates.ts",
     ]);
 
@@ -381,6 +388,7 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
         "kanban.ts",
         "loop.ts",
         "oppi.ts",
+        "peers.ts",
         "related-folders.ts",
         "transcript-recall.ts",
         "updates.ts",
@@ -403,6 +411,7 @@ test("the owner's tabs have every choice, and others only those with saved work"
                 "kanban.ts",
                 "loop.ts",
                 "oppi.ts",
+                "peers.ts",
                 "related-folders.ts",
                 "updates.ts",
             ],
@@ -429,6 +438,8 @@ test("with every other feature off, a message gets its answer and no request fai
         "bash",
         "edit",
         "kanban",
+        "peers",
+        "peers_send",
         "read",
         "write",
     ]);

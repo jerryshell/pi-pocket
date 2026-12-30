@@ -462,3 +462,78 @@ test("the server's source still holds the words these envelopes rely on", () => 
     assert.ok(read("pip.ts").includes('SESSION_OPEN = "<session-output>"'));
     assert.ok(read("schedules.ts").includes('SCHEDULED_PREFIX = "[scheduled] "'));
 });
+
+// ─── Folder peers (`peers.ts`, `extensions/peers.ts`) ────────────────────────────────────────────────
+
+const PEER = "peer-1a2b3c4d";
+
+test("messages from a folder peer are Peer session cards: question, answer, failed, stopped, and no answer", () => {
+    const question = only(
+        `[via peer session ${PEER}] Question from peer session peer-9f8e7d6c, written by another session's agent, not a person.\n<peer-session-message>\nWhat are you working on?\n</peer-session-message>`,
+    );
+
+    assert.equal(question.kind, "peer");
+    assert.equal(question.state, "Question");
+    assert.equal(question.tone, "agent");
+    assert.equal(question.address, PEER);
+    assert.equal(question.source, "Peer session");
+    assert.deepEqual(question.body, { type: "markdown", text: "What are you working on?" });
+
+    const message = only(
+        `[via peer session ${PEER}] Message from peer session peer-9f8e7d6c, written by another session's agent, not a person.\n<peer-session-message>\nI changed the schema.\n</peer-session-message>`,
+    );
+
+    assert.equal(message.state, "Message");
+    assert.deepEqual(message.body, { type: "markdown", text: "I changed the schema." });
+
+    const answer = only(
+        `[via peer session ${PEER}] Peer session ${PEER} answered your question. Below is its final answer.\n<peer-session-message>\nThe answer is 42.\n</peer-session-message>`,
+    );
+
+    assert.equal(answer.state, "Answer");
+    assert.deepEqual(answer.body, { type: "markdown", text: "The answer is 42." });
+
+    const failed = only(
+        `[via peer session ${PEER}] Peer session ${PEER} failed: its run gave up before it answered your question.\n<peer-session-message>\nProvider error: 529\n</peer-session-message>`,
+    );
+
+    assert.equal(failed.state, "Failed");
+    assert.equal(failed.tone, "err");
+    assert.deepEqual(failed.body, { type: "plain", text: "Provider error: 529" });
+
+    const stopped = only(
+        `[via peer session ${PEER}] Peer session ${PEER} was stopped before it answered your question.\n<peer-session-message>\nIts run was stopped before it answered.\n</peer-session-message>`,
+    );
+
+    assert.equal(stopped.state, "Stopped");
+    assert.equal(stopped.tone, "warn");
+    assert.deepEqual(stopped.body, {
+        type: "quiet",
+        text: "It was stopped before it answered.",
+    });
+
+    const noAnswer = only(
+        `[via peer session ${PEER}] Peer session ${PEER} ended without an answer to your question.\n<peer-session-message>\nIt went idle.\n</peer-session-message>`,
+    );
+
+    assert.equal(noAnswer.state, "No answer");
+    assert.equal(noAnswer.tone, "warn");
+    assert.deepEqual(noAnswer.body, { type: "plain", text: "It went idle." });
+});
+
+test("the server's peer envelopes still hold the words their cards rely on", () => {
+    const peers = readFileSync(join(APP_ROOT, "src", "server", "peers.ts"), "utf8");
+
+    for (const words of [
+        "Question from peer session ${replyTo}",
+        "Message from peer session ${replyTo}",
+        "Peer session ${address} answered your question.",
+        "Peer session ${address} failed: its run gave up",
+        "Peer session ${address} was stopped before it answered your question.",
+        "Peer session ${address} ended without an answer to your question.",
+        "<peer-session-message>\\n${defang(message)}\\n</peer-session-message>",
+        "`peer session ${input.address}`",
+    ]) {
+        assert.ok(peers.includes(words), words);
+    }
+});

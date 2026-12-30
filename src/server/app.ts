@@ -75,6 +75,7 @@ import { ExtensionSessions } from "./extension-sessions.ts";
 import { isolatedToolBlock } from "./isolated-workspace.ts";
 import { workerCardPolicy } from "./team-tool-policy.ts";
 import { LinkedSessions } from "./linked-sessions.ts";
+import { Peers } from "./peers.ts";
 import { removeAvatar, saveAvatar } from "./avatars.ts";
 import {
     APP_ROOT,
@@ -565,6 +566,8 @@ export class PocketApp {
     readonly commands = new Commands(this);
     readonly extensionCommands = new ExtensionCommands(this);
     readonly linkedSessions = new LinkedSessions(this);
+    /** Folder peers: sessions in the same project read and message each other (`peers.ts`). */
+    readonly peers = new Peers(this);
     readonly extensionSessions = new ExtensionSessions(this);
     readonly extensionCompaction = new ExtensionCompaction(this);
     readonly collab = new Collab(this);

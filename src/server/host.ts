@@ -8,6 +8,7 @@ import type {
     DocumentReader,
     Extension,
     ModelRef,
+    Task,
     TaskId,
     Tx,
 } from "@earendil-works/pi-durable";
@@ -299,6 +300,130 @@ export interface LinkedSessionsApi {
             context: Context,
         ) => Promise<unknown>,
     ): () => void;
+}
+
+/** One peer session in the same folder, as `host.peers.list` gives it to the session that asks. */
+export interface PeerSession {
+    /** What the asking session calls it: an address of its own, never the session's id. */
+    address: string;
+    /** Only when everyone who sees the asking session sees this one too. */
+    title?: string;
+    cwd?: string;
+    branch?: string;
+    busy?: boolean;
+    waiting?: true;
+    queued?: number;
+    jobs?: number;
+    since?: number;
+    doing?: string;
+    failed?: string;
+    stopped?: NonNullable<AppEvents["run.ended"]["stop"]>;
+    step?: { text: string; at: number; eta?: number };
+    updatedAt?: number;
+    /** One line of its state for a peer: working, idle, waiting, failed, with what it does now. */
+    summary?: string;
+}
+
+/** A peer session's recent transcript, read on demand (`host.peers.read`). */
+export interface PeerTranscript {
+    address: string;
+    /** Only when everyone who sees the asking session sees this one too. */
+    title?: string;
+    state?: string;
+    text: string;
+}
+
+/** How an `ask` came back: the peer's final answer, or why it has none. */
+export type PeerReplyKind = "answer" | "failed" | "stopped" | "no-answer";
+
+/** The input of the durable task behind an `ask` (`host.peers.ask`). */
+export interface PeerAskInput {
+    target: number;
+    userId: string;
+    /** The asking session's address for the peer it asked. */
+    address: string;
+    requestId: string;
+}
+
+/** The state of the durable task behind an `ask`: wait for the peer's run to end, then report the answer. */
+export type PeerAskState =
+    | { phase: "wait" }
+    | { phase: "report"; kind: PeerReplyKind; text: string };
+
+/** What `host.peers.send` and `host.peers.ask` return once the peer took the message. */
+export interface PeerSendResult {
+    address: string;
+    /** Only when everyone who sees the asking session sees the peer too. */
+    title?: string;
+    busy: boolean;
+    queued: number;
+}
+
+/** A peer session as a browser shows it, visible to the person who asks. */
+export interface PeerView {
+    id: number;
+    title: string;
+    cwd: string;
+    branch?: string;
+    busy: boolean;
+    waiting?: true;
+    queued?: number;
+    jobs?: number;
+    since?: number;
+    doing?: string;
+    failed?: string;
+    stopped?: NonNullable<AppEvents["run.ended"]["stop"]>;
+    step?: { text: string; at: number; eta?: number };
+    updatedAt: number;
+}
+
+/** The peers of a session, and whether the session takes part and hides itself (`host.peers.view`). */
+export interface PeerListView {
+    peers: PeerView[];
+    self: { hidden: boolean; eligible: boolean };
+}
+
+/**
+ * Other top-level sessions in the same folder (`peers.ts`): each acts for the person Pi works for in the asking session,
+ * with their checks. Calls repeated with the same key act once.
+ */
+export interface PeersApi {
+    /** The peers in the same folder that the person Pi works for can see. Titles only when shared with the audience. */
+    list(source: ConversationId): Promise<PeerSession[]>;
+    /** Recent entries of a peer's transcript, by address, fenced by the caller before Pi reads it. */
+    read(
+        source: ConversationId,
+        request: { to: string; entries?: number },
+    ): Promise<PeerTranscript>;
+    /** Send a message to a peer, by address: at its next pause, or after its run with `steer: false`. */
+    send(
+        source: ConversationId,
+        request: { to: string; message: string; steer?: boolean },
+        key: string,
+    ): Promise<PeerSendResult>;
+    /** Send a question to a peer: its final answer comes back as a message when its run ends. */
+    ask(
+        source: ConversationId,
+        request: { to: string; message: string; steer?: boolean },
+        key: string,
+    ): Promise<PeerSendResult>;
+    /** Record that `source` changed `path` with edit or write; the other peer that changed it in the last hour. */
+    changed(
+        source: ConversationId,
+        path: string,
+    ): Promise<{ address: string; title?: string; at: number } | undefined>;
+    /** For a browser route: the peers of a session as one person sees them, and its own hidden state. */
+    view(source: ConversationId, personId: string): Promise<PeerListView>;
+    /** Hide or show a session in other sessions' peer lists, by a person who may steer it. */
+    setHidden(
+        source: ConversationId,
+        personId: string,
+        hidden: boolean,
+    ): Promise<{ hidden: boolean }>;
+    /** Whether a session takes part in folder peers (top-level, local folder, not PiP, not a linked worker). */
+    eligible(source: ConversationId): boolean;
+    /** The durable task behind each `ask`; the peers extension installs it. */
+    readonly task: Task<PeerAskInput, PeerAskState, null, object>;
 }
 
 /**
@@ -939,6 +1064,8 @@ export interface PocketHost {
      * @experimental In 0.14: it can change in a minor release (docs/extensions/policies/api-stability.md).
      */
     readonly linkedSessions: LinkedSessionsApi;
+    /** Session peers in the same folder (`peers.ts`). Internal: the peers module's tools and routes are the callers. */
+    readonly peers: PeersApi;
     /**
      * Ordinary sessions an extension starts (`extension-sessions.ts`): a top-level session, like New session, for the
      * person Pi works for in the source. A call repeated with its key returns the first session and sends its message

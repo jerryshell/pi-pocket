@@ -47,6 +47,8 @@ const LEAD_TOOLS = new Set([
     "read_plan",
     "write_plan",
     "team",
+    "peers",
+    "peers_send",
     "antigravity",
     "transcript_search",
     "transcript_read",

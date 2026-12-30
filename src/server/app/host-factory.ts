@@ -175,6 +175,7 @@ export function createPocketHost(
         }),
         onLimitsChanged: (listener) => app.spend.onLimitsChanged(listener),
         linkedSessions: app.linkedSessions,
+        peers: app.peers,
         sessions: app.extensionSessions,
         compaction: app.extensionCompaction,
         cwdOf: (conversationId) => app.cwdOf(conversationId),

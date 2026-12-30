@@ -286,6 +286,7 @@ test("the desktop app's launcher: a ready file, a window that signs in once, no 
                 "claude-code.ts",
                 "commandcode.ts",
                 "related-folders.ts",
+                "peers.ts",
                 "updates.ts",
             ],
             "a new profile through the desktop installer's launcher has the fork's modules and updates on",

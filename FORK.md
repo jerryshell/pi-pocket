@@ -13,7 +13,7 @@ dependencies. The vendored provider has
 
 The fork's own extension modules are on in a new profile, so its features work out of the box:
 `ConfigStore` seeds `enabledExtensions` with `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`,
-`related-folders.ts`, and `updates.ts` (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`). A clean-slate
+`peers.ts`, `related-folders.ts`, and `updates.ts` (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`). A clean-slate
 profile made before these seeds gets the missing fork modules once at start, unless the owner turned one off; a profile from before
 0.37.0 keeps its defaults (the fork modules are on there too). Fork features in core (handoff, queue modes,
 compaction, changes and history, cache miss notices, session export, AI titles) always run. Upstream features
@@ -395,6 +395,45 @@ actions, styles). Core keeps the document (`docs.ts`: `ContextFoldersDoc`), the 
 Tests: `test/context-folders.test.ts`, `test/related-folders.test.ts`, and `test/related-folders-ui.test.ts`.
 Merge: `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extensions/prompt.ts`,
 `extensions/subagents.ts`, and `reload.ts` (`ORDER`).
+
+## Session peers
+
+Top-level sessions in the same project folder know each other, read each other's recent transcript, and send each
+other messages. This is for several sessions working on one project at the same time.
+
+- A session's folder group is its normal project folder, or a worktree's source folder (`worktree.source`), so sessions
+  in the same checkout and its worktrees find each other. Linked workers, subagents, PiP, archived sessions, and
+  sandbox or remote workspace sessions do not take part.
+- `peers list` gives each peer a short opaque address (`peer-xxxxxxxx`), title when the whole audience of the asking
+  session can see it, state (working, idle, waiting, failed, stopped), what it does now, queue and background job
+  counts, branch, step, and last activity. `peers read` returns a bounded recent transcript of one peer, fenced as
+  data.
+- `peers_send` sends a one-way message (`steer: false` waits for its current run). `ask: true` makes it a question:
+  its final answer returns to the asking session as a message from that peer's address when the peer's run ends
+  (`pocket.peer-ask` durable task, `PeerCallsDoc` keys make repeats act once). Messages are queued or steered like
+  linked messages, as the person Pi works for, and are fenced as another session's request, not an order.
+- A session can hide itself from other sessions' peer lists and reads (`PeerSettingsDoc`); sessions that already
+  know its address can still message it. Each session's `edit`/`write` notes a file changed by another peer in the
+  last hour once for each pair, with that peer's address.
+- Limits: a message is 8,000 characters, a read is 24 entries (4-60) and 10,000 characters, an answer is 6,000
+  characters, a list is 40 peers, and each session may send 60 peer messages an hour (20 to the same peer). Calls are
+  kept 30 days (the newest 1,000 per session). Full limits are in `docs/extensions/reference/limits.md`.
+- In the app, a status-line item shows how many peers are in this folder and whether any work; its sheet lists them
+  with Open and a **Visible to other sessions in this folder** switch. The session menu and the session action sheet
+  open it too. Peer messages show as **Peer session** cards with the peer's title and Open when a person may see it.
+- `host.peers` is internal (`PeersApi` in `host.ts`), and the extension uses only `host` and `web` at run time.
+
+Code: `src/server/peers.ts` (core `Peers`, documents in `docs.ts`: `PeerAddressesDoc`, `PeerSettingsDoc`,
+`PeerCallsDoc`, the `pocket.peer-ask` task, and the `peers` field of `PocketHost`). Extension:
+`src/server/extensions/peers.ts` with `src/server/extensions/peers/` (browser module, styles). `room.ts` merges peer
+addresses into the view's address map for cards. Tests: `test/peers.test.ts`, peer card cases in
+`test/agent-messages.test.ts`, and the default-module lists in `test/clean-slate.test.ts`,
+`test/launcher-desktop.test.ts`, and `test/onboarding-ui.test.ts`.
+Merge: keep `peers.ts`, the extension and its browser folder, the three document definitions in `docs.ts`, `host.ts`
+(`PeersApi`), `app.ts` (`peers`), `app/host-factory.ts` (`peers`), `room.ts` (peer address map), `reload.ts`
+(`ORDER`/`TITLES`/`BUILT_IN_TOOLS`), `config.ts` (`FORK_EXTENSIONS`), `web/onboarding-screen.js` (`DEFAULT_ON`),
+and the `peers` mentions in the extension library and feature details. Also keep `plan.ts` allowing read-only `peers`
+and the Agent Teams strict-lead allow list with `peers` and `peers_send`.
 
 ## Cache miss notices
 
