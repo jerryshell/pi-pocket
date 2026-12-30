@@ -1,5 +1,5 @@
 // Oppi's tool behavior in Pi Pocket (`src/server/extensions/oppi.ts`, `src/server/local-shell.ts`): streaming output
-// shaping, timeout that leaves background jobs running, truncation with the full output file, aliases, loud argument
+// shaping, timeout that leaves most background jobs running, truncation with the full output file, aliases, loud argument
 // errors, edit diffs, named images, and the local shell's process-group behavior.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -267,7 +267,7 @@ test(
             );
             assert.match(timedOut.text, /started/);
             assert.match(timedOut.text, /timed out after 2\.0s/);
-            assert.match(timedOut.text, /background jobs it started are still running/);
+            assert.match(timedOut.text, /background jobs it started may have stopped too/);
             assert.equal(timedOut.message.isError, true);
             assert.ok(alive(first), `the background job survives the timeout: pid ${first}`);
 
@@ -293,6 +293,65 @@ test(
         }
     },
 );
+
+test("bash exposes this session's PI_* variables and drops a parent Pi session's", async (t) => {
+    const names = [
+        "PI_SESSION_ID",
+        "PI_SESSION_FILE",
+        "PI_PROVIDER",
+        "PI_MODEL",
+        "PI_REASONING_LEVEL",
+        "OPPI_SESSION_UNRELATED",
+    ];
+    const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+
+    process.env.PI_SESSION_ID = "parent-session";
+    process.env.PI_SESSION_FILE = "/parent-session.jsonl";
+    process.env.PI_PROVIDER = "parent-provider";
+    process.env.PI_MODEL = "parent-model";
+    process.env.PI_REASONING_LEVEL = "parent-level";
+    process.env.OPPI_SESSION_UNRELATED = "preserved";
+    t.after(() => {
+        for (const [name, value] of Object.entries(saved)) {
+            if (value === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = value;
+            }
+        }
+    });
+
+    const model = app.models.getModel("faux", "faux-vision");
+
+    assert.ok(model !== undefined);
+    const reasoning = model.reasoning;
+
+    model.reasoning = true;
+    t.after(() => {
+        model.reasoning = reasoning;
+    });
+
+    const session = await newSession(app);
+    const show = async () =>
+        (
+            await call(
+                "bash",
+                {
+                    command:
+                        'printf "%s|%s|%s|%s|%s|%s" "$PI_SESSION_ID" "${PI_SESSION_FILE-unset}" "$PI_PROVIDER" "$PI_MODEL" "$PI_REASONING_LEVEL" "$OPPI_SESSION_UNRELATED"',
+                },
+                session,
+            )
+        ).text;
+
+    assert.equal(await show(), `${String(session)}|unset|faux|faux-1|off|preserved`);
+
+    await app.commands.configure(session, owner(app), {
+        model: { provider: "faux", modelId: "faux-vision" },
+        thinkingLevel: "high",
+    });
+    assert.equal(await show(), `${String(session)}|unset|faux|faux-vision|high|preserved`);
+});
 
 // ---------------------------------------------------------------------------------------------
 // read, edit, write

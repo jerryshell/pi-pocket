@@ -48,6 +48,19 @@ test("an installer setup on Windows does the same, with names in any case", () =
     });
 });
 
+test("a parent Pi session's shell variables never reach agents", () => {
+    const env = {
+        PI_SESSION_ID: "parent-session",
+        PI_SESSION_FILE: "/parent-session.jsonl",
+        PI_PROVIDER: "parent-provider",
+        PI_MODEL: "parent-model",
+        PI_REASONING_LEVEL: "high",
+        A: "1",
+    };
+
+    assert.deepEqual(result(env), { A: "1" });
+});
+
 test("the person's own npm folders stay as they are", () => {
     const env = {
         NPM_CONFIG_PREFIX: "/home/a/app",

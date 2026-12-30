@@ -223,10 +223,11 @@ Pi Durable's `bash`, `read`, `edit`, and `write`:
 
 - `bash` stops after 300 seconds unless the call sets `timeout` (Menu → Extensions → Oppi tools; 0 turns the default
   off). The result says how long it ran, why it ended, and how to get more time. On a timeout, or the quiet limit,
-  only the foreground command stops; background jobs (`cmd > log 2>&1 &`, nohup, setsid) keep running. On local
-  POSIX workspaces output goes to a file, not pipes, so a background job can neither block the call nor die of
-  SIGPIPE; a Stop still kills the whole process group. Remote and isolated workspace providers keep their own
-  process handling.
+  only the foreground command stops; most background jobs (`cmd > log 2>&1 &`, nohup, setsid) keep running, though
+  one that does not ignore SIGINT (Node, for example) may stop too, and the timeout result says to check any you
+  need. On local POSIX workspaces output goes to a file, not pipes, so a background job can neither block the call
+  nor die of SIGPIPE; a Stop still kills the whole process group. Remote and isolated workspace providers keep
+  their own process handling.
 - Long output keeps the first third and last two thirds, on line boundaries, with a marker that says what was
   omitted and where the complete output is saved (`grep -n` and `sed -n` hints); carriage-return progress bars are
   collapsed; empty output says `(no output)`.
@@ -234,15 +235,23 @@ Pi Durable's `bash`, `read`, `edit`, and `write`:
   lines and bytes it wrote.
 - All four accept other harnesses' argument names (`file_path`, `cmd`, `old_string`, `timeoutSeconds`, ...) and a
   missing required argument names every parameter the tool takes.
+- The `bash` tool passes the current session's `PI_*` variables, resolved before each command (as Hugging Face's
+  Oppi does since 2026-12-28): `PI_SESSION_ID` (the Pi Pocket session id, as in `/s/<id>`), `PI_PROVIDER`,
+  `PI_MODEL`, and `PI_REASONING_LEVEL` (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`).
+  `PI_SESSION_FILE` is unset, since Pi Pocket stores sessions in `pocket.sqlite` rather than a JSONL file. Inherited
+  values from a parent Pi session are removed from agent commands (`agent-env.ts`), so a nested Pi never exposes
+  its own session as the agent's. Switching the model or reasoning level changes the next `bash` command. As in Pi,
+  the LLM `bash` tool gets them; `!` commands and `background` tasks do not.
 - PiP runs with it too: its `read` names image files (its tool list still leaves out `bash`, `edit`, and `write`).
 
 Code: `src/server/extensions/oppi.ts`, `src/server/local-shell.ts`, and the `withLocalShell` call in
-`src/server/agent-worker.ts` (`envIn`). Tests: `test/oppi-tools.test.ts`. Merge: keep `oppi.ts` in `reload.ts`
+`src/server/agent-worker.ts` (`envIn`). Tests: `test/oppi-tools.test.ts` and `test/agent-env.test.ts`. Merge: keep `oppi.ts` in `reload.ts`
 (`ORDER`, `TITLES`), `"pocket-oppi"` in `pip.ts` (`PIP_EXTENSIONS`), `withLocalShell` around the agent process's
 local `NodeExecutionEnv` in `agent-worker.ts` (with its `shellEnv`), the `quiet` stop reason through
 `agent-frames.ts`, `agent-process.ts`, and `agent-worker.ts`, the `defaultTimeout` field in `deadline.ts`
-(`PocketShellOptions`), the `pip = true` export in `oppi.ts`, and the `ownerApprovals.bash` wrap at the end of
-its `wraps`: its replacement `bash` would otherwise skip core's linked-approval check.
+(`PocketShellOptions`), the session environment in `oppi.ts` (`sessionEnv`) and the `SESSION` names removed in
+`agent-env.ts`, the `pip = true` export in `oppi.ts`, and the `ownerApprovals.bash` wrap at the end of its
+`wraps`: its replacement `bash` would otherwise skip core's linked-approval check.
 
 ## Handoff: starting a subagent
 

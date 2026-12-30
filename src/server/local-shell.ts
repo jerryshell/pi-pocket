@@ -2,8 +2,8 @@
  * Local shell execution, from Oppi's bash tool: a command's stdout and stderr go to a file, not pipes, so a background
  * job that keeps the descriptor can neither block the call nor die of SIGPIPE when the call returns. A timeout, or
  * the quiet limit's stop, ends only the foreground command: SIGINT to the process group, then SIGKILL for what is left
- * that is not a background job (a process started with `&` ignores SIGINT). An abort (Stop) or cleanup kills the
- * process group.
+ * that is not a background job (most background jobs ignore SIGINT; node does not). An abort (Stop) or cleanup kills
+ * the process group.
  *
  * Only local POSIX string commands take this path. Windows, argv commands, and other execution environments keep
  * their own behavior.
@@ -185,8 +185,8 @@ function isBackgroundJob(pid: number): boolean {
 }
 
 /**
- * Stop the foreground part of a command: SIGINT to the group (background jobs ignore it), wait for the shell to end,
- * then SIGKILL what is left of the group that is not a background job, and the shell itself.
+ * Stop the foreground part of a command: SIGINT to the group (most background jobs ignore it; node does not), wait for
+ * the shell to end, then SIGKILL what is left of the group that is not a background job, and the shell itself.
  */
 async function stopForeground(pgid: number, exited: () => boolean): Promise<void> {
     signal(-pgid, "SIGINT");

@@ -15,6 +15,14 @@ const LAUNCHER = [
     "PI_POCKET_NPM_ROLLBACK",
     "PI_POCKET_NPM_ROOT",
 ];
+/** A parent Pi session's shell variables: never a nested process's session. */
+const SESSION = [
+    "PI_SESSION_ID",
+    "PI_SESSION_FILE",
+    "PI_PROVIDER",
+    "PI_MODEL",
+    "PI_REASONING_LEVEL",
+];
 /** What the start script of an installer setup sets for the app's own npm. */
 const INSTALLER = ["NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE", "NPM_CONFIG_UPDATE_NOTIFIER"];
 /** Before the name of a variable: what the person had in it before the start script (`packaging/`) or the launcher set it. */
@@ -63,6 +71,10 @@ export function agentEnvChanges(
     }
 
     for (const name of LAUNCHER) {
+        changes[keyOf(name)] = undefined;
+    }
+
+    for (const name of SESSION) {
         changes[keyOf(name)] = undefined;
     }
 

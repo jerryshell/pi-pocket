@@ -440,7 +440,21 @@ function timeoutNote(seconds: number | undefined, background: boolean): string {
         ? "run it again with a larger timeout (seconds), or with the background tool"
         : "run it again with a larger timeout (seconds), or start it in the background (nohup CMD > log 2>&1 &)";
 
-    return `[timed out after ${span}: the command was stopped; background jobs it started are still running. If it needs longer, ${alternative}.]`;
+    return `[timed out after ${span}: the command was stopped; background jobs it started may have stopped too, so check any you need. If it needs longer, ${alternative}.]`;
+}
+
+/** The current session's PI_* variables for a bash command, resolved before each call. */
+function sessionEnv(
+    conversationId: number,
+    agent: { model?: { provider: string; modelId: string }; thinkingLevel?: string } | undefined,
+): Record<string, string> {
+    return {
+        PI_SESSION_ID: String(conversationId),
+        ...(agent?.model === undefined
+            ? {}
+            : { PI_PROVIDER: agent.model.provider, PI_MODEL: agent.model.modelId }),
+        ...(agent?.thinkingLevel === undefined ? {} : { PI_REASONING_LEVEL: agent.thinkingLevel }),
+    };
 }
 
 function wrapBash(base: ToolRegistration, web: ExtensionWeb): ToolRegistration {
@@ -450,7 +464,7 @@ function wrapBash(base: ToolRegistration, web: ExtensionWeb): ToolRegistration {
         defaultSeconds === undefined
             ? "No default timeout; pass timeout (seconds) to limit a command"
             : `Stopped after ${defaultSeconds}s unless timeout (seconds) is set`;
-    const description = `Run a bash command in a fresh shell in the working directory and return its combined stdout and stderr. ${timeoutText}. Background jobs (cmd > log 2>&1 &) keep running after the call and after a timeout. Output over ${limit} chars keeps its start and end, on line boundaries, and the full output is saved to a file.`;
+    const description = `Run a bash command in a fresh shell in the working directory and return its combined stdout and stderr. ${timeoutText}. Most background jobs (cmd > log 2>&1 &) keep running after the call and after a timeout. Output over ${limit} chars keeps its start and end, on line boundaries, and the full output is saved to a file.`;
     const parameters = obj(
         {
             command: str({ description: "Bash command to execute" }),
@@ -513,11 +527,13 @@ function wrapBash(base: ToolRegistration, web: ExtensionWeb): ToolRegistration {
         const timeoutSeconds = cap === undefined ? undefined : Math.min(cap, MAX_TIMEOUT_SECONDS);
         const maxChars = maxCharsSetting(web);
         const output = new ShapedOutput(maxChars, (text) => api.output(text));
+        const agent = await api.agent(context).catch(() => undefined);
         const execOptions: PocketShellOptions = {
             ...(timeoutSeconds === undefined ? {} : { timeout: timeoutSeconds }),
             ...(requested === undefined && timeoutSeconds !== undefined
                 ? { defaultTimeout: true }
                 : {}),
+            env: sessionEnv(api.conversationId, agent),
             spill: { afterBytes: maxChars, afterLines: SPILL_LINES },
             onOutput: (text) => output.feed(text),
         };
@@ -543,7 +559,6 @@ function wrapBash(base: ToolRegistration, web: ExtensionWeb): ToolRegistration {
             let note = result.error.message;
 
             if (result.error.code === "timeout") {
-                const agent = await api.agent(context).catch(() => undefined);
                 const background = agent?.tools.some((tool) => tool.name === "background") === true;
 
                 note = timeoutNote(timeoutSeconds, background);
