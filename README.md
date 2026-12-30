@@ -52,11 +52,12 @@ committed file, or in this repository.
      what to install and wait for my confirmation.
    - Check whether pm2 is installed (`pm2 --version`). If it is missing, ask before installing it globally
      (`npm install -g pm2`).
-   - Find Pi Pocket. Use a global install (`npm install -g pi-pocket`), a checkout with `npm install`, or an
-     existing local install. Its entry point is `bin/pi-pocket.js`: for a global install, find it under the
-     global npm root (`npm root -g`) at `pi-pocket/bin/pi-pocket.js`; for a checkout, use
-     `<checkout>/bin/pi-pocket.js`. If it is not installed, ask me which way to install it. Do not use `npx`
-     under pm2.
+   - Find Pi Pocket, or get it with git. Use an existing global install (`npm install -g pi-pocket`), an
+     existing checkout, or clone this fork: `git clone https://github.com/jerryshell/pi-pocket.git` into a
+     folder of my choice (ask me, or default to `~/pi-pocket`), then run `npm install` in it. If git is
+     missing, say so and ask before installing it. Its entry point is `bin/pi-pocket.js`: for a global
+     install, find it under the global npm root (`npm root -g`) at `pi-pocket/bin/pi-pocket.js`; for a
+     checkout, use `<checkout>/bin/pi-pocket.js`. Do not use `npx` under pm2.
    - Make sure `node` and `pm2` will be on `PATH` for the boot service. If Node comes from nvm, mise, asdf, or
      another version manager, use a system Node or make the service use the right `PATH`.
 
