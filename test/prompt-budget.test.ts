@@ -18,7 +18,9 @@ import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/
 // Saved Widget Things add the `widget` tool and the `widgets` section, about 3,000 characters.
 // 0.37.0: Agent Teams says who approves a worker's command and what an accept deletes, about 130 characters.
 // Fork: Kanban board adds its prompt section and kanban tool, about 2,500 characters.
-const LEAN_LIMIT = 26_700;
+// Fork: Kanban board's guide asks Pi to work through Todo without stopping to report and to split work across parallel
+// subagents, about 430 more characters.
+const LEAN_LIMIT = 27_300;
 const DEFAULT_LIMIT = 50_000;
 /** Pi's own tools, and the owner's AGENTS.md and skills: not Pi Pocket's to count. */
 const NOT_OURS = new Set(["read", "bash", "edit", "write", "project_context", "skills"]);

@@ -425,6 +425,11 @@ test("the kanban tool adds, claims Todo from the top, updates, completes, moves,
     assert.match(sections.kanban ?? "", /belongs to this session/i);
     assert.match(sections.kanban ?? "", /Todo/);
     assert.match(sections.kanban ?? "", /subagent/i);
+    assert.match(sections.kanban ?? "", /keep claiming and completing cards from Todo/);
+    assert.match(sections.kanban ?? "", /do not answer to report after one or a few cards/);
+    assert.match(sections.kanban ?? "", /Prefer splitting work over doing it serially/);
+    assert.match(sections.kanban ?? "", /start a subagent for each in parallel/);
+    assert.match(sections.kanban ?? "", /break it into separate cards/);
     assert.ok(tools.includes("kanban"));
 
     let columns = await board("owner", id);
@@ -485,6 +490,8 @@ test("the kanban tool adds, claims Todo from the top, updates, completes, moves,
         columns.doing!.some((card) => card.id === firstCard.id),
         false,
     );
+    // Todo was empty: nothing tells Pi to keep claiming.
+    assert.doesNotMatch((await modelTexts(app, id)).join("\n"), /Todo still has/);
 
     await say(
         app,
@@ -494,6 +501,13 @@ test("the kanban tool adds, claims Todo from the top, updates, completes, moves,
     columns = await board("owner", id);
     assert.equal(columns.todo![0]!.id, firstCard.id);
     assert.equal(columns.todo![0]!.doneAt, undefined);
+
+    // Todo still has a card: the reply tells Pi to claim it when this session is working the board.
+    await say(app, id, `CALL: {"action":"complete","id":"${secondCard.id}"}`);
+    const nudged = (await modelTexts(app, id)).join("\n");
+
+    assert.match(nudged, /Todo still has 1 card/);
+    assert.match(nudged, /claim the top one with kanban action claim/);
 
     await say(app, id, 'CALL: {"action":"list","column":"todo"}');
     const listed = (await modelTexts(app, id)).join("\n");

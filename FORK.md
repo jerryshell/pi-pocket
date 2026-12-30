@@ -107,17 +107,27 @@ session's board always belongs to that session's folder and project.
   a tab per column on phones so nothing scrolls sideways. Each column keeps its heading and scrolls its own cards, so
   a long list never pushes the other columns away. With no session open, the page says boards are per session. Each
   card is one line; the plus button on a column opens an add field that stays open for the next card (leaving it
-  closes it, or Esc), and a card opens a sheet to edit its title and notes, move it between columns, reorder it
-  within a column (top, up, down), see who claimed or completed it, open the claiming session, or delete it (two
-  taps). Cards update live in every open tab of that session; steerers can change the board, viewers read it.
+  closes it, or Esc), and cards drag with the pointer (6 px before a mouse drag; touch holds first so the column still
+  scrolls), showing a same-height slot and a floating copy, to reorder within a column or drop into another column
+  (including an empty one). A card opens a sheet to edit its title and notes, move it between columns, reorder it
+  within a column (top, up, down; the keyboard path), see who claimed or completed it, open the claiming session, or
+  delete it (two taps). Cards update live in every open tab of that session; steerers can change the board, viewers
+  read it.
 - The `kanban` tool gives Pi and its subagents the whole current session board: `list`, `get`, `add`, `update`,
-  `move`, `claim`, `complete` (with optional result notes), and `delete`. `claim` takes the top card of Todo (or a
-  named card there) atomically, moves it to the top of Doing, and records Pi and the claiming session. Cards keep at
-  most 500 per board, 200 characters in a title, and 8000 in notes.
+  `move`, `claim`, `complete` (with optional result notes), and `delete`. `move` (and PATCH on a card) also accepts
+  `position: {before: cardId}` or `{after: cardId}` to drop next to a card in the target column, alongside
+  top|bottom|up|down. `claim` takes the top card of Todo (or a named card there) atomically, moves it to the top of
+  Doing, and records Pi and the claiming session. Cards keep at most 500 per board, 200 characters in a title, and
+  8000 in notes.
 - The `kanban` prompt section tells Pi that the board belongs to its session, to claim the top card when it is idle
-  (no waiting request, or in a loop), to work on independent cards in parallel with subagents (each told its card id
-  and to keep it in Doing with notes), otherwise to work sequentially, and to freely add, edit, move, reopen, or
-  delete cards.
+  (no waiting request, or in a loop), and that a person's request to start or work through the board is the work: Pi
+  keeps claiming and completing Todo cards (sequentially or in parallel with subagents) until Todo is empty, the
+  next card is blocked, or the person stops it, and does not end its turn to report after one or a few cards. It also
+  prefers splitting work over doing it serially: independent cards go to a subagent each in parallel (each told its
+  card id and to keep it in Doing with notes), a large card or one with independent parts is broken into separate cards
+  in Todo or Doing with a subagent per part, and cards or parts run one at a time only when they touch the same files
+  or must keep an order. Pi may freely add, edit, move, reopen, or delete cards. The `complete` reply repeats the
+  reminder whenever Todo still has cards.
 - Cards live in `x.kanban.session-board`, a conversation-scoped document on the top-level session (ordered id lists
   per column plus card records), so they follow that session and survive restarts. `host.rootOf` (internal, in
   `host.ts` and `app/host-factory.ts`) maps a subagent to its session's board. Routes under `/api/x/kanban/` name
@@ -128,7 +138,7 @@ session's board always belongs to that session's folder and project.
 Code: `src/server/extensions/kanban.ts` and `src/server/extensions/kanban/` (`index.js`, `style.css`), seeded in
 `config.ts` (`FORK_EXTENSIONS`) and registered in `reload.ts` (`ORDER`, `TITLES`, `BUILT_IN_TOOLS`), with its library
 line and feature details in `web/sheets/extension-library-model.js` and `web/feature-details.js`. Tests:
-`test/kanban.test.ts` and `test/kanban-ui.test.ts`.
+`test/kanban.test.ts`, `test/kanban-drag.test.ts`, `test/kanban-ui.test.ts`, and `test/kanban-drag-ui.test.ts`.
 
 Merge: keep `kanban.ts` in `reload.ts` (`ORDER`, `TITLES`, `BUILT_IN_TOOLS`) and in `config.ts` (`FORK_EXTENSIONS`);
 keep `host.rootOf` in `src/server/host.ts`, `src/server/app/host-factory.ts`, and `test/public-types.ts`; keep its

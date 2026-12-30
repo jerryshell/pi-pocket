@@ -10,6 +10,10 @@ const LABELS = {
     doing: "Doing",
     done: "Done",
 };
+/** A pointer must move this far before a card drags, and touch must hold still this long first so the column scrolls. */
+const DRAG_PX = 6;
+const LONG_PRESS_MS = 300;
+const SCROLL_EDGE = 28;
 
 /** A board rail icon: four columns of cards. */
 const BOARD_PATH =
@@ -75,13 +79,21 @@ export default function setup(pocket) {
     let told = false;
     const listeners = new Set();
     let railButton = null;
+    /** The card drag that is showing (its id and drop slot), the pointer gesture that drives it, and its click guard. */
+    let drag = null;
+    let gesture = null;
+    let suppressClick = false;
+    let suppressTimer = 0;
 
-    function changed() {
-        syncRail();
-
+    function redraw() {
         for (const listener of [...listeners]) {
             listener();
         }
+    }
+
+    function changed() {
+        syncRail();
+        redraw();
     }
 
     function pendingCount() {
@@ -193,6 +205,543 @@ export default function setup(pocket) {
         return null;
     }
 
+    function armSuppressClick() {
+        suppressClick = true;
+        clearTimeout(suppressTimer);
+        suppressTimer = setTimeout(() => {
+            suppressClick = false;
+        }, 300);
+    }
+
+    function swallowClick(event) {
+        if (!suppressClick) {
+            return false;
+        }
+
+        suppressClick = false;
+        clearTimeout(suppressTimer);
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+
+        return true;
+    }
+
+    /** The column and insertion index under a pointer, among the cards that are not the dragged one. */
+    function targetAt(clientX, clientY, ignoreId) {
+        const columns = [...document.querySelectorAll(".kanban-page .kanban-col")].filter(
+            (each) => {
+                const rect = each.getBoundingClientRect();
+
+                return rect.width > 0 && rect.height > 0;
+            },
+        );
+
+        if (columns.length === 0) {
+            return null;
+        }
+
+        let best = null;
+        let bestScore = Infinity;
+
+        for (const each of columns) {
+            const rect = each.getBoundingClientRect();
+            const dx =
+                clientX < rect.left
+                    ? rect.left - clientX
+                    : clientX > rect.right
+                      ? clientX - rect.right
+                      : 0;
+            const dy =
+                clientY < rect.top
+                    ? rect.top - clientY
+                    : clientY > rect.bottom
+                      ? clientY - rect.bottom
+                      : 0;
+            const cx = (rect.left + rect.right) / 2;
+            const cy = (rect.top + rect.bottom) / 2;
+            const score = dx * 10000 + dy * 100 + Math.hypot(clientX - cx, clientY - cy) * 0.001;
+
+            if (score < bestScore) {
+                bestScore = score;
+                best = each;
+            }
+        }
+
+        if (best === null) {
+            return null;
+        }
+
+        const column = best.dataset.column;
+
+        if (typeof column !== "string" || !COLUMNS.includes(column)) {
+            return null;
+        }
+
+        const list = best.querySelector(".kanban-cards");
+
+        if (list === null) {
+            return { column, index: 0 };
+        }
+
+        let index = 0;
+
+        for (const child of list.children) {
+            if (!child.classList.contains("kanban-card") || child.dataset.card === ignoreId) {
+                continue;
+            }
+
+            const rect = child.getBoundingClientRect();
+
+            if (clientY > rect.top + rect.height / 2) {
+                index += 1;
+            } else {
+                break;
+            }
+        }
+
+        return { column, index };
+    }
+
+    function placeGhost(current, clientX, clientY) {
+        if (current.ghost === null) {
+            return;
+        }
+
+        const x = clientX - current.grabX;
+        const y = clientY - current.grabY;
+
+        current.ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    }
+
+    function showTarget(current, clientX, clientY) {
+        if (drag === null) {
+            return;
+        }
+
+        const target = targetAt(clientX, clientY, current.cardId);
+
+        if (
+            target !== null &&
+            (target.column !== drag.targetColumn || target.index !== drag.targetIndex)
+        ) {
+            drag = { ...drag, targetColumn: target.column, targetIndex: target.index };
+            redraw();
+        }
+    }
+
+    function updatePointer(current, clientX, clientY) {
+        current.lastX = clientX;
+        current.lastY = clientY;
+        placeGhost(current, clientX, clientY);
+        showTarget(current, clientX, clientY);
+    }
+
+    function autoScroll() {
+        const current = gesture;
+
+        if (current === null || !current.active || drag === null) {
+            return;
+        }
+
+        const column = document.querySelector(`.kanban-col[data-column="${drag.targetColumn}"]`);
+        const list = column?.querySelector(".kanban-cards") ?? null;
+
+        if (list !== null) {
+            const rect = list.getBoundingClientRect();
+            const insideX = current.lastX >= rect.left - 16 && current.lastX <= rect.right + 16;
+            let delta = 0;
+
+            if (
+                insideX &&
+                current.lastY >= rect.top - 24 &&
+                current.lastY < rect.top + SCROLL_EDGE
+            ) {
+                delta = -Math.min(12, Math.max(2, (rect.top + SCROLL_EDGE - current.lastY) / 2));
+            } else if (
+                insideX &&
+                current.lastY > rect.bottom - SCROLL_EDGE &&
+                current.lastY <= rect.bottom + 24
+            ) {
+                delta = Math.min(
+                    12,
+                    Math.max(2, (current.lastY - (rect.bottom - SCROLL_EDGE)) / 2),
+                );
+            }
+
+            if (delta !== 0) {
+                const before = list.scrollTop;
+                const max = Math.max(0, list.scrollHeight - list.clientHeight);
+
+                list.scrollTop = Math.max(0, Math.min(max, before + delta));
+
+                if (list.scrollTop !== before) {
+                    showTarget(current, current.lastX, current.lastY);
+                }
+            }
+        }
+
+        current.frame = requestAnimationFrame(autoScroll);
+    }
+
+    function activateGesture(current, event) {
+        if (gesture !== current || current.active) {
+            return;
+        }
+
+        if (!current.el.isConnected) {
+            finishGesture(current, null);
+
+            return;
+        }
+
+        if (event !== null && event !== undefined) {
+            current.lastX = event.clientX;
+            current.lastY = event.clientY;
+        }
+
+        current.active = true;
+
+        if (current.timer !== 0) {
+            clearTimeout(current.timer);
+            current.timer = 0;
+        }
+
+        const rect = current.rect;
+        const ghost = current.el.cloneNode(true);
+
+        ghost.classList.add("kanban-drag-ghost", `kanban-${current.column}`);
+        ghost.removeAttribute("title");
+        ghost.removeAttribute("data-card");
+        ghost.setAttribute("aria-hidden", "true");
+        ghost.setAttribute("tabindex", "-1");
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+        document.body.appendChild(ghost);
+        current.ghost = ghost;
+        document.body.classList.add("kanban-dragging");
+
+        if (current.surface !== null && typeof current.surface.setPointerCapture === "function") {
+            try {
+                current.surface.setPointerCapture(current.pointerId);
+            } catch {
+                // A synthetic pointer has no capture.
+            }
+        }
+
+        drag = {
+            id: current.cardId,
+            fromColumn: current.column,
+            fromIndex: current.index,
+            targetColumn: current.column,
+            targetIndex: current.index,
+            width: rect.width,
+            height: rect.height,
+        };
+        placeGhost(current, current.lastX, current.lastY);
+
+        const target = targetAt(current.lastX, current.lastY, current.cardId);
+
+        if (target !== null) {
+            drag = { ...drag, targetColumn: target.column, targetIndex: target.index };
+        }
+
+        redraw();
+        current.frame = requestAnimationFrame(autoScroll);
+    }
+
+    function finishGesture(current, result) {
+        if (gesture !== current) {
+            return;
+        }
+
+        if (current.timer !== 0) {
+            clearTimeout(current.timer);
+            current.timer = 0;
+        }
+
+        if (current.frame !== 0) {
+            cancelAnimationFrame(current.frame);
+            current.frame = 0;
+        }
+
+        window.removeEventListener("pointermove", current.onMove);
+        window.removeEventListener("pointerup", current.onUp);
+        window.removeEventListener("pointercancel", current.onCancel);
+        window.removeEventListener("blur", current.onBlur);
+        window.removeEventListener("keydown", current.onKey);
+
+        if (current.touch) {
+            window.removeEventListener("touchmove", current.onTouchMove);
+            window.removeEventListener("contextmenu", current.onMenu);
+        }
+
+        if (
+            current.surface !== null &&
+            typeof current.surface.releasePointerCapture === "function"
+        ) {
+            try {
+                if (
+                    typeof current.surface.hasPointerCapture !== "function" ||
+                    current.surface.hasPointerCapture(current.pointerId)
+                ) {
+                    current.surface.releasePointerCapture(current.pointerId);
+                }
+            } catch {
+                // The pointer ended before its capture did.
+            }
+        }
+
+        if (current.ghost !== null) {
+            current.ghost.remove();
+            current.ghost = null;
+        }
+
+        document.body.classList.remove("kanban-dragging");
+        const active = current.active;
+
+        gesture = null;
+
+        if (active) {
+            drag = null;
+            redraw();
+
+            if (result !== null) {
+                void commitDrop(result);
+            }
+        }
+    }
+
+    function pressCard(event, card, column, at) {
+        if (event.button !== 0 || gesture !== null || session === null) {
+            return;
+        }
+
+        const el = event.currentTarget;
+        const rect = el.getBoundingClientRect();
+
+        if (rect.width === 0 || rect.height === 0) {
+            return;
+        }
+
+        suppressClick = false;
+        clearTimeout(suppressTimer);
+
+        const current = {
+            pointerId: event.pointerId,
+            touch: event.pointerType === "touch",
+            cardId: card.id,
+            column,
+            index: at,
+            el,
+            rect,
+            startX: event.clientX,
+            startY: event.clientY,
+            lastX: event.clientX,
+            lastY: event.clientY,
+            grabX: event.clientX - rect.left,
+            grabY: event.clientY - rect.top,
+            active: false,
+            ghost: null,
+            frame: 0,
+            timer: 0,
+            surface: el.closest(".kanban-page"),
+            onMove: null,
+            onUp: null,
+            onCancel: null,
+            onBlur: null,
+            onKey: null,
+            onTouchMove: null,
+            onMenu: null,
+        };
+
+        const onMove = (moveEvent) => {
+            if (gesture !== current) {
+                return;
+            }
+
+            if (moveEvent.pointerId !== undefined && moveEvent.pointerId !== current.pointerId) {
+                return;
+            }
+
+            if (!current.active) {
+                const dx = moveEvent.clientX - current.startX;
+                const dy = moveEvent.clientY - current.startY;
+
+                if (Math.hypot(dx, dy) <= DRAG_PX) {
+                    return;
+                }
+
+                if (current.touch) {
+                    finishGesture(current, null);
+                    armSuppressClick();
+
+                    return;
+                }
+
+                activateGesture(current, moveEvent);
+
+                return;
+            }
+
+            moveEvent.preventDefault?.();
+            updatePointer(current, moveEvent.clientX, moveEvent.clientY);
+        };
+
+        const onUp = (upEvent) => {
+            if (gesture !== current) {
+                return;
+            }
+
+            if (upEvent.pointerId !== undefined && upEvent.pointerId !== current.pointerId) {
+                return;
+            }
+
+            if (!current.active) {
+                finishGesture(current, null);
+
+                return;
+            }
+
+            upEvent.preventDefault?.();
+            updatePointer(current, upEvent.clientX, upEvent.clientY);
+
+            const result =
+                drag === null
+                    ? null
+                    : { id: current.cardId, column: drag.targetColumn, index: drag.targetIndex };
+
+            finishGesture(current, result);
+            armSuppressClick();
+        };
+
+        const onCancel = (cancelEvent) => {
+            if (gesture !== current) {
+                return;
+            }
+
+            if (
+                cancelEvent.pointerId !== undefined &&
+                cancelEvent.pointerId !== current.pointerId
+            ) {
+                return;
+            }
+
+            const active = current.active;
+
+            finishGesture(current, null);
+
+            if (active) {
+                armSuppressClick();
+            }
+        };
+
+        const onBlur = () => {
+            if (gesture === current) {
+                const active = current.active;
+
+                finishGesture(current, null);
+
+                if (active) {
+                    armSuppressClick();
+                }
+            }
+        };
+
+        const onKey = (keyEvent) => {
+            if (gesture !== current || keyEvent.key !== "Escape" || keyEvent.isComposing) {
+                return;
+            }
+
+            keyEvent.preventDefault();
+            const active = current.active;
+
+            finishGesture(current, null);
+
+            if (active) {
+                armSuppressClick();
+            }
+        };
+
+        const onTouchMove = (touchEvent) => {
+            if (gesture === current && current.active) {
+                touchEvent.preventDefault();
+            }
+        };
+
+        const onMenu = (menuEvent) => {
+            if (gesture === current) {
+                menuEvent.preventDefault();
+            }
+        };
+
+        current.onMove = onMove;
+        current.onUp = onUp;
+        current.onCancel = onCancel;
+        current.onBlur = onBlur;
+        current.onKey = onKey;
+        current.onTouchMove = onTouchMove;
+        current.onMenu = onMenu;
+        gesture = current;
+        window.addEventListener("pointermove", onMove, { passive: false });
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
+        window.addEventListener("blur", onBlur);
+        window.addEventListener("keydown", onKey);
+
+        if (current.touch) {
+            window.addEventListener("touchmove", onTouchMove, { passive: false });
+            window.addEventListener("contextmenu", onMenu);
+            current.timer = setTimeout(() => {
+                current.timer = 0;
+
+                if (gesture === current && !current.active) {
+                    activateGesture(current, null);
+                }
+            }, LONG_PRESS_MS);
+        }
+    }
+
+    async function commitDrop({ id, column, index }) {
+        if (session === null) {
+            return;
+        }
+
+        const found = cardIn(id);
+
+        if (found === null) {
+            return;
+        }
+
+        if (found.column === column && found.at === index) {
+            return;
+        }
+
+        const others = board[column].filter((card) => card.id !== id);
+        const at = Math.max(0, Math.min(index, others.length));
+        const position =
+            at === 0 ? "top" : at >= others.length ? "bottom" : { before: others[at].id };
+        const next = emptyBoard();
+
+        for (const each of COLUMNS) {
+            next[each] = board[each].filter((card) => card.id !== id);
+        }
+
+        const previous = board;
+
+        next[column].splice(at, 0, { ...found.card, column });
+        board = next;
+        changed();
+
+        try {
+            await moveCard(id, found.column === column ? undefined : column, position);
+        } catch (failure) {
+            board = previous;
+            changed();
+            pocket.notify("warning", `Kanban: ${failure?.message ?? "Could not move the card"}`);
+            await load().catch(() => {});
+        }
+    }
+
     function useBoard() {
         const [, bump] = useState(0);
 
@@ -209,6 +758,10 @@ export default function setup(pocket) {
     pocket.onConversation((id) => {
         if (id === session) {
             return;
+        }
+
+        if (gesture !== null) {
+            finishGesture(gesture, null);
         }
 
         session = id;
@@ -240,6 +793,11 @@ export default function setup(pocket) {
 
     document.addEventListener("visibilitychange", back);
     pocket.onDispose(() => document.removeEventListener("visibilitychange", back));
+    pocket.onDispose(() => {
+        if (gesture !== null) {
+            finishGesture(gesture, null);
+        }
+    });
 
     const copy = (card) => ({ ...card });
 
@@ -315,7 +873,7 @@ export default function setup(pocket) {
         </form>`;
     }
 
-    function CardRow({ card }) {
+    function CardRow({ card, column, at, canEdit }) {
         const files = card.attachments?.length ?? 0;
         const notes = [...(card.notes ?? "")];
         const preview =
@@ -327,7 +885,14 @@ export default function setup(pocket) {
             type="button"
             data-card=${card.id}
             title=${tip}
-            onClick=${() => pocket.openSheet("task", { id: card.id })}
+            onPointerDown=${canEdit ? (event) => pressCard(event, card, column, at) : undefined}
+            onClick=${(event) => {
+                if (swallowClick(event)) {
+                    return;
+                }
+
+                pocket.openSheet("task", { id: card.id });
+            }}
         >
             <span class="kanban-card-title" dir="auto">${card.title}</span>
             ${
@@ -343,8 +908,49 @@ export default function setup(pocket) {
         const canEdit = pocket.me()?.role !== "viewer";
         const cards = board[column];
         const [adding, setAdding] = useState(false);
+        const shown = drag === null ? cards : cards.filter((card) => card.id !== drag.id);
+        const dropAt = drag !== null && drag.targetColumn === column ? drag.targetIndex : -1;
+        const rows = [];
 
-        return html`<section class=${`kanban-col kanban-${column}`} aria-label=${LABELS[column]}>
+        shown.forEach((card, at) => {
+            if (at === dropAt) {
+                rows.push(
+                    html`<div
+                        key=${`drop-${column}`}
+                        class="kanban-drop-slot"
+                        style=${`height:${drag.height}px`}
+                        aria-hidden="true"
+                    ></div>`,
+                );
+            }
+
+            rows.push(
+                html`<${CardRow}
+                    key=${card.id}
+                    card=${card}
+                    column=${column}
+                    at=${at}
+                    canEdit=${canEdit}
+                />`,
+            );
+        });
+
+        if (dropAt >= shown.length && dropAt >= 0) {
+            rows.push(
+                html`<div
+                    key=${`drop-${column}`}
+                    class="kanban-drop-slot"
+                    style=${`height:${drag.height}px`}
+                    aria-hidden="true"
+                ></div>`,
+            );
+        }
+
+        return html`<section
+            class=${`kanban-col kanban-${column}`}
+            data-column=${column}
+            aria-label=${LABELS[column]}
+        >
             <header class="kanban-col-head">
                 <h3>${LABELS[column]}</h3>
                 ${cards.length > 0 && html`<span class="kanban-count">${cards.length}</span>`}
@@ -367,15 +973,21 @@ export default function setup(pocket) {
                 adding &&
                 html`<${AddCard} column=${column} onDone=${() => setAdding(false)} />`
             }
-            <div class="kanban-cards">
-                ${cards.map((card) => html`<${CardRow} key=${card.id} card=${card} />`)}
-            </div>
+            <div class="kanban-cards">${rows}</div>
         </section>`;
     }
 
     function BoardPage() {
         useBoard();
         const [active, setActive] = useState("inbox");
+
+        useEffect(() => {
+            return () => {
+                if (gesture !== null) {
+                    finishGesture(gesture, null);
+                }
+            };
+        }, []);
 
         if (session === null) {
             return html`<div class="kanban-page kanban-empty-state">
