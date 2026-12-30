@@ -52,12 +52,11 @@ committed file, or in this repository.
      what to install and wait for my confirmation.
    - Check whether pm2 is installed (`pm2 --version`). If it is missing, ask before installing it globally
      (`npm install -g pm2`).
-   - Find Pi Pocket, or get it with git. Use an existing global install (`npm install -g pi-pocket`), an
-     existing checkout, or clone this fork: `git clone https://github.com/jerryshell/pi-pocket.git` into a
-     folder of my choice (ask me, or default to `~/pi-pocket`), then run `npm install` in it. If git is
-     missing, say so and ask before installing it. Its entry point is `bin/pi-pocket.js`: for a global
-     install, find it under the global npm root (`npm root -g`) at `pi-pocket/bin/pi-pocket.js`; for a
-     checkout, use `<checkout>/bin/pi-pocket.js`. Do not use `npx` under pm2.
+   - Get Pi Pocket from this fork: `git clone https://github.com/jerryshell/pi-pocket.git` into a folder of
+     my choice (ask me, or default to `~/pi-pocket`), then run `npm install` in it. If the folder already
+     holds this fork's checkout, reuse it (`git remote -v` shows the URL). Always use this fork, not the
+     upstream `pi-pocket` npm package or another repository. If git is missing, say so and ask before
+     installing it. The entry point is `<checkout>/bin/pi-pocket.js`. Do not use `npx` under pm2.
    - Make sure `node` and `pm2` will be on `PATH` for the boot service. If Node comes from nvm, mise, asdf, or
      another version manager, use a system Node or make the service use the right `PATH`.
 
@@ -104,12 +103,10 @@ committed file, or in this repository.
 5. Show me how to use and update it:
    - Give me the final `pm2 status` output, the URL, and the commands to view logs (`pm2 logs pi-pocket`),
      restart (`pm2 restart pi-pocket`), and stop (`pm2 stop pi-pocket`).
-   - To update a global install: `npm install -g pi-pocket@latest`, then `pm2 restart pi-pocket`.
-   - To update a git checkout: stop the process, back up the data folder, run `git pull` and `npm install`,
+   - To update the checkout: stop the process, back up the data folder, run `git pull` and `npm install`,
      then restart (`pm2 restart pi-pocket`; if you deleted the process, start it again with the same
-     arguments). The app's Menu → Update Pi Pocket can also update a supported checkout or writable global
-     install and restart; verify it came back. After any change to the pm2 arguments, delete and recreate the
-     process, then run `pm2 save` again.
+     arguments). The app's Menu → Update Pi Pocket can also update the checkout and restart; verify it came
+     back. After any change to the pm2 arguments, delete and recreate the process, then run `pm2 save` again.
    - Report what you could not verify.
 ```
 
