@@ -8,6 +8,8 @@ import { assistantEnabled, openAssistant } from "./assistant-mode.js";
 import { Avatar, folderColor, initials } from "./avatar.js";
 import { goBack, goHome, routeUnder, useBack } from "./back.js";
 import {
+    moduleSheetReady,
+    openModuleSheet,
     sessionActions,
     sessionChips,
     sessionFilters,
@@ -3013,6 +3015,23 @@ function AllSessions({ compact = false, explorer = null, canFind = false, inert 
         setArchived(chosen, !restoring);
     };
 
+    const deleteChosen = () => {
+        const ids = chosen;
+
+        clearSelection();
+        openModuleSheet("session-cleanup", "delete-session", {
+            sessions: ids,
+            onDeleted: (removed) => {
+                if (
+                    store.state.conversationId !== null &&
+                    removed.includes(store.state.conversationId)
+                ) {
+                    navigate(null);
+                }
+            },
+        });
+    };
+
     const allPinned = chosen.length > 0 && chosen.every((id) => pinned.includes(id));
 
     const pinChosen = () => {
@@ -4157,6 +4176,13 @@ function AllSessions({ compact = false, explorer = null, canFind = false, inert 
                     canSteer() &&
                     html`<button class="button" onClick=${archiveChosen}>
                         ${restoring ? "Unarchive" : "Archive"}
+                    </button>`
+                }
+                ${
+                    me?.role === "owner" &&
+                    moduleSheetReady("session-cleanup", "delete-session") &&
+                    html`<button class="button danger" onClick=${deleteChosen}>
+                        Delete
                     </button>`
                 }
                 ${

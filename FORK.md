@@ -394,11 +394,27 @@ Merge: `src/launcher/main.ts`, `npm-install.ts`, `onnx-runtime.ts`, `extensions/
 
 ## Session removal's links
 
-Sessions leave through Session cleanup, as upstream has it. One edge is the fork's. A session that the removed one
-started stays, without a `linkedFrom` that points at a session that is gone.
+Sessions leave through Session cleanup, as upstream has it. Upstream requires a session to be archived before it
+leaves; the fork changes that, and adds two edges of its own.
 
-Code: `session-cleanup.ts` (`#removeOne`). Tests: `test/session-cleanup.test.ts`.
-Merge: `session-cleanup.ts`.
+- **Deleting a session at once.** The owner deletes any session, archived or not, from its session sheet (**Delete
+  permanently…**, also in the right-click menu) or from the selection bar (**Delete**, for selected sessions). The
+  small `delete-session` sheet of the `session-cleanup` browser module plans the sessions by id, shows their titles,
+  what files and artifact versions go immediately, and why a session stays (with the button disabled when nothing can
+  go). Deletion removes the files and artifact versions right away, then automatically calls `schedulePurge` with
+  `compact: false` (ignoring "no removed sessions waiting"); the conversation records are cleared from
+  `pocket.sqlite` on the next server restart, which the app does not do by itself. One session deletes synchronously;
+  more use the `{async: true}` job. Deleting the open session returns the app to the home screen. Core's `#plan` has
+  no "Archive it first." block, and `#removeOne` rejects only a missing or PiP session, plus the usual busy and
+  worktree guards. `cleanUp()` (worktree removal), the `olderThanDays` list, worktree inventory, and automatic
+  worktree cleanup still act only on archived sessions.
+- A session that the removed one started stays, without a `linkedFrom` that points at a session that is gone.
+
+Code: `session-cleanup.ts` (`#plan`, `#removeOne`), `src/server/extensions/session-cleanup/index.js`
+(`DeleteSessionSheet`, `DeleteConfirm`), `web/sheets/session.js`, and `web/sessions.js`. Tests:
+`test/session-cleanup.test.ts` and `test/delete-session-ui.test.ts`.
+Merge: `session-cleanup.ts`, `src/server/extensions/session-cleanup/index.js`, `web/sheets/session.js`, and
+`web/sessions.js`.
 
 ## AI session titles
 

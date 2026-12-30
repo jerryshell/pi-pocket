@@ -385,7 +385,6 @@ test("removing an archived session retires its artifacts, not assets another ses
     const index = await app.harness.snapshot(ArtifactsDoc, id, context);
     const own = index!.items.demo!.versions[0]!.assets!["old.txt"]!.hash;
 
-    assert.equal(JSON.parse((await remove()).text).outcomes[0].done, false, "archive first");
     await app.commands.updateSession(id, owner(app), { archived: true });
     await app.commands.updateSession(other, owner(app), { archived: true });
     const clean = await call(me, "POST", "/api/x/session-cleanup/clean-up", { ids: [id] });

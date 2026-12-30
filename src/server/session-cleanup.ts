@@ -736,22 +736,19 @@ export class SessionCleanup {
                 );
             });
         const busy = tree.some((each) => app.isBusy(each));
-        const blocked =
-            meta.archived !== true
-                ? "Archive it first."
-                : pendingRelease
-                  ? "Its worktree is awaiting automatic release recovery. Restart the server or wait for recovery first."
-                  : busy
-                    ? "Pi is working in it. Stop it first."
-                    : worktree?.state === "busy"
-                      ? "Pi is working in its worktree. Stop it first."
-                      : worktree?.state === "changes"
-                        ? "Its worktree has uncommitted changes. Commit or discard them first."
-                        : worktree?.state === "env"
-                          ? ENV_STAYS
-                          : noEligibleHeir
-                            ? NO_ELIGIBLE_HEIR
-                            : unverified;
+        const blocked = pendingRelease
+            ? "Its worktree is awaiting automatic release recovery. Restart the server or wait for recovery first."
+            : busy
+              ? "Pi is working in it. Stop it first."
+              : worktree?.state === "busy"
+                ? "Pi is working in its worktree. Stop it first."
+                : worktree?.state === "changes"
+                  ? "Its worktree has uncommitted changes. Commit or discard them first."
+                  : worktree?.state === "env"
+                    ? ENV_STAYS
+                    : noEligibleHeir
+                      ? NO_ELIGIBLE_HEIR
+                      : unverified;
 
         let dbBytes = 0;
 
@@ -1262,8 +1259,8 @@ export class SessionCleanup {
             const sessions = await tx.doc(SessionsDoc);
             const meta = sessions.items[String(id)];
 
-            if (meta?.archived !== true || meta.pip !== undefined) {
-                throw new HttpError(409, "It is not archived.");
+            if (meta === undefined || meta.pip !== undefined) {
+                throw new HttpError(409, "There is no such session.");
             }
 
             if (hasPendingWorktreeRelease(meta)) {

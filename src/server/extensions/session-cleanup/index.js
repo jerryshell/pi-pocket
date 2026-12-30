@@ -43,6 +43,11 @@ const stays = (count) =>
         ? "Its files and artifact versions are deleted right away; its durable transcript rows stay in pocket.sqlite until you schedule a purge and restart the server to erase them and reclaim space (rows needed by a live fork stay until that fork is removed too). This cannot be undone."
         : "Their files and artifact versions are deleted right away; their durable transcript rows stay in pocket.sqlite until you schedule a purge and restart the server to erase them and reclaim space (rows needed by live forks stay until those forks are removed too). This cannot be undone.";
 
+const deleteStays = (count) =>
+    count === 1
+        ? "Its conversation records stay in pocket.sqlite until the next server restart. A database purge is scheduled automatically after deletion; restart the server from Menu → Restart server to clear them (rows a live fork still reads stay until that fork is removed too). This cannot be undone."
+        : "Their conversation records stay in pocket.sqlite until the next server restart. A database purge is scheduled automatically after deletion; restart the server from Menu → Restart server to clear them (rows live forks still read stay until those forks are removed too). This cannot be undone.";
+
 /** The one state and sentence of a released worktree; undefined for any other. */
 function releaseOf(release) {
     if (typeof release?.stays === "string") {
@@ -152,15 +157,22 @@ function branchOwnershipLabel(ownership) {
 
 /** What a removal frees: the clean worktree, the uploads no fork reads, the logs, and its database rows. */
 function freed(plan) {
+    return filesFreed(plan) + (plan.dbBytes ?? 0);
+}
+
+/** The files a removal deletes right away, without the database rows that wait for a purge. */
+function filesFreed(plan) {
     return (
         (plan.worktree?.state === "clean" || plan.worktree?.state === "background"
             ? plan.worktree.bytes
             : 0) +
         (plan.uploads.removableBytes ?? (plan.uploads.kept ? 0 : plan.uploads.bytes)) +
-        plan.logs +
-        (plan.dbBytes ?? 0)
+        plan.logs
     );
 }
+
+const removableUploads = (plan) =>
+    plan.uploads.removableBytes ?? (plan.uploads.kept ? 0 : plan.uploads.bytes);
 
 /** What a removal of these sessions ends, in one line; "" for nothing. */
 function endsLine(plans) {
@@ -303,13 +315,9 @@ export default function setup(pocket) {
     }
 
     function nothingGoes(staying) {
-        const active = staying.filter((plan) => !plan.archived).length;
-
-        if (active > 0 && active === staying.length) {
-            return `Only archived sessions can be removed. Archive ${active === 1 ? "this session" : "these sessions"} first, then remove ${active === 1 ? "it" : "them"} from the Archived tab.`;
-        }
-
-        return "Nothing can be removed now. Each session below says why.";
+        return staying.length === 0
+            ? "There is no session to remove."
+            : "Nothing can be removed now. Each session below says why.";
     }
 
     const isRunningJob = (job) => Boolean(job && job.phase !== "done" && job.phase !== "failed");
@@ -381,7 +389,7 @@ export default function setup(pocket) {
 
         const determinate = job.phase === "removing" && job.total > 0;
         const pct = determinate ? Math.min(100, Math.round((job.completed / job.total) * 100)) : 0;
-        const heading = "Removing archived sessions…";
+        const heading = "Removing sessions…";
 
         return html`<div class="cleanup-sheet">
             <div class="cleanup-progress">
@@ -534,6 +542,390 @@ export default function setup(pocket) {
                 }
             </div>
         </div>`;
+    }
+
+    function DeleteJobProgress({ initialJob, onDone, onFailed }) {
+        const [job, setJob] = useState(initialJob);
+        const finished = useRef(false);
+
+        useEffect(() => {
+            if (!isRunningJob(job)) {
+                if (!finished.current) {
+                    finished.current = true;
+
+                    if (job.phase === "done") {
+                        onDone?.(job);
+                    } else {
+                        onFailed?.(job);
+                    }
+                }
+
+                return;
+            }
+
+            let live = true;
+            let timer;
+
+            const poll = async () => {
+                try {
+                    const { job: next } = await pocket.api("job");
+
+                    if (!live) {
+                        return;
+                    }
+
+                    if (!next) {
+                        finished.current = true;
+                        onFailed?.({ ...job, error: "The deletion job is no longer running." });
+
+                        return;
+                    }
+
+                    setJob(next);
+
+                    if (!isRunningJob(next)) {
+                        return;
+                    }
+                } catch {
+                    // Tolerate transient proxy/timeout hiccups; keep polling.
+                }
+
+                if (live) {
+                    timer = setTimeout(poll, 600);
+                }
+            };
+
+            timer = setTimeout(poll, 400);
+
+            return () => {
+                live = false;
+                clearTimeout(timer);
+            };
+        }, [job?.id, job?.phase]);
+
+        const determinate = job.phase === "removing" && job.total > 0;
+        const pct = determinate ? Math.min(100, Math.round((job.completed / job.total) * 100)) : 0;
+
+        return html`<div class="cleanup-sheet">
+            <div class="cleanup-progress">
+                <strong
+                    >${job.phase === "failed" ? "Deletion failed" : "Deleting sessions…"}</strong
+                >
+                <p class="muted small">${job.detail}</p>
+                ${
+                    job.phase !== "failed" &&
+                    html`<div
+                        class=${`cleanup-bar${determinate ? "" : " indeterminate"}`}
+                        role="progressbar"
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                        aria-valuenow=${determinate ? pct : undefined}
+                    >
+                        <div
+                            class="cleanup-bar-fill"
+                            style=${determinate ? `width: ${pct}%` : undefined}
+                        ></div>
+                    </div>`
+                }
+                ${
+                    job.phase === "failed" &&
+                    html`<div class="error-box">${job.error ?? "Deletion failed."}</div>`
+                }
+                ${
+                    job.kind === "remove" &&
+                    job.total > 0 &&
+                    html`<p class="muted small">
+                        ${`${job.completed} / ${job.total} sessions${job.fileBytesFreed > 0 ? ` · ${bytes(job.fileBytesFreed)} files freed` : ""}`}
+                    </p>`
+                }
+            </div>
+        </div>`;
+    }
+
+    function DeleteConfirm({ plans, close, onDeleted }) {
+        const going = plans.filter((plan) => plan.blocked === undefined);
+        const staying = plans.filter((plan) => plan.blocked !== undefined);
+        const [working, setWorking] = useState(false);
+        const [job, setJob] = useState(null);
+        const [error, setError] = useState(null);
+        const finishing = useRef(false);
+        const keepRef = useRef(null);
+
+        useEffect(() => keepRef.current?.focus(), []);
+
+        const worktreePlans = going.filter(
+            (plan) => plan.worktree?.state === "clean" || plan.worktree?.state === "background",
+        );
+        const sharedPlans = going.filter((plan) => plan.worktree?.state === "shared");
+        const worktreeBytes = worktreePlans.reduce((total, plan) => total + plan.worktree.bytes, 0);
+        const uploadBytes = going.reduce((total, plan) => total + removableUploads(plan), 0);
+        const logBytes = going.reduce((total, plan) => total + plan.logs, 0);
+        const totalFiles = going.reduce((total, plan) => total + filesFreed(plan), 0);
+        const ends = endsLine(going);
+        const kept = going.filter((plan) => plan.uploads.kept).length;
+        const breakdown = [
+            worktreeBytes > 0 ? `worktree ${bytes(worktreeBytes)}` : "",
+            uploadBytes > 0 ? `uploads ${bytes(uploadBytes)}` : "",
+            logBytes > 0 ? `background logs ${bytes(logBytes)}` : "",
+        ].filter(Boolean);
+
+        const scheduleDatabasePurge = async () => {
+            try {
+                const { scheduled } = await pocket.api("schedule-purge", { compact: false });
+
+                return scheduled.sessions;
+            } catch (failure) {
+                if (!/no removed sessions waiting/i.test(String(failure?.message ?? ""))) {
+                    pocket.notify(
+                        "warning",
+                        `Could not schedule the database purge: ${failure.message}`,
+                    );
+                }
+
+                return 0;
+            }
+        };
+
+        const complete = async ({ removedIds, failedCount = 0, firstError, freedBytes = 0 }) => {
+            const scheduled = await scheduleDatabasePurge();
+            const summary =
+                failedCount === 0
+                    ? `Deleted ${plural(removedIds.length, "session")}${freedBytes > 0 ? ` and ${bytes(freedBytes)} of files` : ""}.`
+                    : `Deleted ${plural(removedIds.length, "session")}. ${plural(failedCount, "session")} stayed: ${firstError ?? "see the list"}.`;
+            const purge =
+                scheduled > 0
+                    ? ` Database purge scheduled for the next restart (${plural(scheduled, "session")}). Restart from Menu → Restart server to clear the conversation records in pocket.sqlite.`
+                    : "";
+
+            pocket.notify(failedCount === 0 ? "info" : "warning", summary + purge);
+            onDeleted?.(removedIds);
+            close();
+        };
+
+        const failJob = (failedJob) => {
+            setJob(null);
+            setError(failedJob.error ?? failedJob.detail ?? "The deletion failed.");
+            setWorking(false);
+        };
+
+        const doneJob = async (finishedJob) => {
+            if (finishing.current) {
+                return;
+            }
+
+            finishing.current = true;
+            const ids = going.map((plan) => plan.id);
+            let removedIds = ids;
+
+            if (finishedJob.failedCount > 0 || finishedJob.removedCount !== ids.length) {
+                try {
+                    const { sessions: left } = await pocket.api("plan", { ids });
+                    const leftIds = new Set((left ?? []).map((plan) => plan.id));
+
+                    removedIds = ids.filter((each) => !leftIds.has(each));
+                } catch {
+                    removedIds = finishedJob.failedCount === 0 ? ids : [];
+                }
+            }
+
+            if (removedIds.length === 0) {
+                finishing.current = false;
+                setJob(null);
+                setError(finishedJob.firstError ?? "The sessions could not be deleted.");
+                setWorking(false);
+
+                return;
+            }
+
+            await complete({
+                removedIds,
+                failedCount: finishedJob.failedCount,
+                firstError: finishedJob.firstError,
+                freedBytes: finishedJob.fileBytesFreed ?? 0,
+            });
+        };
+
+        if (job !== null) {
+            return html`<${DeleteJobProgress}
+                initialJob=${job}
+                onDone=${doneJob}
+                onFailed=${failJob}
+            />`;
+        }
+
+        const remove = async () => {
+            setWorking(true);
+            setError(null);
+
+            try {
+                const ids = going.map((plan) => plan.id);
+                const answer = await pocket.api(
+                    "remove",
+                    ids.length > 1 ? { ids, async: true } : { ids },
+                );
+
+                if (answer.job) {
+                    setJob(answer.job);
+
+                    return;
+                }
+
+                const { outcomes = [], dbFreedBytes = 0 } = answer;
+                const done = outcomes.filter((outcome) => outcome.done);
+                const failed = outcomes.filter((outcome) => !outcome.done);
+
+                if (done.length === 0) {
+                    setError(failed[0]?.why ?? "The session could not be deleted.");
+                    setWorking(false);
+
+                    return;
+                }
+
+                const freedBytes =
+                    done.reduce((total, outcome) => total + (outcome.bytes ?? 0), 0) + dbFreedBytes;
+
+                await complete({
+                    removedIds: done.map((outcome) => outcome.id),
+                    failedCount: failed.length,
+                    firstError: failed[0]?.why,
+                    freedBytes,
+                });
+            } catch (failure) {
+                setError(failure.message);
+                setWorking(false);
+            }
+        };
+
+        return html`<div class="cleanup-sheet">
+            ${
+                going.length === 0
+                    ? html`<p>${nothingGoes(staying)}</p>`
+                    : html`<p>
+                              <strong>
+                                  ${
+                                      going.length === 1
+                                          ? `Delete “${going[0].title}” permanently?`
+                                          : `Delete ${plural(going.length, "session")} permanently?`
+                                  }
+                              </strong>
+                          </p>
+                          <p class="muted small">
+                              ${`Files and artifact versions are deleted right away: ${bytes(totalFiles)}${breakdown.length > 0 ? ` (${breakdown.join(", ")})` : ""}. All versions of its artifacts go too; assets another artifact uses stay.`}
+                          </p>
+                          ${
+                              worktreePlans.length > 0 &&
+                              html`<p class="muted small">
+                                  ${
+                                      worktreePlans.length === 1
+                                          ? "Its worktree is deleted; its Git branch stays."
+                                          : "Their worktrees are deleted; their Git branches stay."
+                                  }
+                              </p>`
+                          }
+                          ${
+                              sharedPlans.length > 0 &&
+                              html`<p class="muted small">
+                                  ${
+                                      sharedPlans.length === 1
+                                          ? "Its worktree stays for the session that works in it."
+                                          : "Worktrees another session works in stay."
+                                  }
+                              </p>`
+                          }
+                          ${ends && html`<p class="muted small">${ends}</p>`}
+                          ${
+                              kept > 0 &&
+                              html`<p class="muted small">
+                                  ${"Uploads shared with forks stay on disk and are excluded from deleted files."}
+                              </p>`
+                          }
+                          <p class="muted small">${deleteStays(going.length)}</p>`
+            }
+            ${
+                going.length > 0 &&
+                html`<ul class="cleanup-list" aria-label="Sessions that leave">
+                    ${going.map(
+                        (plan) =>
+                            html`<li key=${plan.id}>
+                                <span class="cleanup-title">${plan.title}</span>
+                                <span class="muted small">${bytes(filesFreed(plan))}</span>
+                            </li>`,
+                    )}
+                </ul>`
+            }
+            <${Stays} plans=${staying} open=${staying.length > 0} />
+            ${error && html`<div class="error-box">${error}</div>`}
+            <div class="cleanup-buttons dialog-bar">
+                <button class="button" ref=${keepRef} onClick=${close}>
+                    ${going.length === 0 ? "Close" : "Cancel"}
+                </button>
+                ${
+                    plans.length > 0 &&
+                    html`<button
+                        class="button danger"
+                        data-action="confirm-delete-session"
+                        disabled=${working || going.length === 0}
+                        onClick=${remove}
+                    >
+                        ${
+                            working
+                                ? "Deleting…"
+                                : going.length > 1
+                                  ? `Delete ${going.length} permanently`
+                                  : "Delete permanently"
+                        }
+                    </button>`
+                }
+            </div>
+        </div>`;
+    }
+
+    function DeleteSessionSheet({ close, id, sessions, onDeleted }) {
+        const ids = Array.isArray(sessions)
+            ? sessions
+            : id === undefined || id === null
+              ? []
+              : [id];
+        const state = usePlan({ ids });
+
+        if (state.loading) {
+            return html`<p class="muted cleanup-sheet">Looking at what will be deleted…</p>`;
+        }
+
+        if (state.error !== undefined) {
+            return html`<div class="cleanup-sheet">
+                <div class="error-box">${state.error}</div>
+                <div class="cleanup-buttons">
+                    <button class="button" onClick=${close}>Close</button>
+                </div>
+            </div>`;
+        }
+
+        if (isRunningJob(state.job)) {
+            return html`<${JobProgress}
+                initialJob=${state.job}
+                close=${close}
+                onFinish=${close}
+            />`;
+        }
+
+        if (!state.plans || state.plans.length === 0) {
+            return html`<div class="cleanup-sheet">
+                <p>
+                    ${ids.length === 1 ? "This session is" : "These sessions are"} no longer in the
+                    app.
+                </p>
+                <div class="cleanup-buttons">
+                    <button class="button" onClick=${close}>Close</button>
+                </div>
+            </div>`;
+        }
+
+        return html`<${DeleteConfirm}
+            plans=${state.plans}
+            close=${close}
+            onDeleted=${onDeleted}
+        />`;
     }
 
     function RemoveSheet({ close, sessions }) {
@@ -1667,6 +2059,12 @@ export default function setup(pocket) {
         id: "remove",
         title: "Remove and clean up",
         component: RemoveSheet,
+        size: "form",
+    });
+    pocket.sheet({
+        id: "delete-session",
+        title: "Delete session",
+        component: DeleteSessionSheet,
         size: "form",
     });
     pocket.sheet({

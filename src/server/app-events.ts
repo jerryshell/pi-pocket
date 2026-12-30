@@ -18,7 +18,7 @@ export interface AppEvents {
     };
     "session.renamed": { conversationId: number; title: string };
     "session.archived": { conversationId: number; archived: boolean };
-    /** The owner removed an archived session from the app (since 0.30.0): its id is never shown again. */
+    /** The owner removed a session from the app (since 0.30.0): its id is never shown again. */
     "session.removed": { conversationId: number };
     /**
      * A person sent Pi a message (also a steer or a queued one): who, and its words as stored (hidden values hidden,

@@ -136,11 +136,6 @@ test("an archived session leaves the app with Pocket's own files; its SQLite row
     await say(app, id, "hello");
     await app.schedules.add(id, { requestedBy: owner(app).id, when: "in 30m", text: "later" });
 
-    const early = await call("/api/x/session-cleanup/remove", { ids: [id] });
-
-    assert.equal(early.data.outcomes[0].done, false);
-    assert.match(early.data.outcomes[0].why, /Archive it first/);
-
     await archive(id);
     assert.equal((await call("/api/x/session-cleanup/plan", { ids: [id] }, guest)).status, 404);
     assert.equal((await call("/api/x/session-cleanup/remove", { ids: [id] }, guest)).status, 404);
@@ -181,6 +176,95 @@ test("an archived session leaves the app with Pocket's own files; its SQLite row
         (await modelTexts(app, id)).some((text) => text.includes("hello")),
         "the transcript stays in SQLite until the owner schedules a restart purge",
     );
+});
+
+test("an unarchived session can be planned and deleted directly, while olderThanDays and clean-up still skip it", async () => {
+    const id = await worktreeSession("Active work");
+    const other = await newSession(app);
+    const worktree = app.sessionMeta(id)!.worktree!;
+    const files = filesOf(id);
+
+    await say(app, id, "active hello");
+
+    const [plan] = (await call("/api/x/session-cleanup/plan", { ids: [id] })).data.sessions;
+
+    assert.equal(plan.id, id);
+    assert.equal(plan.archived, false);
+    assert.equal(plan.blocked, undefined);
+
+    const byAge = (await call("/api/x/session-cleanup/plan", { olderThanDays: 0 })).data.sessions;
+
+    assert.ok(!byAge.some((each: { id: number }) => each.id === id));
+
+    const [cleanup] = (await call("/api/x/session-cleanup/clean-up", { ids: [id] })).data.outcomes;
+
+    assert.equal(cleanup.done, false);
+    assert.match(cleanup.why, /not archived/);
+    assert.ok(existsSync(worktree.path));
+
+    const done = await call("/api/x/session-cleanup/remove", { ids: [id] });
+
+    assert.equal(done.data.outcomes[0].done, true);
+    assert.equal(app.sessionMeta(id), undefined);
+    assert.equal(existsSync(files.uploads), false);
+    assert.equal(existsSync(files.logs), false);
+    assert.equal(existsSync(worktree.path), false);
+    assert.ok(!app.sessions().some((session) => session.id === id));
+    assert.ok(app.sessions().some((session) => session.id === other));
+
+    const record = (await app.harness.snapshot(DeletedDoc, context))!.items[String(id)]!;
+
+    assert.ok(record.done !== undefined);
+
+    const status = (await call("/api/x/session-cleanup/plan", { ids: [id] })).data.storage;
+
+    assert.ok(status.pendingPurge >= 1);
+
+    const scheduled = await call("/api/x/session-cleanup/schedule-purge", { compact: false });
+
+    assert.equal(scheduled.status, 200);
+    assert.ok(scheduled.data.scheduled.sessions >= 1);
+    assert.ok(readPendingPurge(dataDir) !== undefined);
+    await call("/api/x/session-cleanup/cancel-purge", {});
+});
+
+test("removing an unarchived session still refuses a busy session and a PiP conversation", async () => {
+    const busy = await newSession(app);
+    const realBusy = app.isBusy.bind(app);
+
+    app.isBusy = ((id: ConversationId) =>
+        Number(id) === Number(busy) || realBusy(id)) as typeof app.isBusy;
+
+    try {
+        const [plan] = (await call("/api/x/session-cleanup/plan", { ids: [busy] })).data.sessions;
+
+        assert.match(plan.blocked, /Pi is working in it/);
+
+        const [outcome] = (await call("/api/x/session-cleanup/remove", { ids: [busy] })).data
+            .outcomes;
+
+        assert.equal(outcome.done, false);
+        assert.match(outcome.why, /Pi is working in it/);
+        assert.ok(app.sessionMeta(busy) !== undefined);
+    } finally {
+        app.isBusy = realBusy;
+    }
+
+    const pip = await newSession(app);
+
+    await app.harness.commit(async (tx) => {
+        (await tx.doc(SessionsDoc)).items[String(pip)]!.pip = "u-owner";
+    }, context);
+
+    const plans = await call("/api/x/session-cleanup/plan", { ids: [pip] });
+
+    assert.deepEqual(plans.data.sessions, []);
+
+    const removed = await call("/api/x/session-cleanup/remove", { ids: [pip] });
+
+    assert.equal(removed.data.outcomes[0].done, false);
+    assert.match(removed.data.outcomes[0].why ?? "", /no such session/i);
+    assert.ok(app.sessionMeta(pip) !== undefined);
 });
 
 test("a fork made in the worktree while its session's removal is planned keeps the worktree", async () => {
@@ -586,11 +670,11 @@ test("uncommitted changes in its worktree keep a session; a live fork keeps the 
 
     await archive(grand);
     await archive(parent);
-    // The child is selected but cannot leave. Its inherited attachments stay in both sources.
-    const ids = [grand, parent, child];
+    // The child stays: its inherited attachments stay in both sources while it reads them.
+    const ids = [grand, parent];
     const plans = await app.sessionCleanup.plan(owner(app).id, ids);
 
-    for (const plan of plans.slice(0, 2)) {
+    for (const plan of plans) {
         assert.deepEqual(plan.uploads, {
             bytes: 2058,
             removableBytes: 10,
@@ -599,12 +683,11 @@ test("uncommitted changes in its worktree keep a session; a live fork keeps the 
         });
     }
 
-    assert.match(plans[2]!.blocked!, /Archive it first/);
     const outcomes = (await call("/api/x/session-cleanup/remove", { ids })).data.outcomes;
 
     assert.deepEqual(
         outcomes.map((item: { bytes?: number }) => item.bytes),
-        [17, 17, undefined],
+        [17, 17],
     );
 
     assert.deepEqual(
@@ -612,7 +695,6 @@ test("uncommitted changes in its worktree keep a session; a live fork keeps the 
         [
             [grand, true],
             [parent, true],
-            [child, false],
         ],
     );
 

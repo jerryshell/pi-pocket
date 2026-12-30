@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { isNetworkError, NETWORK_ERROR_MESSAGE } from "../api-client.js";
-import { sessionActions } from "../extension-ui.js";
+import { moduleSheetReady, openModuleSheet, sessionActions } from "../extension-ui.js";
 import { finishedUnseen } from "../seen.js";
 import { DraftPreview } from "../session-draft.js";
 import {
@@ -74,6 +74,8 @@ function sessionItems(session, released) {
     const steer = canSteer();
     // People invited to one session start none, and invite nobody.
     const starts = steer && !scoped();
+    const canDelete =
+        store.state.me?.role === "owner" && moduleSheetReady("session-cleanup", "delete-session");
     const pinned = !session.archived && isPinned(id);
     const pins = store.state.pinned.filter((each) =>
         store.state.sessions.some((one) => one.id === each && !one.archived),
@@ -165,6 +167,23 @@ function sessionItems(session, released) {
                 label: session.archived ? "Unarchive" : "Archive",
                 caution: !session.archived,
                 run: () => setArchived([id], !session.archived),
+            },
+            canDelete && {
+                label: "Delete permanently…",
+                caution: true,
+                opens: true,
+                run: () =>
+                    openModuleSheet("session-cleanup", "delete-session", {
+                        id,
+                        onDeleted: (ids) => {
+                            if (
+                                store.state.conversationId !== null &&
+                                ids.includes(store.state.conversationId)
+                            ) {
+                                navigate(null);
+                            }
+                        },
+                    }),
             },
         ],
     ]
