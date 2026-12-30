@@ -1412,6 +1412,8 @@ export class SessionCleanup {
         let bytes = 0;
         const app = this.#app;
         const left: string[] = [];
+        // A conversation whose background tasks are not surely stopped keeps its logs and stays unfinished.
+        const backgroundPending = new Set<number>();
 
         const step = async (what: string, run: () => Promise<unknown>) => {
             try {
@@ -1440,10 +1442,36 @@ export class SessionCleanup {
                     await app.schedules.cancel(conversation, schedule.id);
                 }
             });
+            backgroundPending.add(each);
             await step("its background tasks", async () => {
-                for (const task of await app.background.list(conversation)) {
-                    await app.background.stop(conversation, task.id);
+                const tasks = (await app.background.list(conversation)).filter(
+                    isLiveBackgroundTask,
+                );
+
+                if (tasks.length > 0) {
+                    const results = await Promise.allSettled(
+                        tasks.map((task) => app.background.stop(conversation, task.id)),
+                    );
+                    const failed = results.find(
+                        (result): result is PromiseRejectedResult => result.status === "rejected",
+                    );
+
+                    if (failed !== undefined) {
+                        throw failed.reason;
+                    }
+
+                    const remaining = (await app.background.list(conversation)).filter(
+                        isLiveBackgroundTask,
+                    );
+
+                    if (remaining.length > 0) {
+                        throw new Error(
+                            `${remaining.length} background ${remaining.length === 1 ? "task is" : "tasks are"} still running or could not be confirmed stopped.`,
+                        );
+                    }
                 }
+
+                backgroundPending.delete(each);
             });
             await step("its browser page", () => app.browsers.close(each));
         }
@@ -1536,6 +1564,10 @@ export class SessionCleanup {
                 }
             });
             await step("its background logs", async () => {
+                if (backgroundPending.has(each)) {
+                    return;
+                }
+
                 const logs = await this.#flatFiles("background", each, undefined, {
                     proof: record.folders?.background?.[String(each)],
                     removed,
@@ -1555,7 +1587,9 @@ export class SessionCleanup {
             const item = (await tx.doc(DeletedDoc)).items[String(id)];
 
             if (item !== undefined) {
-                item.done = Date.now();
+                if (backgroundPending.size === 0) {
+                    item.done = Date.now();
+                }
 
                 if (kept.length > 0) {
                     item.keepUploads = kept;
@@ -1565,6 +1599,8 @@ export class SessionCleanup {
 
                 if (left.length > 0) {
                     item.left = left;
+                } else {
+                    delete item.left;
                 }
             }
         }, context);

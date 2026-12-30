@@ -1452,6 +1452,116 @@ test("R3-S2: startup defers a scheduled purge while an app update is pending and
     assert.equal(rowAfterRestart.n, 0, "deferred session was purged on the next normal restart");
 });
 
+const backgroundSkip = existsSync("/proc/self/stat") ? false : "no /proc on this machine";
+
+test(
+    "removing a session stops its live background tasks and removes their logs",
+    { skip: backgroundSkip },
+    async () => {
+        const id = await newSession(app);
+        const first = await app.background.start(id, {
+            requestedBy: owner(app).id,
+            command: "exec sleep 300",
+            notify: false,
+        });
+        const second = await app.background.start(id, {
+            requestedBy: owner(app).id,
+            command: "exec sleep 300",
+            notify: false,
+        });
+        const logs = app.managedStorage.folder("background", String(id), true)!;
+
+        try {
+            assert.equal(await app.background.aliveNow(id, first), true);
+            assert.equal(await app.background.aliveNow(id, second), true);
+
+            const [outcome] = await app.sessionCleanup.remove(owner(app).id, [id]);
+
+            assert.equal(outcome?.done, true, JSON.stringify(outcome));
+            assert.equal(app.sessionMeta(id), undefined);
+            assert.equal(await app.background.aliveNow(id, first), false);
+            assert.equal(await app.background.aliveNow(id, second), false);
+            assert.equal(existsSync(logs), false);
+
+            const record = (await app.harness.snapshot(DeletedDoc, context))!.items[String(id)]!;
+
+            assert.ok(record.done !== undefined);
+            assert.equal(record.left, undefined);
+        } finally {
+            for (const item of [first, second]) {
+                await app.background.stop(id, item.id).catch(() => undefined);
+            }
+        }
+    },
+);
+
+test(
+    "a background task that is not surely stopped keeps its logs and finishes on the next resume",
+    { skip: backgroundSkip },
+    async () => {
+        const id = await newSession(app);
+        const held = await app.background.start(id, {
+            requestedBy: owner(app).id,
+            command: "exec sleep 300",
+            notify: false,
+        });
+        const stopped = await app.background.start(id, {
+            requestedBy: owner(app).id,
+            command: "exec sleep 300",
+            notify: false,
+        });
+        const logs = app.managedStorage.folder("background", String(id), true)!;
+        const originalStop = app.background.stop;
+        const before = await app.sessionCleanup.storageStatus(owner(app).id);
+
+        app.background.stop = async (conversationId, taskId) => {
+            if (taskId === held.id) {
+                throw new Error("Process identity is unknown.");
+            }
+
+            return originalStop.call(app.background, conversationId, taskId);
+        };
+
+        try {
+            const [outcome] = await app.sessionCleanup.remove(owner(app).id, [id]);
+
+            assert.equal(outcome?.done, true, JSON.stringify(outcome));
+            assert.equal(await app.background.aliveNow(id, held), true);
+            assert.equal(
+                await app.background.aliveNow(id, stopped),
+                false,
+                "other tasks still stop",
+            );
+            assert.equal(existsSync(logs), true, "logs stay while a task may run");
+
+            const record = (await app.harness.snapshot(DeletedDoc, context))!.items[String(id)]!;
+
+            assert.equal(record.done, undefined, "the removal stays open while a task may run");
+            assert.match(record.left?.join("\n") ?? "", /background tasks: Process identity/);
+            const after = await app.sessionCleanup.storageStatus(owner(app).id);
+
+            assert.equal(
+                after.pendingPurge,
+                before.pendingPurge,
+                "an unfinished removal is not purged",
+            );
+
+            app.background.stop = originalStop;
+            await app.sessionCleanup.resume();
+
+            assert.equal(await app.background.aliveNow(id, held), false);
+            assert.equal(existsSync(logs), false);
+            const finished = (await app.harness.snapshot(DeletedDoc, context))!.items[String(id)]!;
+
+            assert.ok(finished.done !== undefined);
+            assert.equal(finished.left, undefined, "the earlier note clears once the task stopped");
+        } finally {
+            app.background.stop = originalStop;
+            await originalStop.call(app.background, id, held.id).catch(() => undefined);
+        }
+    },
+);
+
 test("a session the removed one started stays, without a link to it", async () => {
     const id = await newSession(app);
     const child = await newSession(app);
