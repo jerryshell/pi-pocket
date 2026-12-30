@@ -4,7 +4,7 @@
  * checks of the person Pi works for apply, addresses hide session ids, and a session can hide itself from peer lists.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
@@ -70,6 +70,9 @@ const KEEP_CALLS = 1000;
 /** How long a same-file note looks back, and how many changes it remembers. */
 const CHANGED_MS = 60 * 60 * 1000;
 const KEEP_CHANGES = 500;
+/** How many recently changed files a peer's list entry shows, and how many paths are kept in memory. */
+const MAX_RECENT_FILES = 6;
+const KEEP_RECENT_FILES = 2000;
 
 type PeerReportState = Extract<PeerAskState, { phase: "report" }>;
 
@@ -149,6 +152,28 @@ function clipAnswer(text: string): string {
     return `${trimmed.slice(0, ANSWER_HEAD)}\n\n[… ${String(left)} more characters are in that session: read them with peers read …]\n\n${trimmed.slice(-ANSWER_TAIL)}`;
 }
 
+/** A changed file as peers see it: relative to the session's project folder, or its repository top. */
+function shownPath(cwd: string, path: string, place: string): string {
+    const absolute = resolve(cwd, path);
+    const rel = relative(cwd, absolute);
+
+    if (rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)) {
+        return snippet(rel.split(sep).join("/"), 80);
+    }
+
+    const colon = place.lastIndexOf(":");
+
+    if (colon > 0) {
+        const tail = place.slice(colon + 1);
+
+        if (tail !== "" && !tail.startsWith("/") && !tail.startsWith("\\")) {
+            return snippet(tail.split("\\").join("/"), 80);
+        }
+    }
+
+    return snippet(basename(absolute), 80);
+}
+
 /** One state line for a peer's `list` result. */
 function stateWords(peer: PeerSession, now: number): string {
     const ago = (at: number) => {
@@ -216,6 +241,8 @@ export class Peers implements PeersApi {
     readonly #app: PocketApp;
     readonly #changes = new Map<string, { id: ConversationId; at: number }>();
     readonly #noted = new Map<string, { at: number }>();
+    /** Files each session changed with edit or write, for its `list` entry: kept in memory for the hour. */
+    readonly #recent = new Map<string, { id: ConversationId; path: string; at: number }>();
     /** When each session, and each pair of sessions, sent recent peer messages: kept in memory for the hour cap. */
     readonly #sent = new Map<string, number[]>();
     readonly task: Task<PeerAskInput, PeerAskState, null, object>;
@@ -490,6 +517,7 @@ export class Peers implements PeersApi {
         );
         const audience = app.config.users.filter((person) => app.canSee(person, source));
         const observer = audience.find((person) => person.role !== "owner") ?? user;
+        const now = app.now();
 
         return Promise.all(
             shown.map(async ({ id, meta }) => {
@@ -501,6 +529,7 @@ export class Peers implements PeersApi {
                 }
 
                 const state = await this.#peerState(id, observer);
+                const recentFiles = this.#recentFiles(id, now);
                 const peer: PeerSession = {
                     address,
                     title: meta.title ?? "New session",
@@ -508,9 +537,10 @@ export class Peers implements PeersApi {
                     ...(meta.worktree === undefined ? {} : { branch: meta.worktree.branch }),
                     updatedAt: meta.updatedAt,
                     ...state,
+                    ...(recentFiles.length === 0 ? {} : { recentFiles }),
                 };
 
-                return { ...peer, summary: stateWords(peer, app.now()) };
+                return { ...peer, summary: stateWords(peer, now) };
             }),
         );
     }
@@ -843,8 +873,13 @@ export class Peers implements PeersApi {
 
         this.#changes.delete(lastKey);
         this.#changes.set(lastKey, { id: source, at: now });
+        const recentKey = `${key}:${String(source)}:${place}`;
+
+        this.#recent.delete(recentKey);
+        this.#recent.set(recentKey, { id: source, path: shownPath(cwd, path, place), at: now });
         this.#trim(this.#changes, now);
         this.#trim(this.#noted, now);
+        this.#trim(this.#recent, now, KEEP_RECENT_FILES);
 
         const pair = `${lastKey}:${String(source)}:${String(last?.id)}`;
 
@@ -881,8 +916,26 @@ export class Peers implements PeersApi {
         };
     }
 
-    #trim<T extends { at: number }>(map: Map<string, T>, now: number): void {
-        if (map.size < KEEP_CHANGES) {
+    /** The newest files `id` changed with edit or write in the last hour, up to six. */
+    #recentFiles(id: ConversationId, now: number): string[] {
+        const found: { path: string; at: number; order: number }[] = [];
+        let order = 0;
+
+        for (const change of this.#recent.values()) {
+            order++;
+
+            if (change.id === id && now - change.at <= CHANGED_MS) {
+                found.push({ path: change.path, at: change.at, order });
+            }
+        }
+
+        found.sort((a, b) => b.at - a.at || b.order - a.order);
+
+        return found.slice(0, MAX_RECENT_FILES).map((each) => each.path);
+    }
+
+    #trim<T extends { at: number }>(map: Map<string, T>, now: number, limit = KEEP_CHANGES): void {
+        if (map.size < limit) {
             return;
         }
 
@@ -893,7 +946,7 @@ export class Peers implements PeersApi {
         }
 
         for (const key of map.keys()) {
-            if (map.size < KEEP_CHANGES) {
+            if (map.size < limit) {
                 break;
             }
 
@@ -916,6 +969,7 @@ export class Peers implements PeersApi {
         const hidden = await this.#hidden(source);
         const found = this.#peersOf(source, user, key);
         const peers: PeerView[] = [];
+        const now = app.now();
 
         for (const { id, meta: peerMeta } of found) {
             if (await this.#hidden(id)) {
@@ -923,6 +977,7 @@ export class Peers implements PeersApi {
             }
 
             const state = await this.#peerState(id, user);
+            const recentFiles = this.#recentFiles(id, now);
 
             peers.push({
                 id: Number(id),
@@ -939,6 +994,7 @@ export class Peers implements PeersApi {
                 ...(state.stopped === undefined ? {} : { stopped: state.stopped }),
                 ...(state.step === undefined ? {} : { step: state.step }),
                 updatedAt: peerMeta.updatedAt,
+                ...(recentFiles.length === 0 ? {} : { recentFiles }),
             });
         }
 

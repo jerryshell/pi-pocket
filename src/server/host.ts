@@ -322,6 +322,8 @@ export interface PeerSession {
     updatedAt?: number;
     /** One line of its state for a peer: working, idle, waiting, failed, with what it does now. */
     summary?: string;
+    /** Up to six files it changed with edit or write in the last hour, newest first, relative to the project. */
+    recentFiles?: string[];
 }
 
 /** A peer session's recent transcript, read on demand (`host.peers.read`). */
@@ -375,6 +377,8 @@ export interface PeerView {
     stopped?: NonNullable<AppEvents["run.ended"]["stop"]>;
     step?: { text: string; at: number; eta?: number };
     updatedAt: number;
+    /** Up to six files it changed with edit or write in the last hour, newest first, relative to the project. */
+    recentFiles?: string[];
 }
 
 /** The peers of a session, and whether the session takes part and hides itself (`host.peers.view`). */

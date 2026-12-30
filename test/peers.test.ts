@@ -186,6 +186,10 @@ test("peers in the same folder list each other, with addresses, titles, and shar
     await app.peers.setHidden(second, owner(app).id, false);
     assert.equal((await app.peers.list(first)).length, 1);
 
+    // Recent files show with the shared state, and leave with it when the audience is not shared.
+    await app.peers.changed(second, "src/private.ts");
+    assert.deepEqual((await app.peers.list(first))[0]!.recentFiles, ["src/private.ts"]);
+
     // A peer's title and state show only while everyone who sees the asking session sees it too.
     app.config.addUser("List guest", "guest", [String(first)]);
     const unshared = await app.peers.list(first);
@@ -193,6 +197,7 @@ test("peers in the same folder list each other, with addresses, titles, and shar
     assert.equal(unshared.length, 1);
     assert.equal(unshared[0]!.title, undefined);
     assert.equal(unshared[0]!.summary, undefined);
+    assert.equal(unshared[0]!.recentFiles, undefined);
 });
 
 test("peer read returns a peer's recent transcript, fenced by the tool", async () => {
@@ -337,12 +342,48 @@ test("a peer that changed the same file in the last hour is noted once for each 
     assert.equal(await app.peers.changed(second, "shared.txt"), undefined);
 });
 
+test("peers list shows each peer's files changed in the last hour, newest first and capped", async () => {
+    const folder = dir("peers-recent");
+    const first = await session(folder);
+    const second = await session(folder, "second");
+
+    await app.peers.changed(first, "src/app.ts");
+    await app.peers.changed(first, join(folder, "src", "styles.css"));
+    await app.peers.changed(first, "src/../src/engine.ts");
+
+    const listed = await app.peers.list(second);
+
+    assert.deepEqual(listed[0]!.recentFiles, ["src/engine.ts", "src/styles.css", "src/app.ts"]);
+
+    for (const name of ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts", "g.ts"]) {
+        await app.peers.changed(first, `many/${name}`);
+    }
+
+    assert.deepEqual((await app.peers.list(second))[0]!.recentFiles, [
+        "many/g.ts",
+        "many/f.ts",
+        "many/e.ts",
+        "many/d.ts",
+        "many/c.ts",
+        "many/b.ts",
+    ]);
+
+    await say(app, second, `CALL peers {"action":"list"}`);
+    const texts = await modelTexts(app, second);
+
+    assert.ok(
+        texts.some((text) => text.includes("recent files:") && text.includes("many/g.ts")),
+        "the peers list tool shows the peer's recent files",
+    );
+});
+
 test("the browser routes show peers and hide a session, checked per person", async () => {
     const folder = dir("peers-routes");
     const first = await session(folder);
     const second = await session(folder, "second");
 
     await app.commands.updateSession(second, owner(app), { title: "Second route peer" });
+    await app.peers.changed(second, "src/app.ts");
 
     const beforeView = await call(`/api/x/peers/view?conversation=${String(first)}`);
 
@@ -353,6 +394,7 @@ test("the browser routes show peers and hide a session, checked per person", asy
         beforeView.data.peers.map((peer: { id: number; title: string }) => [peer.id, peer.title]),
         [[Number(second), "Second route peer"]],
     );
+    assert.deepEqual(beforeView.data.peers[0].recentFiles, ["src/app.ts"]);
 
     const address = (await app.peers.list(first))[0]!.address;
     const tab = fakeTab(first, owner(app));

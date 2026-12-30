@@ -52,6 +52,7 @@ All the numbers that limit a module, in one place. Each group links to the guide
 - **Messages sent:** 60 an hour from one session, and 20 an hour to the same peer (kept in memory; a restart clears the counts). A repeat with the same key sends once and returns the first result.
 - **Call records:** 30 days, and the newest 1,000 calls of each session.
 - **Same-file notes:** a peer that changed a file in the last hour, once for each file and pair (kept in memory).
+- **Recent files:** a peer list entry shows up to 6 files that peer changed with `edit` or `write` in the last hour, newest first (kept in memory; paths outside the project show their file name).
 - **Reads and answers:** in plan mode `peers` (list, read) is allowed; `peers_send` is blocked as a change. Linked workers, subagents, PiP, archived sessions, and sandbox or remote workspace sessions do not take part.
 
 ## Browser modules

@@ -424,8 +424,9 @@ one project at the same time.
   sandbox or remote workspace sessions do not take part.
 - `peers list` gives each peer a short opaque address (`peer-xxxxxxxx`), title when the whole audience of the asking
   session can see it, state (working, idle, waiting, failed, stopped), what it does now, queue and background job
-  counts, branch, step, and last activity. `peers read` returns a bounded recent transcript of one peer, fenced as
-  data.
+  counts, branch, step, last activity, and up to six files it changed with `edit` or `write` in the last hour (newest
+  first, relative to the project; kept in memory beside the same-file notes). `peers read` returns a bounded recent
+  transcript of one peer, fenced as data.
 - `peers_send` sends a one-way message (`steer: false` waits for its current run). `ask: true` makes it a question:
   its final answer returns to the asking session as a message from that peer's address when the peer's run ends
   (`pocket.peer-ask` durable task, `PeerCallsDoc` keys make repeats act once). Messages are queued or steered like
@@ -437,7 +438,7 @@ one project at the same time.
   characters, a list is 40 peers, and each session may send 60 peer messages an hour (20 to the same peer). Calls are
   kept 30 days (the newest 1,000 per session). Full limits are in `docs/extensions/reference/limits.md`.
 - In the app, a status-line item shows how many peers are in this folder and whether any work; its sheet lists them
-  with Open and a **Visible to other sessions in this folder** switch. The session menu and the session action sheet
+  with Open, their recent files, and a **Visible to other sessions in this folder** switch. The session menu and the session action sheet
   open it too. Peer messages show as **Peer session** cards with the peer's title and Open when a person may see it.
 - `host.peers` is internal (`PeersApi` in `host.ts`), and the extension uses only `host` and `web` at run time.
 

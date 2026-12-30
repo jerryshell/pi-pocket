@@ -106,7 +106,7 @@ export const featureDetails = new Map([
     [
         "peers.ts",
         {
-            does: "Sessions in the same folder can see each other, read each other's recent transcript, and send messages. An asked question's final answer comes back to the asking session when the run ends.",
+            does: "Sessions in the same folder can see each other, each other's recent files and state, read each other's recent transcript, and send messages. An asked question's final answer comes back to the asking session when the run ends.",
             helps: "Useful when several sessions work in one project at once, such as one on code and another on tests.",
             note: "A session can hide itself from other sessions' peer lists. Messages are written by a session's agent, not a person, and use the session's tokens.",
         },

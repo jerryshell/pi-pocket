@@ -48,6 +48,10 @@ export default function setup(pocket) {
             parts.push(peer.step.text);
         }
 
+        if (Array.isArray(peer.recentFiles) && peer.recentFiles.length > 0) {
+            parts.push(`Files: ${peer.recentFiles.join(", ")}`);
+        }
+
         if (peer.branch) {
             parts.push(peer.branch);
         }
