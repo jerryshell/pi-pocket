@@ -49,23 +49,11 @@ import type { PocketApp } from "./app.ts";
 import { describe } from "./errors.ts";
 import { clip, defang } from "./fence.ts";
 import { noWait } from "./limit-gate.ts";
-import {
-    SESSION_SUMMARIZATION_SYSTEM_PROMPT,
-    sessionSummaryPrompt,
-    summarySourceChars,
-} from "./session-compact.ts";
 
 /** Tokens of summary the model may write, before Pi's settings' own room for it. */
 const SUMMARY_TOKENS = 8192;
 /** The longest summary kept, in characters. */
 const SUMMARY_CHARS = 16_000;
-/** The longest subagent brief kept, in characters. A linked session's first message allows 20,000 (`linked-sessions.ts`). */
-const BRIEF_CHARS = 14_000;
-/**
- * The most source a subagent brief sends, in characters. A brief needs the goal, the constraints, and the recent work,
- * not a whole long session. Without this, a 150k-token conversation was sent whole, 57k tokens, and waited for.
- */
-const BRIEF_SOURCE_CHARS = 60_000;
 /** The memo a compaction's summary waits in, so a restart does not pay for it again. */
 const SUMMARY_MEMO = "pocket.compact-summary";
 /** What a cached prefix is assumed to live for when a provider reports caching but declares no lifetime (OpenAI). */
@@ -241,21 +229,6 @@ export function whyNot(input: Repetition): string | undefined {
     return undefined;
 }
 
-/**
- * A brief that the conversation's cache cannot carry, because a cold request would pay for the whole conversation
- * again. A caller that asks `draft` with `warmOnly` gets this one and writes the brief itself instead, and says why.
- */
-export class ColdBrief extends Error {
-    /** Why the conversation is not one a summary can repeat now, in words that follow "cannot". */
-    readonly why: string;
-
-    constructor(why: string) {
-        super(`the conversation's cache cannot carry a brief now: ${why}`);
-        this.name = "ColdBrief";
-        this.why = why;
-    }
-}
-
 /** The instruction a person's focus for `/compact` goes into, at its end. */
 function instructionFor(focus: string | undefined): string {
     const asked = focus?.trim();
@@ -263,20 +236,6 @@ function instructionFor(focus: string | undefined): string {
     return asked === undefined || asked === ""
         ? INSTRUCTION
         : `${INSTRUCTION}\n\nAdditional focus: ${asked}`;
-}
-
-/**
- * What a subagent's brief asks for. It is the same checkpoint summary, written for the agent that takes the work over,
- * with the person's instruction as its focus.
- */
-function briefInstruction(note: string | undefined): string {
-    const asked = note?.trim();
-    const forAnother =
-        "Another agent continues this work in a new session and sees only this summary: make the next steps concrete, and keep every file path, branch, command, and error message it needs.";
-
-    return asked === undefined || asked === ""
-        ? `${INSTRUCTION}\n\n${forAnother}`
-        : `${INSTRUCTION}\n\n${forAnother}\n\nThe person handing it over adds: ${asked}`;
 }
 
 /** The summary of a clean stop with text and no tool call; anything else is not a summary. */
@@ -492,120 +451,6 @@ export class CompactCache {
         );
 
         return { kind: "summary", summary: kept.summary };
-    }
-
-    /**
-     * A subagent's brief (`handoff.ts`), which is the conversation summarized for a linked session that starts on the
-     * work of a session that keeps its own. A compaction's own request cannot be reused as it is, because this one is
-     * asked with a person's instruction after it. The conversation's own prompt is repeated when the cache still
-     * serves it. Otherwise one serialized message asks for the summary with no cache written. Either way the request is
-     * marked, so it is never a turn of the conversation. With `warmOnly`, a brief the cache cannot carry throws
-     * `ColdBrief` instead, and the caller writes one itself, so the conversation is never paid for twice. It throws
-     * when no summary comes back too, and the caller falls back to a shorter brief.
-     */
-    async draft(
-        id: ConversationId,
-        note: string | undefined,
-        context: Context,
-        options: { warmOnly?: boolean } = {},
-    ): Promise<{ text: string; cached: boolean }> {
-        const agent = await this.#app.agentState(id);
-        const ref = agent?.model;
-        const model =
-            ref === undefined ? undefined : this.#app.models.getModel(ref.provider, ref.modelId);
-
-        if (model === undefined) {
-            throw new Error("the session has no model to write a brief with");
-        }
-
-        const now = this.#deps.now();
-        const focus = note?.trim() === "" ? undefined : note?.trim();
-        const messages = (await (await this.#app.conversation(id)).context(context)).messages;
-        const sessionId = (await this.#app.harness.snapshot(ProviderDoc, id, context))?.sessionId;
-        const last = sessionId === undefined ? undefined : this.#last.get(sessionId);
-        const maxTokens = this.#room(model);
-        const asked: Message = {
-            role: "user",
-            content: [{ type: "text", text: briefInstruction(focus) }],
-            timestamp: now,
-        };
-        let added = 0;
-
-        for (const message of messages.slice(last?.count ?? messages.length)) {
-            added += estimateMessageTokens(message);
-        }
-
-        const why =
-            last === undefined
-                ? "no request of this conversation is on record"
-                : whyNot({
-                      last,
-                      model,
-                      prefix: prefixHash(messages.slice(0, last.count)),
-                      answer: followsAnswer(messages),
-                      added,
-                      instruction: estimateMessageTokens(asked),
-                      maxTokens,
-                      now,
-                  });
-        const warm = why === undefined;
-
-        // A caller that cannot afford a cold brief writes one itself: it never pays for the conversation twice.
-        if (options.warmOnly === true && why !== undefined) {
-            throw new ColdBrief(why);
-        }
-
-        const system: Message = {
-            role: "system",
-            content: SESSION_SUMMARIZATION_SYSTEM_PROMPT,
-            timestamp: now,
-        };
-        const source: Message = {
-            role: "user",
-            content: [
-                {
-                    type: "text",
-                    text: sessionSummaryPrompt(
-                        messages,
-                        focus,
-                        Math.min(
-                            summarySourceChars(model.contextWindow, maxTokens),
-                            BRIEF_SOURCE_CHARS,
-                        ),
-                    ),
-                },
-            ],
-            timestamp: now,
-        };
-        const request = warm ? { messages: [...messages, asked] } : { messages: [system, source] };
-        // A brief is never worth a wait for a limit, as Pi Durable's own summary is not.
-        const sent: Marked = noWait({
-            ...(warm ? last!.options : {}),
-            maxTokens,
-            ...(warm ? {} : { cacheRetention: "none" as const }),
-            ...(warm || sessionId === undefined ? {} : { sessionId }),
-            [SUMMARY_REQUEST]: true,
-            ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
-        });
-        const message = await this.#app.models.completeSimple(model, request, sent);
-        const usage = message.usage;
-        const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
-
-        this.#deps.log(
-            `Wrote a subagent's brief: ${String(prompt)} prompt tokens, ${String(usage.cacheRead)} read from the cache.`,
-        );
-
-        await this.#count(id, message);
-
-        const summary = summaryOf(message);
-
-        if (summary === undefined) {
-            throw new Error(
-                `the brief came back without a summary: ${message.errorMessage ?? (message.stopReason === "length" ? "it ran out of room" : message.stopReason)}`,
-            );
-        }
-
-        return { text: clip(defang(summary), BRIEF_CHARS), cached: warm };
     }
 
     /** The tokens the model may write as a summary: Pi's room for one, its own output cap, and this module's ceiling. */

@@ -117,7 +117,6 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "kanban.ts",
             "claude-code.ts",
             "commandcode.ts",
-            "related-folders.ts",
             "peers.ts",
             "updates.ts",
         ]);
@@ -137,7 +136,6 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "loop.ts",
             "oppi.ts",
             "peers.ts",
-            "related-folders.ts",
             "updates.ts",
         ]);
         assert.equal(saved(data).disabledExtensions, undefined);
@@ -159,7 +157,6 @@ test("a new profile starts with the fork's modules and updates on, and choices s
             "kanban.ts",
             "claude-code.ts",
             "commandcode.ts",
-            "related-folders.ts",
             "peers.ts",
             "transcript-recall.ts",
         ]);
@@ -239,15 +236,7 @@ test("a clean-slate profile made before the fork's modules were seeded turns the
     writeFileSync(join(data, "config.json"), JSON.stringify(before, null, 2));
 
     const migrated = new ConfigStore(data);
-    const seeded = [
-        "commandcode.ts",
-        "kanban.ts",
-        "loop.ts",
-        "oppi.ts",
-        "peers.ts",
-        "related-folders.ts",
-        "updates.ts",
-    ];
+    const seeded = ["commandcode.ts", "kanban.ts", "loop.ts", "oppi.ts", "peers.ts", "updates.ts"];
 
     assert.deepEqual(migrated.enabledExtensions, seeded);
 
@@ -266,7 +255,6 @@ test("a clean-slate profile made before the fork's modules were seeded turns the
         "kanban.ts",
         "oppi.ts",
         "peers.ts",
-        "related-folders.ts",
         "updates.ts",
     ]);
     assert.deepEqual(restarted.disabledExtensions, ["loop.ts"]);
@@ -356,7 +344,6 @@ test("only the owner sees and finishes the walkthrough, and it closes in all of 
             "kanban.ts",
             "claude-code.ts",
             "commandcode.ts",
-            "related-folders.ts",
             "peers.ts",
             "updates.ts",
         ],
@@ -386,7 +373,6 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
         "kanban.ts",
         "claude-code.ts",
         "commandcode.ts",
-        "related-folders.ts",
         "peers.ts",
         "updates.ts",
     ]);
@@ -419,7 +405,6 @@ test("a choice that cannot be saved is not made, and trying again makes it", asy
         "loop.ts",
         "oppi.ts",
         "peers.ts",
-        "related-folders.ts",
         "transcript-recall.ts",
         "updates.ts",
     ]);
@@ -442,7 +427,6 @@ test("the owner's tabs have every choice, and others only those with saved work"
                 "loop.ts",
                 "oppi.ts",
                 "peers.ts",
-                "related-folders.ts",
                 "updates.ts",
             ],
             off: ["a-private-drop-in.ts", "things.ts"],

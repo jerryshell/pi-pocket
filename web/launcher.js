@@ -346,15 +346,6 @@ function actionItems() {
             },
         session &&
             canStart &&
-            !released &&
-            !conversation.pip && {
-                label: "Start a subagent",
-                keywords: "handoff worker",
-                icon: "handoff",
-                run: () => openSheet({ type: "handoff", id: conversation.id }),
-            },
-        session &&
-            canStart &&
             !released && {
                 label: "Fork session",
                 detail: "up to the last reply",

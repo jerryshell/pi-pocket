@@ -89,7 +89,6 @@ const MAX_WATCHED = 64;
 export const BUILT_IN_COMMANDS: ReadonlySet<string> = new Set([
     "compact",
     "reset",
-    "handoff",
     "instructions",
     "model",
     "thinking",

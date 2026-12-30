@@ -26,7 +26,6 @@ const GROUPS = {
         guard: ["shield", "Check risky tool calls before they run."],
         gondolin: ["shield", "Run sessions in isolated virtual machines."],
         plan: ["eye", "Explore a plan without changing files."],
-        "related-folders": ["folder", "Let a session work with other local folders."],
         "transcript-recall": ["search", "Look up earlier messages in a long session."],
         browser: ["globe", "Open and inspect pages with Pi."],
         "session-tags": ["star", "Organize sessions with shared labels."],

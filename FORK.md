@@ -21,11 +21,11 @@ off in a new profile until the owner turns them on.
 - The same module is never in `OFF_BY_DEFAULT` (`reload.ts`), so a profile from before 0.37.0 has it on by default
   too. A clean-slate profile made before a module was seeded gets the missing fork modules once at start, unless
   the owner turned one off.
-- A fork feature in core (handoff, queue modes, compaction, changes and history, cache miss notices, session export,
-  AI titles, session peers) always runs, with no module to switch on.
+- A fork feature in core (queue modes, compaction, changes and history, cache miss notices, session export, AI titles,
+  session peers) always runs, with no module to switch on.
 
-Today the seeded fork modules are `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`, `peers.ts`,
-`related-folders.ts`, and `updates.ts`. The first-run walkthrough counts the seeds as default, not as a person's
+Today the seeded fork modules are `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`, `peers.ts`, and
+`updates.ts`. The first-run walkthrough counts the seeds as default, not as a person's
 choice (`DEFAULT_ON` in `web/onboarding-screen.js`): its skip button says **Skip, keep the defaults**.
 `test/clean-slate.test.ts` checks that every `FORK_EXTENSIONS` module is on in both a new profile and a profile
 from before 0.37.0 and that none is in `OFF_BY_DEFAULT`. A merge must keep both lists, the migration in
@@ -253,41 +253,6 @@ local `NodeExecutionEnv` in `agent-worker.ts` (with its `shellEnv`), the `quiet`
 `agent-env.ts`, the `pip = true` export in `oppi.ts`, and the `ownerApprovals.bash` wrap at the end of its
 `wraps`: its replacement `bash` would otherwise skip core's linked-approval check.
 
-## Handoff: starting a subagent
-
-A person can start a subagent on a session's work. It runs in a session of its own, and its answer comes back
-here.
-
-- `/handoff [what it should do]`, a session's actions (**Start a subagent…**), the top bar, the menu's places, or
-  `POST /api/c/:id/handoff` writes a brief from the conversation and sends it to a new linked session
-  (`linked-sessions.ts`). That session's final answer comes back here by itself. Nothing stops: the session's
-  run, its context, and the prompt cache it already paid for stay as they are, and its messages go on while the
-  brief is written. **Own git worktree** gives the subagent a branch of its own.
-- The brief is the compaction summary, asked through `CompactCache.draft` with `warmOnly`. It carries the
-  summary, then `## What to do` with the person's instruction word for word, then `## What to report`. A summary
-  the conversation's cache cannot carry is never asked for, because a cold one would pay for the whole
-  conversation again. The brief is then written from the newest messages (`## Where it stands`), and a notice
-  says why. The sheet's **Summarize this conversation first** is on by default; turned off, the brief is always
-  written from the newest messages.
-- A send makes the checks a person's own message makes: who drives, plan mode, the owner's subagent-model list
-  (the subagent runs on the session's model), an invited viewer, an archived session, PiP, a session whose
-  automatic reports are off, and a worker. A session with `linkedReports` false starts no subagent, and a linked
-  session cannot start one.
-- While it starts, `pocket.handoffs.pending` rides in the room's view, and the dock says which step it is at.
-  Nothing waits on it: `Commands.submit` and `sendHeld` take messages as usual, and Send stays on.
-- One durable task (`pocket.handoff`, version 2) runs the brief, then the start. The brief waits in a memo. The
-  subagent starts under the request id, so a repeat finds it and its first message goes once. A task stored by
-  version 1 resumes at its brief, and it stops no run and resets no context.
-
-Code: `src/server/handoff.ts`, `src/server/compact-cache.ts` (`draft` with `warmOnly`, `ColdBrief`), and
-`src/server/linked-sessions.ts` (`start` for a person). Tests: `test/handoff.test.ts` and
-`test/handoff-ui.test.ts`.
-Merge: `handoff.ts`, `compact-cache.ts`, `docs.ts` (`HandoffsDoc`), `commands.ts` (`handoff`,
-`handoffPending`), `room.ts` (`handoff` in the view), `app.ts` (the task), `http/conversation-routes.ts`,
-`extension-web.ts` (`BUILT_IN_COMMANDS`), and in `web/`: `actions.js`, `commands.js`, `app.js`, `ui.js`,
-`composer.js`, `composer-bars.js`, `view-merge.js`, `store-state.js`, `sheets.js`, `sheets/handoff.js`,
-`sheets/session.js`, `style.css`.
-
 ## Cache-friendly compaction
 
 Pi Durable's own summary sends the conversation as one serialized user message with `cacheRetention: "none"`
@@ -391,27 +356,6 @@ Code: `src/server/changes.ts` (`reposUnder`, `repoState`, `commitDiffIn`), `src/
 Merge: `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conversation-routes.ts` (`/commits`,
 `/commits/remote`, `/branches`, `/branch`, `?check=1`), `web/app.js`, `web/diff.js`, `web/actions.js`,
 `web/style.css`, and `web/sheets/branch.js`.
-
-## Related folders
-
-A session can work with other local folders besides its working folder.
-
-- A session's hold menu, the launcher, a top bar button, and the menu's places open **Related folders**: up to 12
-  per session, stored in `pocket.context-folders`, with the count in the top bar button.
-- Pi's prompt lists the paths and one rule: read each project's `AGENTS.md` or README before changing it, use
-  absolute paths, and treat its branch, tests, and dependencies as independent. The working folder's project
-  settings, skills, and worktree apply to it only.
-- The section holds paths and fixed text only, in a stable order. It leaves out file contents, branches, and
-  status, so it stays a cacheable prefix; editing the list changes the prompt once.
-- Files and Changes show the working folder. Related folders are for Pi, which reads and writes them with its own
-  tools. A fork keeps the list, and a subagent gets a copy.
-
-Code: `src/server/extensions/related-folders.ts` with `src/server/extensions/related-folders/` (sheet, picker,
-actions, styles). Core keeps the document (`docs.ts`: `ContextFoldersDoc`), the prompt section
-(`extensions/prompt.ts`), and the copy into a fork and a subagent (`commands/fork.ts`, `extensions/subagents.ts`).
-Tests: `test/context-folders.test.ts`, `test/related-folders.test.ts`, and `test/related-folders-ui.test.ts`.
-Merge: `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extensions/prompt.ts`,
-`extensions/subagents.ts`, and `reload.ts` (`ORDER`).
 
 ## Session peers
 

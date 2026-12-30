@@ -20,7 +20,6 @@ import {
     AuthorsDoc,
     ChatDoc,
     CompactionAnchorsDoc,
-    ContextFoldersDoc,
     DeletedDoc,
     IssuedUploadsDoc,
     NotesDoc,
@@ -497,8 +496,6 @@ export class Forks {
                 throw new HttpError(409, "That session was removed.");
             }
 
-            const contextFolders = (await tx.doc(ContextFoldersDoc, id)).folders;
-
             this.#requireForkable(id, this.#queue.requireRequester(id, user.id));
             const sessions = await tx.doc(SessionsDoc);
 
@@ -513,10 +510,6 @@ export class Forks {
                 inheritedUploadContent,
                 ...(place.worktree === undefined ? {} : { worktree: place.worktree }),
             };
-
-            if (contextFolders.length > 0) {
-                (await tx.doc(ContextFoldersDoc, forked)).folders = contextFolders;
-            }
 
             if (fork.resend !== undefined) {
                 await tx.createTask(this.#resendTask, fork.resend, {

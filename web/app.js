@@ -209,35 +209,6 @@ defineItem("topbar", {
         );
     },
 });
-// A subagent can be started on the session's work (`handoff.ts`), at work or not. The button is in the top bar for the
-// session it belongs to, and in the menu's places. This session keeps its context and its run while it starts.
-defineItem("topbar", {
-    id: "core:handoff",
-    label: "Start a subagent",
-    order: 150,
-    render() {
-        const { view } = store.state;
-        const conversation = view.conversation;
-        const open =
-            conversation?.kind === "session" &&
-            conversation.pip === undefined &&
-            canSteer() &&
-            !scoped();
-        const starting = Boolean(view.handoff);
-
-        return (
-            open &&
-            html`<button
-                class="icon-button"
-                aria-label="Start a subagent"
-                title=${starting ? "Starting a subagent…" : "Start a subagent"}
-                onClick=${() => openSheet({ type: "handoff", id: conversation.id })}
-            >
-                <${Icon} name="handoff" />
-            </button>`
-        );
-    },
-});
 defineItem("topbar", {
     id: "core:find",
     label: "Find",

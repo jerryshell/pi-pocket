@@ -2,9 +2,8 @@
 
 # Pi Pocket (fork)
 
-**Pi Pocket with a built-in provider, loops that keep Pi working, subagents on demand, and cheaper long
-sessions.** Built on [TannerMidd/pi-pocket](https://github.com/TannerMidd/pi-pocket), whose release tags are
-merged into `main`.
+**Pi Pocket with a built-in provider, loops that keep Pi working, and cheaper long sessions.** Built on
+[TannerMidd/pi-pocket](https://github.com/TannerMidd/pi-pocket), whose release tags are merged into `main`.
 
 </div>
 
@@ -20,10 +19,8 @@ The order is by how much each one changes a day of work.
 | **Kanban board**                   | A per-session board with Inbox, Todo, Doing, and Done columns. Pi and its subagents share the session's board and use the `kanban` tool to add, claim, move, and finish cards; the message box's `To Pi` / `To Kanban` chip adds a card from its words, files, and quotes, with Undo.                                                               |
 | **Session peers**                  | Top-level sessions in the same folder find each other, see each other's recent files and state, read recent transcripts, message or ask each other, and get automatic answers; a status-line sheet lists them, and each session can hide itself from peers.                                                                                         |
 | **Queue modes**                    | Menu → **Queue** sends waiting messages all at once (the default) or one at a time, for Queue and Steer separately.                                                                                                                                                                                                                                 |
-| **Handoff**                        | `/handoff` starts a subagent on the task in a session of its own. This session keeps its run and its context, and the answer comes back as a report.                                                                                                                                                                                                |
 | **Cache-friendly compaction**      | A long session compacts from its own prompt while the provider still holds it cached, so the summary is read at the cache price instead of billed again.                                                                                                                                                                                            |
 | **Changes, History, remote**       | One review for a folder of checkouts, each repository's commits with their diffs, and a fetch so ahead and behind are current.                                                                                                                                                                                                                      |
-| **Related folders**                | A session can name up to 12 other local folders for Pi to read and change, with its working folder still its own.                                                                                                                                                                                                                                   |
 | **Cache miss notices**             | An answer that re-billed a large cached prompt says how many tokens it cost, with the session's total in the status line.                                                                                                                                                                                                                           |
 | **Artifact versions**              | Delete one version and keep the others. The chat says who removed it.                                                                                                                                                                                                                                                                               |
 | **A browser page that closes**     | Pi's page closes when its run ends unless someone used it, and the tool takes `close`.                                                                                                                                                                                                                                                              |
@@ -33,7 +30,7 @@ The order is by how much each one changes a day of work.
 | **AI session titles**              | The rename sheet's **Generate with AI** has the session's own model write a title from its original request and recent conversation.                                                                                                                                                                                                                |
 | **Session export**                 | Export a session as Markdown, an interactive HTML viewer (sidebar, search, thinking and tool toggles), structured JSON, Pi session JSONL, or a ZIP bundle with its images, from the menu, launcher, or `/export [format]`.                                                                                                                          |
 
-In a new profile the fork's own modules (Command Code, Kanban board, Loop, Oppi tools, Session peers, and Related folders) are on
+In a new profile the fork's own modules (Command Code, Kanban board, Loop, Oppi tools, and Session peers) are on
 along with the update check; upstream features stay off until you turn them on.
 
 Run and update it as [upstream's README](https://github.com/TannerMidd/pi-pocket#readme) says.

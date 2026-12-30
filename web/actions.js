@@ -82,17 +82,6 @@ export const actions = {
     /** Undo the uncommitted changes to one file. */
     revert: (path, repo) => api(`c/${current()}/changes/revert`, repo ? { path, repo } : { path }),
     abort: () => api(`c/${current()}/abort`, {}),
-    /**
-     * Start a subagent on this session's work (`handoff.ts`). It writes a brief from the conversation and starts a
-     * linked session that answers here by itself. This session keeps its context and its run.
-     */
-    handoff: (id, note, worktree, summarize, requestId = uid()) =>
-        api(`c/${id ?? current()}/handoff`, {
-            ...(note ? { note } : {}),
-            ...(worktree ? { worktree: true } : {}),
-            ...(summarize === false ? { summarize: false } : {}),
-            requestId,
-        }),
     /** Send the request of a run that waits for its provider's limit now, not at its time. */
     retryLimit: (id = current()) => api(`c/${id}/limit/retry`, {}),
     /** Sending the same request id again finds the first message instead of posting a second. */

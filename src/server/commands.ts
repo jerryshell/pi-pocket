@@ -35,7 +35,6 @@ import {
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import {
-    type HandoffPending,
     PlanDoc,
     PlanDraftDoc,
     QueuedCompactionsDoc,
@@ -82,14 +81,6 @@ import {
     type Hiding,
     SubagentFailures,
 } from "./commands/subagent-failures.ts";
-import {
-    type HandoffRequest,
-    type HandoffResult,
-    type HandoffStep,
-    Handoffs,
-    handoffTask,
-    type Handoff,
-} from "./handoff.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -142,8 +133,6 @@ export class Commands {
     readonly queuedCompactionTask: ReturnType<typeof queuedCompactionTask>;
 
     readonly resendTask: ReturnType<typeof resendTask>;
-    /** A handoff (`handoff.ts`), which writes a brief and starts a subagent, in one task. */
-    readonly handoffTask: Task<Handoff, HandoffStep, HandoffResult, object>;
     readonly #canSteer: CanSteer;
     readonly #sessions: SessionCommands;
     readonly #prep: MessagePrep;
@@ -151,7 +140,6 @@ export class Commands {
     readonly #queue: RunQueue;
     readonly #automations: Automations;
     readonly #forks: Forks;
-    readonly #handoffs: Handoffs;
 
     constructor(app: PocketApp) {
         this.#app = app;
@@ -184,8 +172,6 @@ export class Commands {
         this.#queue = new RunQueue(app, this.#canSteer, this.interruptTask);
         this.#automations = new Automations(app);
         this.#forks = new Forks(app, this.#sessions, this.#prep, this.#queue, this.resendTask);
-        this.handoffTask = handoffTask(app);
-        this.#handoffs = new Handoffs(app, this.handoffTask);
     }
 
     /** Start a session in a folder; with `worktree`, in a git worktree of its own made from that folder. */
@@ -860,23 +846,6 @@ export class Commands {
         cause?: { by: "person" | "lead" | "deadline"; note?: string },
     ): Promise<{ withdrawn: number }> {
         return this.#queue.abort(id, user, cause);
-    }
-
-    /**
-     * Start a subagent on this session's work. It writes a brief from the conversation and starts a linked session that
-     * reports back here by itself (`handoff.ts`). This session keeps its context and its run.
-     */
-    handoff(
-        id: ConversationId,
-        user: User,
-        request: HandoffRequest,
-    ): Promise<{ taskId: number; requestId: string }> {
-        return this.#handoffs.handoff(id, user, request);
-    }
-
-    /** The handoff starting for this session, or undefined, for the dock (`handoff.ts`). Nothing waits on it. */
-    handoffPending(id: ConversationId): Promise<HandoffPending | undefined> {
-        return this.#handoffs.pending(id);
     }
 
     /**

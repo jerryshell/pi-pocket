@@ -41,7 +41,6 @@ import { SessionSheet } from "./sheets/session.js";
 import { ShortcutsSheet } from "./sheets/shortcuts.js";
 import { SpendSheet } from "./sheets/spend.js";
 import { TextSheet } from "./sheets/text.js";
-import { HandoffSheet } from "./sheets/handoff.js";
 import {
     ArtifactsSheet,
     ArtifactShareSheet,
@@ -701,9 +700,6 @@ function sheetBody(sheet) {
                 button="Start a new context"
                 submit=${(value) => actions.reset(value)}
             />`;
-            break;
-        case "handoff":
-            body = html`<${HandoffSheet} id=${sheet.id} />`;
             break;
         case "instructions":
             body = html`<${TextSheet}

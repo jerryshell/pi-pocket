@@ -425,30 +425,6 @@ export function DriverBar() {
  * What a Stop held out of the queue: it waits until someone sends it. Send sends them all, in their order; Show lists
  * them, each with Edit (its sender's) and a × to withdraw it.
  */
-/** What each step of a handoff is doing, as the bar says it (`handoff.ts`). */
-const HANDOFF_STEPS = {
-    brief: "writing the brief",
-    starting: "starting it",
-};
-
-/**
- * A subagent starting for this session (`handoff.ts`). It works in a session of its own, and its report comes back
- * here. Nothing waits meanwhile, so the message box and Pi's run go on as usual.
- */
-export function HandoffBar() {
-    const handoff = store.state.view.handoff;
-
-    if (!handoff) {
-        return null;
-    }
-
-    const step = HANDOFF_STEPS[handoff.phase] ?? "working";
-
-    return html`<div class="handoff-bar" data-part="handoff">
-        <span class="grow"><strong>Starting a subagent</strong> · ${step}…</span>
-    </div>`;
-}
-
 export function HeldBar({ blocked, onEdit }) {
     const { view, me, users } = store.state;
     const held = view.held ?? [];

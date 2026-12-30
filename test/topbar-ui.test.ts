@@ -175,14 +175,7 @@ test("the bar is one slim line of plain icons, in each theme", real, async () =>
         const { height, items, boxed, folder } = await bar();
 
         assert.equal(height, 40, theme);
-        assert.deepEqual(items, [
-            "Start a subagent",
-            "Find in this session",
-            "Changes",
-            "Files",
-            "Related folders",
-            "Menu",
-        ]);
+        assert.deepEqual(items, ["Find in this session", "Changes", "Files", "Kanban", "Menu"]);
         assert.deepEqual(boxed, [], theme);
         assert.equal(folder, true, "the folder is on the title's line");
     }
@@ -642,7 +635,7 @@ test(
                     await read(
                         `return JSON.stringify((await import("/store.js")).store.state.barLeft)`,
                     ),
-                    ["ext:related-folders:related", "ext:bar:tests"],
+                    ["ext:kanban:board", "ext:bar:tests"],
                 );
 
                 if (width === 320) {

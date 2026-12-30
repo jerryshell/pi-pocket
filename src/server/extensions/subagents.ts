@@ -45,7 +45,6 @@ import {
 import { classifierFor } from "../classify.ts";
 import { classifyFor } from "../classifier-activity.ts";
 import {
-    ContextFoldersDoc,
     HeldDoc,
     InterruptsDoc,
     type PendingReport,
@@ -2329,8 +2328,6 @@ export default function createSubagents(host: PocketHost, web?: ExtensionWeb) {
             const reporterKey = `${String(api.taskId)}:${api.callId}`;
             const result = await api.commit(async (tx) => {
                 // Reads first: a commit reads the tables only before it writes one.
-                const inheritedFolders = (await tx.doc(ContextFoldersDoc, api.conversationId))
-                    .folders;
                 const state = await tx.doc(SubagentsDoc, api.conversationId);
                 const watched = await working(tx, state.stallWatch);
 
@@ -2395,10 +2392,6 @@ export default function createSubagents(host: PocketHost, web?: ExtensionWeb) {
 
                     if (plan.on) {
                         Object.assign(await tx.doc(PlanDoc, child.id), plan);
-                    }
-
-                    if (inheritedFolders.length > 0) {
-                        (await tx.doc(ContextFoldersDoc, child.id)).folders = [...inheritedFolders];
                     }
 
                     state.agents[name] = { conversationId: child.id, reported: [] };

@@ -3,7 +3,6 @@ import { browserAvailable, openInBrowser, toggleBrowser } from "./browser.js";
 import { artifactsAvailable, featureOn } from "./features.js";
 import { filesAvailable, toggleFiles } from "./files-panel.js";
 import { branchAvailable } from "./sheets/branch.js";
-import { handOff } from "./sheets/handoff.js";
 import { togglePeeks } from "./peeks.js";
 import { askPip, openPip, pipAvailable } from "./pip.js";
 import {
@@ -261,20 +260,6 @@ const COMMANDS = [
         args: "[note]",
         description: "Start a new context: Pi starts fresh, history stays",
         run: (arg) => actions.reset(arg || undefined),
-    },
-    {
-        name: "handoff",
-        args: "[what it should do]",
-        description: "Start a subagent to do this; its report comes back here",
-        available: () => isSession() && !scoped() && !store.state.view.conversation?.pip,
-        run: (arg) =>
-            arg === ""
-                ? openSheet({ type: "handoff" })
-                : handOff(store.state.conversationId, {
-                      note: arg,
-                      worktree: false,
-                      summarize: true,
-                  }),
     },
     {
         name: "instructions",

@@ -235,21 +235,6 @@ export const IssuedUploadsDoc = defineDoc<{
     initial: () => ({ files: {} }),
 });
 
-/**
- * Folders a session works with besides its working folder, for Pi's prompt. The working folder is the conversation's
- * `cwd`; these are absolute, local, and stable, and a subagent's conversation gets a copy. Files and Changes do not
- * list them.
- */
-export const ContextFoldersDoc = defineDoc<{ folders: string[] }>({
-    kind: "pocket.context-folders",
-    version: 1,
-    ...rebased,
-    scope: "conversation",
-    history: "latest",
-    fork: "initial",
-    initial: () => ({ folders: [] }),
-});
-
 /** Interrupt handoffs not yet admitted as messages: retries find the same durable task, even after a restart. */
 export const InterruptsDoc = defineDoc<{ pending: Record<string, number> }>({
     kind: "pocket.interrupts",
@@ -259,51 +244,6 @@ export const InterruptsDoc = defineDoc<{ pending: Record<string, number> }>({
     history: "latest",
     fork: "initial",
     initial: () => ({ pending: {} }),
-});
-
-/**
- * A handoff (`handoff.ts`), which is the request a person made and the task it started, so a retry joins that task
- * instead of starting a second worker. It also holds the worker, once one runs, and why none did, when none did.
- */
-export type HandoffRecord = {
-    task: number;
-    by: string;
-    at: number;
-    /** The linked session that took the work. */
-    worker?: number;
-    /** The worker's title, as the person saw it. */
-    title?: string;
-    /** Why no worker runs: the person was told. */
-    failed?: string;
-};
-
-/** Where a handoff is, either the brief it writes or the worker it starts. Nothing waits on it (`handoff.ts`). */
-export type HandoffPhase = "brief" | "starting";
-
-/** The handoff starting for a session, which the dock shows while the subagent is on its way. Messages go on. */
-export type HandoffPending = {
-    task: number;
-    by: string;
-    at: number;
-    /** The session's title when it started the handoff, for the worker's title. */
-    title?: string;
-    phase: HandoffPhase;
-};
-
-/** Handoffs, by request id (`pocket.handoff`), and the one starting now (`handoff.ts`). */
-export const HandoffsDoc = defineDoc<{
-    requests: Record<string, HandoffRecord>;
-    /** The handoff starting now, the subagent on its way, which the dock shows. Nothing waits on it. */
-    pending?: HandoffPending;
-}>({
-    kind: "pocket.handoffs",
-    version: 1,
-    ...rebased,
-    scope: "conversation",
-    history: "latest",
-    // A fork starts with no handoffs, because each request belongs to the conversation it was made in.
-    fork: "initial",
-    initial: () => ({ requests: {} }),
 });
 
 /** A message that Stop took out of the queue: it waits, and goes to Pi only when someone sends it. */

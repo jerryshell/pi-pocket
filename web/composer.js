@@ -68,7 +68,6 @@ import {
     FROM,
     FolderWaitBar,
     GoalBar,
-    HandoffBar,
     HeldBar,
     ModePick,
     modeHint,
@@ -2426,7 +2425,6 @@ export function Composer({ focusOnOpen = true }) {
     return html`<footer class="composer-wrap" data-part="composer">
         <div class="dock" data-part="dock" ref=${dock}>
             <${TypingLine} where="pi" />
-            <${HandoffBar} />
             <${HeldBar} blocked=${blocked} onEdit=${editHeld} />
             ${
                 // How many wait: shown when the queue does not show them all (`dock.js`).

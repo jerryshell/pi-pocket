@@ -17,7 +17,6 @@ import {
     type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { APP_ROOT } from "../config.ts";
-import { ContextFoldersDoc } from "../docs.ts";
 import { folders } from "../folders.ts";
 import type { PocketHost } from "../host.ts";
 import { workspaceScheme } from "../paths.ts";
@@ -201,23 +200,6 @@ export default function createPrompt(host: PocketHost) {
                 const pad = (n: number) => String(n).padStart(2, "0");
 
                 return `${base}\nToday: ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-            }),
-            section("related_folders", async (input, context) => {
-                const folders =
-                    (await input.read.snapshot(ContextFoldersDoc, input.conversationId, context))
-                        ?.folders ?? [];
-
-                if (folders.length === 0) {
-                    return undefined;
-                }
-
-                return [
-                    "This session also works with these folders, outside its working directory:",
-                    ...folders.map((folder) => `- ${folder}`),
-                    "",
-                    "They are part of the task. Read their AGENTS.md or README before changing them, use absolute paths, and treat their branches, tests, and dependencies as independent.",
-                    "The working directory's project settings, skills, and worktree apply to it only.",
-                ].join("\n");
             }),
         ],
         hooks: [

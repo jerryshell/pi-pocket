@@ -161,14 +161,6 @@ export const featureDetails = new Map([
         },
     ],
     [
-        "related-folders.ts",
-        {
-            does: "Lets a session name up to 12 other local folders for Pi to read and change.",
-            helps: "Useful when a task touches another project beside the session's folder.",
-            note: "Files and Changes still show only the session's folder. The list is kept with the session.",
-        },
-    ],
-    [
         "plan.ts",
         {
             does: "Adds a Plan button. While it is on, Pi reads and explores but does not change your files, then proposes a plan for you to approve.",

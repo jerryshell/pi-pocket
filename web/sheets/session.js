@@ -98,12 +98,6 @@ function sessionItems(session, released) {
             starts && !released && { label: "Fork", run: () => fork(id) },
             starts &&
                 !released && {
-                    label: "Start a subagent…",
-                    opens: true,
-                    run: () => store.set({ sheet: { type: "handoff", id } }),
-                },
-            starts &&
-                !released && {
                     label: "New session in this folder",
                     run: () => newIn(session.cwd),
                 },
@@ -146,7 +140,7 @@ function sessionItems(session, released) {
             "Extensions",
             ...sessionActions().map((action) => ({
                 label: action.label,
-                // The module's name tells nothing when it is the row's own label (Related folders).
+                // The module's name tells nothing when it repeats the row's own label.
                 hint: action.module === action.label ? undefined : action.module,
                 run: () => action.run([id]),
             })),

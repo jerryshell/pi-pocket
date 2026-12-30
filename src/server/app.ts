@@ -1295,7 +1295,6 @@ export class PocketApp {
                     this.commands.queuedCompactionTask,
                     this.shell.task,
                     this.commands.followTask,
-                    this.commands.handoffTask,
                     this.extensionCommands.task,
                 ],
                 sections: cards.sections,

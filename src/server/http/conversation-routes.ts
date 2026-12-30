@@ -248,19 +248,6 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
-    // Start a subagent on this session's work (`handoff.ts`). It writes a brief, then starts a linked session that
-    // reports back here.
-    if (third === "handoff" && method === "POST") {
-        const body = await readJson<{
-            requestId?: unknown;
-            note?: unknown;
-            worktree?: unknown;
-            summarize?: unknown;
-        }>(request);
-
-        return json(response, 200, await app.commands.handoff(id, user, body));
-    }
-
     if (third === "instructions" && method === "POST") {
         const body = await readJson<{ text?: unknown }>(request);
 

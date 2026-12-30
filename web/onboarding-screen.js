@@ -42,7 +42,6 @@ const DEFAULT_ON = new Set([
     "loop.ts",
     "oppi.ts",
     "peers.ts",
-    "related-folders.ts",
     "updates.ts",
 ]);
 

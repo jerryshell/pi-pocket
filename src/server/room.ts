@@ -36,9 +36,6 @@ import {
     DecisionsDoc,
     type Goal,
     GoalDoc,
-    type HandoffPending,
-    type HandoffPhase,
-    HandoffsDoc,
     HeldDoc,
     type HeldMessage,
     LinkedSessionPeersDoc,
@@ -114,7 +111,6 @@ export const ROOM_DOCS = new Set(
         PeerAddressesDoc,
         HeldDoc,
         SurfacesDoc,
-        HandoffsDoc,
         QueuedCompactionsDoc,
     ].map((doc) => doc.definition.kind),
 );
@@ -249,19 +245,6 @@ export type Person = {
     typing?: TypingPlace;
     away?: boolean;
 };
-
-/** The handoff starting for this session, as the dock shows it (`handoff.ts`), with its step and the worker's title. */
-function handoffView(
-    pending: HandoffPending | undefined,
-): { phase: HandoffPhase; title?: string } | null {
-    return pending === undefined
-        ? null
-        : {
-              // An entry an older build left says where that handoff was, so the dock says it is starting.
-              phase: pending.phase === "starting" ? "starting" : "brief",
-              ...(pending.title === undefined ? {} : { title: pending.title }),
-          };
-}
 
 /** The subagents with a report on its way: waiting in the outbox, or in the batch sent and still queued. */
 export function reportingOf(
@@ -453,8 +436,6 @@ export class Room {
     /** The messages a Stop held out of the queue, in their order. */
     held: HeldMessage[] = [];
     goal: Goal | undefined;
-    /** The handoff starting for this session, while the dock says so (`handoff.ts`). Messages go on. */
-    handoff: HandoffPending | undefined;
     /** Compactions a person asked for while Pi was busy: the dock shows them until they start. */
     queuedCompactions: QueuedCompactionItem[] = [];
     watch: PrWatch | undefined;
@@ -546,7 +527,6 @@ export class Room {
         };
         this.held = [...((await harness.snapshot(HeldDoc, this.id, context))?.items ?? [])];
         this.goal = (await harness.snapshot(GoalDoc, this.id, context))?.goal;
-        this.handoff = await this.#app.commands.handoffPending(this.id);
         this.queuedCompactions = await this.#app.commands.queuedCompactions(this.id);
         this.watch = (await harness.snapshot(WatchDoc, this.id, context))?.watch;
         this.#linkedPeers = {
@@ -628,8 +608,6 @@ export class Room {
             this.held = [...((value?.items as HeldMessage[] | undefined) ?? [])];
         } else if (kind === GoalDoc.definition.kind) {
             this.goal = (value?.goal as Goal | undefined) ?? undefined;
-        } else if (kind === HandoffsDoc.definition.kind) {
-            this.handoff = (value?.pending as HandoffPending | undefined) ?? undefined;
         } else if (kind === QueuedCompactionsDoc.definition.kind) {
             this.queuedCompactions = [
                 ...((value?.items as QueuedCompactionItem[] | undefined) ?? []),
@@ -1086,8 +1064,6 @@ export class Room {
                         ...(compactBefore === true ? { compactBefore } : {}),
                     };
                 }),
-            // The handoff starting here, while the dock says so (`handoff.ts`). Nothing waits on it.
-            handoff: handoffView(this.handoff),
             // Compactions waiting to start: the dock lists them until they start or are cancelled.
             queuedCompactions: this.queuedCompactions.map((item) => ({
                 task: item.task,
