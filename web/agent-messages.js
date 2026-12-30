@@ -282,6 +282,7 @@ function peerCard(address, sent) {
         address,
         body,
         outcome,
+        meta: [],
     };
 }
 

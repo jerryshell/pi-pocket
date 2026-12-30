@@ -60,6 +60,7 @@ const only = (text: string, extra = {}) => {
     const cards = parse(text, extra);
 
     assert.ok(cards !== null && cards.length === 1, "one card");
+    assert.ok(Array.isArray(cards[0]!.meta), "every card has meta facts");
 
     return cards[0]!;
 };

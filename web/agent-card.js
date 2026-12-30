@@ -169,7 +169,7 @@ export function AgentCard({ card, id, time, who, unknown, go, extras, onRaw, ren
                     </span>`
                 }
                 ${card.outcome && html`<span class="acard-note">${OUTCOME_NOTE}</span>`}
-                ${card.meta.map((fact) => html`<span class="acard-fact">${fact}</span>`)}
+                ${(card.meta ?? []).map((fact) => html`<span class="acard-fact">${fact}</span>`)}
             </span>
             <button
                 class="acard-raw"
