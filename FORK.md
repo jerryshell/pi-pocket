@@ -3,58 +3,24 @@
 A fork of [TannerMidd/pi-pocket](https://github.com/TannerMidd/pi-pocket) that merges upstream's release tags into
 `main`.
 
-This page is the reference for what the fork adds: what each one does, its code and tests, and what a merge
-must keep. [README.md](README.md) lists the additions in order. [docs/features.md](docs/features.md) is the user
-tour, [docs/map.md](docs/map.md) names the files, and [docs/architecture.md](docs/architecture.md) their
-dependencies. The vendored provider has
-[its own page](src/server/extensions/commandcode/vendor/README.md).
+This file is the single reference for every difference from upstream: behavior, code, tests, and what a merge must
+keep. [README.md](README.md) is the ordered short list, [docs/features.md](docs/features.md) is the user tour,
+[docs/map.md](docs/map.md) names files, and [docs/architecture.md](docs/architecture.md) describes dependencies. The
+vendored provider has [its own page](src/server/extensions/commandcode/vendor/README.md). Keep fork behavior and merge
+rules here. Other pages link here instead of repeating them.
 
 ## On by default
 
-**Fork rule: every feature this fork adds is on by default.** This fork is maintained for its owner, so a fork
-feature must never start off, never be added to `OFF_BY_DEFAULT`, and never wait for the owner to switch its module
-on first. A toggle that a fork feature itself provides starts on. Upstream features keep their upstream defaults:
-off in a new profile until the owner turns them on.
+Every fork feature starts on in new profiles and in profiles from before 0.37.0. Never add a fork module to
+`OFF_BY_DEFAULT` (`src/server/reload.ts`), seed it in `FORK_EXTENSIONS` (`src/server/config.ts`), and list it in
+`DEFAULT_ON` (`web/onboarding-screen.js`) when it has a walkthrough switch. A setting that a fork feature adds starts
+on. Core fork features always run. Upstream features keep their defaults and start off in a clean-slate profile.
 
-- A fork extension module is seeded on in a new profile: `ConfigStore` puts it in `enabledExtensions`
-  (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`).
-- The same module is never in `OFF_BY_DEFAULT` (`reload.ts`), so a profile from before 0.37.0 has it on by default
-  too. A clean-slate profile made before a module was seeded gets the missing fork modules once at start, unless
-  the owner turned one off.
-- A fork feature in core (queue modes, compaction, changes and history, cache miss notices, session export, AI titles,
-  session peers) always runs, with no module to switch on.
-
-Today the seeded fork modules are `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`, `peers.ts`, and
-`updates.ts`. The first-run walkthrough counts the seeds as default, not as a person's
-choice (`DEFAULT_ON` in `web/onboarding-screen.js`): its skip button says **Skip, keep the defaults**.
-`test/clean-slate.test.ts` checks that every `FORK_EXTENSIONS` module is on in both a new profile and a profile
-from before 0.37.0 and that none is in `OFF_BY_DEFAULT`. A merge must keep both lists, the migration in
-`config.ts`, and `DEFAULT_ON`.
-
-## Failed credential limits
-
-- Invite codes are 16 characters from the 31-character unambiguous alphabet (about 79 bits), generated with
-  `crypto.randomInt` and still stored as a SHA-256 hash (`src/server/auth.ts`). The sign-in screen recognizes
-  16-character codes (`web/signin.js`), and the invite sheet shows them in two groups of eight
-  (`web/sheets/people.js`). A merge must keep the length, the regex, and the two 8-character slices.
-- Failed sign-in tokens, invite codes, and invalid cookie/bearer credentials spend short-lived in-memory token
-  buckets (`src/server/http/auth-limit.ts`, `AuthLimits`): `/login` 5 failures burst per source and 20 globally,
-  refilling 10/min per source and 60/min globally; `/join/:code` 5 per source and 30 globally, refilling 10/min and
-  120/min; `/api` and signed-in pages and files (`userOf` in `http.ts`) share 30 per source, refilling 60/min. Only
-  failed validations spend tokens, so a valid credential or invite always passes. An exhausted bucket answers `429`
-  with `Retry-After`; `/login` and `/join` render an HTML wait page. Anonymous requests do not spend API buckets.
-- Sources are the direct peer's IPv4 address or IPv6 `/64`; a Unix socket trusts its local proxy's
-  `X-Forwarded-For`; a TCP peer's `X-Forwarded-For` is trusted only when `PI_POCKET_TRUSTED_PROXIES` lists it (IPs
-  or CIDR ranges, parsed in `src/server/main.ts`). Buckets keep at most 4096 entries and clear on restart.
-- `HttpError` carries optional response headers (`src/server/errors.ts`), which `http.ts` sets before answering.
-  `HttpOptions` carries the parsed trusted proxies (`src/server/http/io.ts`), and `createHandler` passes the
-  limiter to `createApi`, `login`, and `join`.
-
-Code: `src/server/http/auth-limit.ts`, `src/server/auth.ts`, `src/server/http.ts`, `src/server/http/sign-in.ts`,
-`src/server/http/api.ts`, `src/server/http/io.ts`, `src/server/errors.ts`, `src/server/main.ts`, `web/signin.js`,
-`web/sheets/people.js`. Tests: `test/auth-limit.test.ts`, plus the sign-in and invite tests in `test/app.test.ts`.
-Merge: keep the new file and all wiring; resolve conflicts in `createInvite`, `requireUser`, `/login`, `/join`, and
-`parseArgs` by retaining the rate limits and the 16-character code.
+`FORK_EXTENSIONS` lists `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`, and `peers.ts`.
+`NEW_PROFILE_EXTENSIONS` adds upstream's `updates.ts`. `test/clean-slate.test.ts` checks that each fork module is on
+in a new profile and in a profile from before 0.37.0, that none is in `OFF_BY_DEFAULT`, and that a clean-slate profile
+from before seeding gets the missing fork modules unless the owner turned one off. A merge must keep
+`FORK_EXTENSIONS`, `OFF_BY_DEFAULT`, the migration in `ConfigStore`, and `DEFAULT_ON`.
 
 ## Command Code
 
@@ -79,8 +45,8 @@ A built-in provider that needs no extra package and no hand-written `models.json
   before content, the wait grows to a minute, and Stop ends it. A restart cuts that request short. A credit or
   billing error fails at once.
 
-The fork vendors [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider) (MIT),
-keeps the Go plan's `/alpha/generate` client that the vendor dropped in 0.8.0, and removes its browser sign-in.
+The fork vendors [`patlux/pi-commandcode-provider`](https://github.com/patlux/pi-commandcode-provider) (MIT) and
+keeps the Go plan's `/alpha/generate` client that the vendor dropped in 0.8.0.
 Command Code's Responses wire rejects inline GIF and WebP images with `400 invalid_request_error`; the provider
 converts them to JPEG before sending (`extensions/commandcode/response-images.ts`), so a conversation with such
 an image in its history keeps working. Command Code also refuses a request body over 32 MiB (`413
@@ -94,45 +60,87 @@ Code: `src/server/extensions/commandcode.ts`, `src/server/extensions/commandcode
 `fitImagesToRequest` calls in `commandcode.ts` (`repairedStreamOptions` and the generate stream), plus
 `commandcode/response-images.ts` and `commandcode/request-images.ts`.
 
-## Loop
+## Oppi tools
 
-`/loop-on [budget] [aim]` makes Pi continue on its own after each answer. A budget runs from a second to a year
-(`30m`, `2h`, `1h30m`), written before the aim.
+Tool behavior ported from Hugging Face's Oppi (the Harness Leaderboard findings), in a built-in module that wraps
+Pi Durable's `bash`, `read`, `edit`, and `write`:
 
-- Pi gets a `[loop]` message after each answer: take the next step, check the work, say in one line what you did,
-  continue. A round that ran no tool is told in the next one to change something.
-- A round that failed (a model or provider error) is tried again, waiting longer each time up to a minute, and
-  the next round is told why. Stop ends the loop; `/loop-off` ends it after the current answer. The failure is
-  read from Pi Durable's record of the round's own message, so a restart tries that round again instead of taking
-  the failed run for the end, and a round still in the queue is waited for.
-- A time budget runs out at an answer's end. One more round writes a closing report and starts no new work, then the
-  loop stops, with a notice. An idle loop starts that report round itself. The status line shows what is left of the
-  budget, warning under 10 minutes.
-- Plan mode pauses the loop until the plan is answered. A spend limit ends it, with a notice.
-- The loop is a `pocket.loop` document plus a durable watch task, so a restart continues it. Rounds count in the
-  session, across the loops started in it.
-- `/loop-llm on|off|ask|chat [budget] [aim]` starts the loop with a judge. After each answer a model reads the aim
-  and the session's last entries and says whether Pi goes on. `ask` uses a classifier model (the Loop module's
-  own setting, or the owner's choice in Providers) through `host.classify`; `chat` uses `host.complete`, on the
-  session's model or one the mode word names. A no ends the loop with the judge's reason. A judge that answers
-  nothing lets the loop go on, and says why it could not answer the first time; one that reaches no verdict three
-  rounds in a row ends it, with a notice. `ask` is refused when the chosen classifier cannot answer a go/stop
-  question at all (the local `local/pulse-nano` has no head for one), with the reason and `/loop-llm chat` as the
-  way out. `off` is the plain loop. The choice is kept in `pocket.loop`, so a later `/loop-on` starts with it.
-- `host.complete(request, signal?)` (`src/server/complete.ts`) is one chat-model call outside any session:
-  `{ model, prompt, system?, maxTokens?, timeoutMs? }` in, `{ text, stopReason, model, usage }` out, through the
-  owner's stored sign-ins. It is experimental since 0.34.0.
+- `bash` stops after 300 seconds unless the call sets `timeout` (Menu → Extensions → Oppi tools; 0 turns the default
+  off). The result says how long it ran, why it ended, and how to get more time. On a timeout, or the quiet limit,
+  only the foreground command stops; most background jobs (`cmd > log 2>&1 &`, nohup, setsid) keep running, though
+  one that does not ignore SIGINT (Node, for example) may stop too, and the timeout result says to check any you
+  need. On local POSIX workspaces output goes to a file, not pipes, so a background job can neither block the call
+  nor die of SIGPIPE; a Stop still kills the whole process group. Remote and isolated workspace providers keep
+  their own process handling.
+- Long output keeps the first third and last two thirds, on line boundaries, with a marker that says what was
+  omitted and where the complete output is saved (`grep -n` and `sed -n` hints); carriage-return progress bars are
+  collapsed; empty output says `(no output)`.
+- `read` names an image's file; `edit` shows the changed lines instead of a bare success; `write` says how many
+  lines and bytes it wrote.
+- All four accept other harnesses' argument names (`file_path`, `cmd`, `old_string`, `timeoutSeconds`, ...) and a
+  missing required argument names every parameter the tool takes.
+- The `bash` tool passes the current session's `PI_*` variables, resolved before each command (as Hugging Face's
+  Oppi does since 2026-12-28): `PI_SESSION_ID` (the Pi Pocket session id, as in `/s/<id>`), `PI_PROVIDER`,
+  `PI_MODEL`, and `PI_REASONING_LEVEL` (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`).
+  `PI_SESSION_FILE` is unset, since Pi Pocket stores sessions in `pocket.sqlite` rather than a JSONL file. Inherited
+  values from a parent Pi session are removed from agent commands (`agent-env.ts`), so a nested Pi never exposes
+  its own session as the agent's. Switching the model or reasoning level changes the next `bash` command. As in Pi,
+  the LLM `bash` tool gets them; `!` commands and `background` tasks do not.
+- PiP runs with it too: its `read` names image files (its tool list still leaves out `bash`, `edit`, and `write`).
 
-Code: `src/server/extensions/loop.ts`, `src/server/extensions/loop/`, `src/server/complete.ts`,
-`src/server/app/host-factory.ts`, and `src/server/classifier-activity.ts` (the `loop` source). Tests:
-`test/loop.test.ts`, `test/loop-llm.test.ts`, `test/complete.test.ts`, and `test/loop-ui.test.ts`.
-Merge: keep `loop.ts` in `reload.ts` (`ORDER`). `host.complete` lives in `src/server/host.ts`,
-`types/pocket.d.ts`, `docs/extensions/reference/host.md`, and `docs/extensions/policies/api-stability.md`.
+Code: `src/server/extensions/oppi.ts`, `src/server/local-shell.ts`, and the `withLocalShell` call in
+`src/server/agent-worker.ts` (`envIn`). Tests: `test/oppi-tools.test.ts` and `test/agent-env.test.ts`. Merge: keep `oppi.ts` in `reload.ts`
+(`ORDER`, `TITLES`), `"pocket-oppi"` in `pip.ts` (`PIP_EXTENSIONS`), `withLocalShell` around the agent process's
+local `NodeExecutionEnv` in `agent-worker.ts` (with its `shellEnv`), the `quiet` stop reason through
+`agent-frames.ts`, `agent-process.ts`, and `agent-worker.ts`, the `defaultTimeout` field in `deadline.ts`
+(`PocketShellOptions`), the session environment in `oppi.ts` (`sessionEnv`) and the `SESSION` names removed in
+`agent-env.ts`, the `pip = true` export in `oppi.ts`, and the `ownerApprovals.bash` wrap at the end of its
+`wraps`: its replacement `bash` would otherwise skip core's linked-approval check.
+
+## Session peers
+
+Top-level sessions in the same project folder know each other, read each other's recent transcript, and send each other
+messages. This is for several sessions working on one project at the same time.
+
+- A session's folder group is its normal project folder, or a worktree's source folder (`worktree.source`), so sessions
+  in the same checkout and its worktrees find each other. Linked workers, subagents, PiP, archived sessions, and
+  sandbox or remote workspace sessions do not take part.
+- `peers list` gives each peer a short opaque address (`peer-xxxxxxxx`), title when the whole audience of the asking
+  session can see it, state (working, idle, waiting, failed, stopped), what it does now, queue and background job
+  counts, branch, step, last activity, and up to six files it changed with `edit` or `write` in the last hour (newest
+  first, relative to the project; kept in memory beside the same-file notes). `peers read` returns a bounded recent
+  transcript of one peer, fenced as data.
+- `peers_send` sends a one-way message (`steer: false` waits for its current run). `ask: true` makes it a question:
+  its final answer returns to the asking session as a message from that peer's address when the peer's run ends
+  (`pocket.peer-ask` durable task, `PeerCallsDoc` keys make repeats act once). Messages are queued or steered like
+  linked messages, as the person Pi works for, and are fenced as another session's request, not an order.
+- A session can hide itself from other sessions' peer lists and reads (`PeerSettingsDoc`); sessions that already
+  know its address can still message it. Each session's `edit`/`write` notes a file changed by another peer in the
+  last hour once for each pair, with that peer's address.
+- Message, read, answer, list, and rate limits are in
+  [docs/extensions/reference/limits.md](docs/extensions/reference/limits.md#session-peers).
+- In the app, a status-line item shows how many peers are in this folder and whether any work; its sheet lists them
+  with Open, their recent files, and a **Visible to other sessions in this folder** switch. The session menu and the session action sheet
+  open it too. Peer messages show as **Peer session** cards with the peer's title and Open when a person may see it.
+- `host.peers` is internal (`PeersApi` in `host.ts`), and the extension uses only `host` and `web` at run time.
+
+Code: `src/server/peers.ts` (core `Peers`, documents in `docs.ts`: `PeerAddressesDoc`, `PeerSettingsDoc`,
+`PeerCallsDoc`, the `pocket.peer-ask` task, and the `peers` field of `PocketHost`). Extension:
+`src/server/extensions/peers.ts` with `src/server/extensions/peers/` (browser module, styles). `room.ts` merges peer
+addresses into the view's address map for cards. Tests: `test/peers.test.ts`, peer card cases in
+`test/agent-messages.test.ts`, and the default-module lists in `test/clean-slate.test.ts`,
+`test/launcher-desktop.test.ts`, and `test/onboarding-ui.test.ts`.
+Merge: keep `peers.ts`, the extension and its browser folder, the three document definitions in `docs.ts`, `host.ts`
+(`PeersApi`), `app.ts` (`peers`), `app/host-factory.ts` (`peers`), `room.ts` (peer address map), `reload.ts`
+(`ORDER`/`TITLES`/`BUILT_IN_TOOLS`), `config.ts` (`FORK_EXTENSIONS`), `web/onboarding-screen.js` (`DEFAULT_ON`),
+and the `peers` mentions in the extension library and feature details. Also keep `plan.ts` allowing read-only `peers`
+and the Agent Teams strict-lead allow list with `peers` and `peers_send`.
 
 ## Kanban board
 
-Each session has its own task board with four columns: Inbox (inbox), Todo (todo), Doing (doing), and Done (done). Subagents share the board of the session that started them; other sessions are separate, so a task on a
-session's board always belongs to that session's folder and project.
+Each session has its own task board with four columns: Inbox (inbox), Todo (todo), Doing (doing), and Done (done).
+Subagents share the board of the session that started them; other sessions are separate, so a task on a session's
+board always belongs to that session's folder and project.
 
 - **Kanban** opens the current session's board beside the conversation as a panel (on narrow screens it covers the
   conversation), from the session menu (This session), the top bar, the message box row (in its ⋯ menu on a phone),
@@ -178,7 +186,7 @@ keep `host.rootOf` in `src/server/host.ts`, `src/server/app/host-factory.ts`, an
 entries in the extension library and feature details; keep the raised lean prompt budget comment in
 `test/prompt-budget.test.ts`.
 
-## Message box destination: To Pi or To Kanban
+### Message box destination
 
 The message box has a fixed destination chip between Attach and Model (also on a phone; not in the ⋯ menu and not
 changed by Appearance): **To Pi** by default, or **To Kanban** for a new card in the session's **Inbox**. Its menu is
@@ -202,7 +210,7 @@ Space, ↑, or ↓ opens it with focus on the current choice; Esc, Tab, a press 
   switch, keeping Stop. The board panel updates through the kanban module's `changed` event; when closed, only the
   rail's badge updates.
 - **Undo.** After a card is added, the box clears (text, files, quotes, dictation) and returns to Pi. A 7-second
-  notice `Added to Inbox: “title”` (title cut to about 48 characters) offers **Undo**, which deletes the card
+  notice `Added to Inbox: "title"` (title cut to about 48 characters) offers **Undo**, which deletes the card
   (`DELETE /api/x/kanban/cards/:id`) and puts the original words, files, and quotes back in the box with the
   destination set to Kanban and focus in the box. A 404 (the card is already gone or moved) still restores the words.
   A failure shows `Could not add the card: …` and keeps the words, files, quotes, and Kanban destination to retry.
@@ -216,42 +224,40 @@ Code: `web/card-draft.js`, `web/composer.js`, `web/composer-bars.js` (`Destinati
 `themes/pocket/theme.css`, the destination chip's touch press target in `taps.js`, the 550 px fold width (`NARROW`) and
 the 2 px rounding tolerance in `composer-more.js`.
 
-## Oppi tools
+## Loop
 
-Tool behavior ported from Hugging Face's Oppi (the Harness Leaderboard findings), in a built-in module that wraps
-Pi Durable's `bash`, `read`, `edit`, and `write`:
+`/loop-on [budget] [aim]` makes Pi continue on its own after each answer. A budget runs from a second to a year
+(`30m`, `2h`, `1h30m`), written before the aim.
 
-- `bash` stops after 300 seconds unless the call sets `timeout` (Menu → Extensions → Oppi tools; 0 turns the default
-  off). The result says how long it ran, why it ended, and how to get more time. On a timeout, or the quiet limit,
-  only the foreground command stops; most background jobs (`cmd > log 2>&1 &`, nohup, setsid) keep running, though
-  one that does not ignore SIGINT (Node, for example) may stop too, and the timeout result says to check any you
-  need. On local POSIX workspaces output goes to a file, not pipes, so a background job can neither block the call
-  nor die of SIGPIPE; a Stop still kills the whole process group. Remote and isolated workspace providers keep
-  their own process handling.
-- Long output keeps the first third and last two thirds, on line boundaries, with a marker that says what was
-  omitted and where the complete output is saved (`grep -n` and `sed -n` hints); carriage-return progress bars are
-  collapsed; empty output says `(no output)`.
-- `read` names an image's file; `edit` shows the changed lines instead of a bare success; `write` says how many
-  lines and bytes it wrote.
-- All four accept other harnesses' argument names (`file_path`, `cmd`, `old_string`, `timeoutSeconds`, ...) and a
-  missing required argument names every parameter the tool takes.
-- The `bash` tool passes the current session's `PI_*` variables, resolved before each command (as Hugging Face's
-  Oppi does since 2026-12-28): `PI_SESSION_ID` (the Pi Pocket session id, as in `/s/<id>`), `PI_PROVIDER`,
-  `PI_MODEL`, and `PI_REASONING_LEVEL` (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`).
-  `PI_SESSION_FILE` is unset, since Pi Pocket stores sessions in `pocket.sqlite` rather than a JSONL file. Inherited
-  values from a parent Pi session are removed from agent commands (`agent-env.ts`), so a nested Pi never exposes
-  its own session as the agent's. Switching the model or reasoning level changes the next `bash` command. As in Pi,
-  the LLM `bash` tool gets them; `!` commands and `background` tasks do not.
-- PiP runs with it too: its `read` names image files (its tool list still leaves out `bash`, `edit`, and `write`).
+- Pi gets a `[loop]` message after each answer: take the next step, check the work, say in one line what you did,
+  continue. A round that ran no tool is told in the next one to change something.
+- A round that failed (a model or provider error) is tried again, waiting longer each time up to a minute, and
+  the next round is told why. Stop ends the loop; `/loop-off` ends it after the current answer. The failure is
+  read from Pi Durable's record of the round's own message, so a restart tries that round again instead of taking
+  the failed run for the end, and a round still in the queue is waited for.
+- A time budget runs out at an answer's end. One more round writes a closing report and starts no new work, then the
+  loop stops, with a notice. An idle loop starts that report round itself. The status line shows what is left of the
+  budget, warning under 10 minutes.
+- Plan mode pauses the loop until the plan is answered. A spend limit ends it, with a notice.
+- The loop is a `pocket.loop` document plus a durable watch task, so a restart continues it. Rounds count in the
+  session, across the loops started in it.
+- `/loop-llm on|off|ask|chat [budget] [aim]` starts the loop with a judge. After each answer a model reads the aim
+  and the session's last entries and says whether Pi goes on. `ask` uses a classifier model (the Loop module's
+  own setting, or the owner's choice in Providers) through `host.classify`; `chat` uses `host.complete`, on the
+  session's model or one the mode word names. A no ends the loop with the judge's reason. A judge that answers
+  nothing lets the loop go on, and says why it could not answer the first time; one that reaches no verdict three
+  rounds in a row ends it, with a notice. `ask` is refused when the chosen classifier cannot answer a go/stop
+  question at all (the local `local/pulse-nano` has no head for one), with the reason and `/loop-llm chat` as the
+  way out. `off` is the plain loop. The choice is kept in `pocket.loop`, so a later `/loop-on` starts with it.
+- `host.complete(request, signal?)` (`src/server/complete.ts`) is one chat-model call outside any session:
+  `{ model, prompt, system?, maxTokens?, timeoutMs? }` in, `{ text, stopReason, model, usage }` out, through the
+  owner's stored sign-ins. It is experimental since 0.34.0.
 
-Code: `src/server/extensions/oppi.ts`, `src/server/local-shell.ts`, and the `withLocalShell` call in
-`src/server/agent-worker.ts` (`envIn`). Tests: `test/oppi-tools.test.ts` and `test/agent-env.test.ts`. Merge: keep `oppi.ts` in `reload.ts`
-(`ORDER`, `TITLES`), `"pocket-oppi"` in `pip.ts` (`PIP_EXTENSIONS`), `withLocalShell` around the agent process's
-local `NodeExecutionEnv` in `agent-worker.ts` (with its `shellEnv`), the `quiet` stop reason through
-`agent-frames.ts`, `agent-process.ts`, and `agent-worker.ts`, the `defaultTimeout` field in `deadline.ts`
-(`PocketShellOptions`), the session environment in `oppi.ts` (`sessionEnv`) and the `SESSION` names removed in
-`agent-env.ts`, the `pip = true` export in `oppi.ts`, and the `ownerApprovals.bash` wrap at the end of its
-`wraps`: its replacement `bash` would otherwise skip core's linked-approval check.
+Code: `src/server/extensions/loop.ts`, `src/server/extensions/loop/`, `src/server/complete.ts`,
+`src/server/app/host-factory.ts`, and `src/server/classifier-activity.ts` (the `loop` source). Tests:
+`test/loop.test.ts`, `test/loop-llm.test.ts`, `test/complete.test.ts`, and `test/loop-ui.test.ts`.
+Merge: keep `loop.ts` in `reload.ts` (`ORDER`). `host.complete` lives in `src/server/host.ts`,
+`types/pocket.d.ts`, `docs/extensions/reference/host.md`, and `docs/extensions/policies/api-stability.md`.
 
 ## Cache-friendly compaction
 
@@ -276,7 +282,8 @@ is asked.
 - `PI_POCKET_COMPACT_CACHE=off` turns it off.
 
 Code: `src/server/compact-cache.ts`, and its wiring in `src/server/app.ts` (the recorder outside the cache
-keeper, the `CompactionTask` hook in `pocket-core`, and the close). Tests: `test/compact-cache.test.ts`.
+keeper, the `CompactionTask` hook in `pocket-core`, and the close). The recorder wraps `streamSimple` outside
+`CacheKeeper`, so warm requests are never recorded. Tests: `test/compact-cache.test.ts`.
 Merge: keep the switch, and keep `test/extension-compaction.test.ts`, `test/context-integrity.test.ts`,
 `test/compaction-evidence.test.ts`, and `test/transcript-recall*.test.ts` turning it off, because they read compactions
 through Pi Durable's summary. `session-compact.ts` (upstream since 0.33.1) replaces what Pi Durable's
@@ -286,23 +293,6 @@ module installs last on `streamSimple` and marks its own request, so neither see
 conversation. Total Recall's citations and history footer (`compaction-evidence.ts`, upstream since 0.34.0) are added
 to a summary Pi Durable writes: one this module writes carries no `[src: e#id]` and no footer, so a compaction is cited
 only where Pi Durable writes it.
-
-## Queue modes
-
-- The owner chooses, in Menu → **Queue** (or `steeringMode` and `followUpMode` in `~/.pi-pocket/config.json`), whether
-  waiting messages go in together at Pi's next boundary or one at a time, for Queue and Steer separately. Both default
-  to all at once; without a choice here, Pi's own `steeringMode` / `followUpMode` from `settings.json` is used, and all
-  at once when that is unset too.
-- One at a time places only the first waiting input of that mode at a boundary: for Queue, each message starts its own
-  run after the previous answer; for Steer, only the first joins the run at the next tool round, and the rest wait for
-  the next boundary.
-- The mode is read at each boundary, so a change applies to messages already waiting.
-
-Code: `src/server/app.ts` (`queueMode`, `#harnessSettings`, `hello`), `src/server/config.ts`, `src/server/app/owner-settings.ts`
-(`setSteeringMode`, `setFollowUpMode`), `src/server/http/api.ts` (`POST /api/settings`), `web/sheets/queue.js`,
-`web/sheets/menu.js`, `web/sheets.js`. Tests: `test/queue-modes.test.ts`, `test/queue-modes-ui.test.ts`.
-Merge: `app.ts`, `config.ts`, `app/owner-settings.ts`, `http/api.ts`, `web/sheets.js`, `web/sheets/menu.js`, and
-`web/sheets/queue.js` (new).
 
 ## Queued compaction
 
@@ -317,16 +307,17 @@ Merge: `app.ts`, `config.ts`, `app/owner-settings.ts`, `http/api.ts`, `web/sheet
 - While Compacting context, the session's message box says the message will be queued.
 - The queued compactions ride in `QueuedCompactionsDoc` (`pocket.queued-compactions`), projected by the room as
   `queuedCompactions`, and `POST /api/c/:id/compact/cancel` cancels one waiting in its task.
-- Code: `src/server/commands/compaction.ts`, `commands.ts` (`compact`, `queuedCompactions`,
-  `cancelQueuedCompaction`, `submit`), `commands/queue.ts` (`gate`, `interrupt`, `sendHeld`), `resend.ts`
-  (`interruptTask`), `turn-notes.ts` (`submit`, `#idle`), `docs.ts` (`QueuedCompactionsDoc`), `room.ts`
-  (`queuedCompactions`), `http/conversation-routes.ts`, `app.ts` (task registration), and `web/composer.js`,
-  `web/pip.js`, `web/actions.js`, `web/view-merge.js`, `web/store-state.js`. Tests: `test/compaction-queue.test.ts`,
-  `test/compaction-queue-ui.test.ts`.
-- Merge: keep the tasks registered in `pocket-core` (`app.ts`), and keep `test/context-integrity.test.ts` submitting its
-  retry sentinel without waiting, because it queues behind the compaction.
 
-## Changes, History, and fetching the remote
+Code: `src/server/commands/compaction.ts`, `commands.ts` (`compact`, `queuedCompactions`,
+`cancelQueuedCompaction`, `submit`), `commands/queue.ts` (`gate`, `interrupt`, `sendHeld`), `resend.ts`
+(`interruptTask`), `turn-notes.ts` (`submit`, `#idle`), `docs.ts` (`QueuedCompactionsDoc`), `room.ts`
+(`queuedCompactions`), `http/conversation-routes.ts`, `app.ts` (task registration), and `web/composer.js`,
+`web/pip.js`, `web/actions.js`, `web/view-merge.js`, `web/store-state.js`. Tests: `test/compaction-queue.test.ts`,
+`test/compaction-queue-ui.test.ts`.
+Merge: keep the tasks registered in `pocket-core` (`app.ts`), and keep `test/context-integrity.test.ts` submitting its
+retry sentinel without waiting, because it queues behind the compaction.
+
+## Changes, history, and remote
 
 A session's folder can hold several checkouts.
 
@@ -357,46 +348,105 @@ Merge: `changes.ts`, `workspace.ts`, `branches.ts`, `git.ts` (`env`), `http/conv
 `/commits/remote`, `/branches`, `/branch`, `?check=1`), `web/app.js`, `web/diff.js`, `web/actions.js`,
 `web/style.css`, and `web/sheets/branch.js`.
 
-## Session peers
+## Queue modes
 
-On by default (fork rule: [On by default](#on-by-default)). Top-level sessions in the same project folder know each
-other, read each other's recent transcript, and send each other messages. This is for several sessions working on
-one project at the same time.
+- The owner chooses, in Menu → **Queue** (or `steeringMode` and `followUpMode` in `~/.pi-pocket/config.json`), whether
+  waiting messages go in together at Pi's next boundary or one at a time, for Queue and Steer separately. Both default
+  to all at once; without a choice here, Pi's own `steeringMode` / `followUpMode` from `settings.json` is used, and all
+  at once when that is unset too.
+- One at a time places only the first waiting input of that mode at a boundary: for Queue, each message starts its own
+  run after the previous answer; for Steer, only the first joins the run at the next tool round, and the rest wait for
+  the next boundary.
+- The mode is read at each boundary, so a change applies to messages already waiting.
 
-- A session's folder group is its normal project folder, or a worktree's source folder (`worktree.source`), so sessions
-  in the same checkout and its worktrees find each other. Linked workers, subagents, PiP, archived sessions, and
-  sandbox or remote workspace sessions do not take part.
-- `peers list` gives each peer a short opaque address (`peer-xxxxxxxx`), title when the whole audience of the asking
-  session can see it, state (working, idle, waiting, failed, stopped), what it does now, queue and background job
-  counts, branch, step, last activity, and up to six files it changed with `edit` or `write` in the last hour (newest
-  first, relative to the project; kept in memory beside the same-file notes). `peers read` returns a bounded recent
-  transcript of one peer, fenced as data.
-- `peers_send` sends a one-way message (`steer: false` waits for its current run). `ask: true` makes it a question:
-  its final answer returns to the asking session as a message from that peer's address when the peer's run ends
-  (`pocket.peer-ask` durable task, `PeerCallsDoc` keys make repeats act once). Messages are queued or steered like
-  linked messages, as the person Pi works for, and are fenced as another session's request, not an order.
-- A session can hide itself from other sessions' peer lists and reads (`PeerSettingsDoc`); sessions that already
-  know its address can still message it. Each session's `edit`/`write` notes a file changed by another peer in the
-  last hour once for each pair, with that peer's address.
-- Limits: a message is 8,000 characters, a read is 24 entries (4-60) and 10,000 characters, an answer is 6,000
-  characters, a list is 40 peers, and each session may send 60 peer messages an hour (20 to the same peer). Calls are
-  kept 30 days (the newest 1,000 per session). Full limits are in `docs/extensions/reference/limits.md`.
-- In the app, a status-line item shows how many peers are in this folder and whether any work; its sheet lists them
-  with Open, their recent files, and a **Visible to other sessions in this folder** switch. The session menu and the session action sheet
-  open it too. Peer messages show as **Peer session** cards with the peer's title and Open when a person may see it.
-- `host.peers` is internal (`PeersApi` in `host.ts`), and the extension uses only `host` and `web` at run time.
+Code: `src/server/app.ts` (`queueMode`, `#harnessSettings`, `hello`), `src/server/config.ts`, `src/server/app/owner-settings.ts`
+(`setSteeringMode`, `setFollowUpMode`), `src/server/http/api.ts` (`POST /api/settings`), `web/sheets/queue.js`,
+`web/sheets/menu.js`, `web/sheets.js`. Tests: `test/queue-modes.test.ts`, `test/queue-modes-ui.test.ts`.
+Merge: `app.ts`, `config.ts`, `app/owner-settings.ts`, `http/api.ts`, `web/sheets.js`, `web/sheets/menu.js`, and
+`web/sheets/queue.js` (new).
 
-Code: `src/server/peers.ts` (core `Peers`, documents in `docs.ts`: `PeerAddressesDoc`, `PeerSettingsDoc`,
-`PeerCallsDoc`, the `pocket.peer-ask` task, and the `peers` field of `PocketHost`). Extension:
-`src/server/extensions/peers.ts` with `src/server/extensions/peers/` (browser module, styles). `room.ts` merges peer
-addresses into the view's address map for cards. Tests: `test/peers.test.ts`, peer card cases in
-`test/agent-messages.test.ts`, and the default-module lists in `test/clean-slate.test.ts`,
-`test/launcher-desktop.test.ts`, and `test/onboarding-ui.test.ts`.
-Merge: keep `peers.ts`, the extension and its browser folder, the three document definitions in `docs.ts`, `host.ts`
-(`PeersApi`), `app.ts` (`peers`), `app/host-factory.ts` (`peers`), `room.ts` (peer address map), `reload.ts`
-(`ORDER`/`TITLES`/`BUILT_IN_TOOLS`), `config.ts` (`FORK_EXTENSIONS`), `web/onboarding-screen.js` (`DEFAULT_ON`),
-and the `peers` mentions in the extension library and feature details. Also keep `plan.ts` allowing read-only `peers`
-and the Agent Teams strict-lead allow list with `peers` and `peers_send`.
+## Session export formats
+
+Upstream exports a session as Markdown only. The fork also exports an interactive HTML viewer modeled after Pi's HTML
+export, structured JSON, Pi session JSONL, and a ZIP bundle with Markdown, HTML, JSON, and the transcript's images.
+
+- `GET /api/c/:id/export?format=markdown|html|json|jsonl|zip` sends the file as an attachment; no format (or
+  `markdown`) is upstream's Markdown response, and the same access check who can see the session applies. An unknown
+  format is a 400.
+- Markdown keeps upstream's transcript and names images when it has no place to embed them; it leaves Pi's thinking
+  out.
+- HTML is a self-contained interactive viewer modeled after Pi coding agent's HTML export (`src/core/export-html/`):
+  a sidebar with search and filters (Default, No-tools, User, All), a resizable sidebar and mobile drawer, header
+  totals (date, models, messages, tool calls, tokens, cost from the conversation's `pi.usage` and entries), T/O/H
+  toggles for thinking, tool output, and hidden messages, copy links to entries, an image preview, deep links
+  (`#entry-<id>`, `?targetId=…`), and a **↓ JSONL** download reconstructed from the embedded session data. Markdown is
+  rendered with `marked` (raw HTML and unsafe links are escaped/filtered) and syntax-colored with `web/highlight.js`;
+  images are data URIs (relative paths inside a ZIP). Thinking blocks are included behind the T toggle.
+- JSON records entries, authors, metadata, and base64 image data. JSONL is Pi's session file format (version 3):
+  header `{type:"session",version:3,id,timestamp,cwd}`, a `session_info` title, `message` entries for user, assistant,
+  toolResult, and bashExecution records, `compaction` entries, and `custom_message` entries for Pi Pocket's reset,
+  note, turn-note, from-pi, and extension-command entries; authors, files, presentation labels, and usage ride along
+  as fields. It opens in Pi's `SessionManager`, and images are base64 (relative `href`s inside a ZIP HTML).
+- The ZIP holds `conversation.md`, `conversation.html`, `conversation.json`, and
+  `images/entry-<id>-<index>.<ext>`, with relative paths in the three files.
+- The session menu's **Export conversation…** and the launcher open a sheet with the five formats. `/export` keeps
+  downloading Markdown directly; `/export html`, `/export json`, `/export jsonl`, and `/export zip` download the others.
+
+Code: `src/server/export.ts`, `src/server/export-session.ts` (new), `src/server/export-html.ts` (new),
+`src/server/export-html/viewer.css` and `viewer.js` (new), `src/server/transcripts.ts` (`exportConversation`,
+`exportMarkdown`, usage totals), `src/server/http/conversation-routes.ts`, `web/highlight.d.ts` (new),
+`web/sheets/export.js` (new), `web/sheets.js`, `web/sheets/menu.js`, `web/launcher.js`, `web/commands.js`. Tests:
+`test/export.test.ts`, `test/export-ui.test.ts`, and `test/sessions.test.ts`.
+Merge: `export.ts`, `export-session.ts` (new), `export-html.ts` (new), `export-html/` (new), `transcripts.ts`,
+`http/conversation-routes.ts`, `web/highlight.d.ts` (new), `web/sheets.js`, `web/sheets/menu.js`, `web/launcher.js`,
+`web/commands.js`, and `web/sheets/export.js` (new).
+
+## AI session titles
+
+The rename sheet can have the session's own model write a title from the conversation, as OpenCode regenerates
+session titles.
+
+- **Generate with AI** asks the session's own model for a title from the original request (the first 2,000
+  characters) and a recent tail of the people's and Pi's text (at most 8,000 characters, with tool calls, thoughts,
+  commands, notes, and compaction or reset markers left out). The title fills the rename sheet's field; **Save**
+  renames the session as usual, so the person can edit it first. It never renames by itself.
+- The reply's cost counts in the session's spend, as the first title's does. A spend limit, no model, no messages
+  yet, a failed request, or a reply that is no title (thought aloud or cut off) is reported in a notice and changes
+  nothing.
+
+Code: `src/server/titles.ts` (`RETITLE_PROMPT`, `titleContext`, `suggestTitle`), `src/server/commands/sessions.ts`
+(`generateTitle`), `src/server/commands.ts`, `src/server/http/api.ts`
+(`POST /api/sessions/:id/generate-title`), and in `web/`: `actions.js` (`generateTitle`), `sheets.js`, and
+`sheets/rename.js` (new). Tests: `test/qol.test.ts` and `test/rename-title-ui.test.ts`.
+Merge: `titles.ts`, `commands.ts`, `commands/sessions.ts`, `http/api.ts`, `web/actions.js`, `web/sheets.js`, and
+`web/sheets/rename.js` (new).
+
+## Session deletion
+
+Sessions leave through Session cleanup. Upstream requires a session to be archived before it leaves; the fork
+removes that restriction and adds two behaviors of its own.
+
+- **Deleting a session at once.** The owner deletes any session, archived or not, from its session sheet (**Delete
+  permanently…**, also in the right-click menu) or from the selection bar (**Delete**, for selected sessions). The
+  small `delete-session` sheet of the `session-cleanup` browser module plans the sessions by id, shows their titles,
+  what files and artifact versions go immediately, and why a session stays (with the button disabled when nothing can
+  go). Deletion removes the files and artifact versions right away, then automatically calls `schedulePurge` with
+  `compact: false` (ignoring "no removed sessions waiting"); the conversation records are cleared from
+  `pocket.sqlite` on the next server restart, which the app does not do by itself. One session deletes synchronously;
+  more use the `{async: true}` job. Deleting the open session returns the app to the home screen. Core's `#plan` has
+  no "Archive it first." block, and `#removeOne` rejects only a missing or PiP session, plus the usual busy and
+  worktree guards. `cleanUp()` (worktree removal), the `olderThanDays` list, worktree inventory, and automatic
+  worktree cleanup still act only on archived sessions.
+- A session's background tasks stop together, including ended tasks with live processes. If a task is still live or
+  cannot be confirmed stopped, its background logs stay, the removal stays unfinished, and the next start tries
+  again; the session's database rows are not purged until then.
+- A session that the removed one started stays, without a `linkedFrom` that points at a session that is gone.
+
+Code: `session-cleanup.ts` (`#plan`, `#removeOne`), `src/server/extensions/session-cleanup/index.js`
+(`DeleteSessionSheet`, `DeleteConfirm`), `web/sheets/session.js`, and `web/sessions.js`. Tests:
+`test/session-cleanup.test.ts` and `test/delete-session-ui.test.ts`.
+Merge: `session-cleanup.ts`, `src/server/extensions/session-cleanup/index.js`, `web/sheets/session.js`, and
+`web/sessions.js`.
 
 ## Cache miss notices
 
@@ -467,100 +517,55 @@ Code: `src/server/node-binary.ts` (`serverNode()`). Tests: `test/node-binary.tes
 Merge: `src/launcher/main.ts`, `npm-install.ts`, `onnx-runtime.ts`, `extensions/local-models/local-model.ts`,
 `own-process.ts`, and `github.ts` (`throughFolder`).
 
-## Session removal's links
+## Failed credential limits
 
-Sessions leave through Session cleanup, as upstream has it. Upstream requires a session to be archived before it
-leaves; the fork changes that, and adds two edges of its own.
+- Invite codes are 16 characters from the 31-character unambiguous alphabet (about 79 bits), generated with
+  `crypto.randomInt` and still stored as a SHA-256 hash (`src/server/auth.ts`). The sign-in screen recognizes
+  16-character codes (`web/signin.js`), and the invite sheet shows them in two groups of eight
+  (`web/sheets/people.js`). A merge must keep the length, the regex, and the two 8-character slices.
+- Failed sign-in tokens, invite codes, and invalid cookie/bearer credentials spend short-lived in-memory token
+  buckets (`src/server/http/auth-limit.ts`, `AuthLimits`): `/login` 5 failures burst per source and 20 globally,
+  refilling 10/min per source and 60/min globally; `/join/:code` 5 per source and 30 globally, refilling 10/min and
+  120/min; `/api` and signed-in pages and files (`userOf` in `http.ts`) share 30 per source, refilling 60/min. Only
+  failed validations spend tokens, so a valid credential or invite always passes. An exhausted bucket answers `429`
+  with `Retry-After`; `/login` and `/join` render an HTML wait page. Anonymous requests do not spend API buckets.
+- Sources are the direct peer's IPv4 address or IPv6 `/64`; a Unix socket trusts its local proxy's
+  `X-Forwarded-For`; a TCP peer's `X-Forwarded-For` is trusted only when `PI_POCKET_TRUSTED_PROXIES` lists it (IPs
+  or CIDR ranges, parsed in `src/server/main.ts`). Buckets keep at most 4096 entries and clear on restart.
+- `HttpError` carries optional response headers (`src/server/errors.ts`), which `http.ts` sets before answering.
+  `HttpOptions` carries the parsed trusted proxies (`src/server/http/io.ts`), and `createHandler` passes the
+  limiter to `createApi`, `login`, and `join`.
 
-- **Deleting a session at once.** The owner deletes any session, archived or not, from its session sheet (**Delete
-  permanently…**, also in the right-click menu) or from the selection bar (**Delete**, for selected sessions). The
-  small `delete-session` sheet of the `session-cleanup` browser module plans the sessions by id, shows their titles,
-  what files and artifact versions go immediately, and why a session stays (with the button disabled when nothing can
-  go). Deletion removes the files and artifact versions right away, then automatically calls `schedulePurge` with
-  `compact: false` (ignoring "no removed sessions waiting"); the conversation records are cleared from
-  `pocket.sqlite` on the next server restart, which the app does not do by itself. One session deletes synchronously;
-  more use the `{async: true}` job. Deleting the open session returns the app to the home screen. Core's `#plan` has
-  no "Archive it first." block, and `#removeOne` rejects only a missing or PiP session, plus the usual busy and
-  worktree guards. `cleanUp()` (worktree removal), the `olderThanDays` list, worktree inventory, and automatic
-  worktree cleanup still act only on archived sessions.
-- A session that the removed one started stays, without a `linkedFrom` that points at a session that is gone.
+Code: `src/server/http/auth-limit.ts`, `src/server/auth.ts`, `src/server/http.ts`, `src/server/http/sign-in.ts`,
+`src/server/http/api.ts`, `src/server/http/io.ts`, `src/server/errors.ts`, `src/server/main.ts`, `web/signin.js`,
+`web/sheets/people.js`. Tests: `test/auth-limit.test.ts`, plus the sign-in and invite tests in `test/app.test.ts`.
+Merge: keep the new file and all wiring; resolve conflicts in `createInvite`, `requireUser`, `/login`, `/join`, and
+`parseArgs` by retaining the rate limits and the 16-character code.
 
-Code: `session-cleanup.ts` (`#plan`, `#removeOne`), `src/server/extensions/session-cleanup/index.js`
-(`DeleteSessionSheet`, `DeleteConfirm`), `web/sheets/session.js`, and `web/sessions.js`. Tests:
-`test/session-cleanup.test.ts` and `test/delete-session-ui.test.ts`.
-Merge: `session-cleanup.ts`, `src/server/extensions/session-cleanup/index.js`, `web/sheets/session.js`, and
-`web/sessions.js`.
+## Removed upstream features
 
-## AI session titles
-
-The rename sheet can have the session's own model write a title from the conversation, as OpenCode regenerates
-session titles.
-
-- **Generate with AI** asks the session's own model for a title from the original request (the first 2,000
-  characters) and a recent tail of the people's and Pi's text (at most 8,000 characters, with tool calls, thoughts,
-  commands, notes, and compaction or reset markers left out). The title fills the rename sheet's field; **Save**
-  renames the session as usual, so the person can edit it first. It never renames by itself.
-- The reply's cost counts in the session's spend, as the first title's does. A spend limit, no model, no messages
-  yet, a failed request, or a reply that is no title (thought aloud or cut off) is reported in a notice and changes
-  nothing.
-
-Code: `src/server/titles.ts` (`RETITLE_PROMPT`, `titleContext`, `suggestTitle`), `src/server/commands/sessions.ts`
-(`generateTitle`), `src/server/commands.ts`, `src/server/http/api.ts`
-(`POST /api/sessions/:id/generate-title`), and in `web/`: `actions.js` (`generateTitle`), `sheets.js`, and
-`sheets/rename.js` (new). Tests: `test/qol.test.ts` and `test/rename-title-ui.test.ts`.
-Merge: `titles.ts`, `commands.ts`, `commands/sessions.ts`, `http/api.ts`, `web/actions.js`, `web/sheets.js`, and
-`web/sheets/rename.js` (new).
-
-## Session export formats
-
-Upstream exports a session as Markdown only. The fork also exports an interactive HTML viewer modeled after Pi's HTML
-export, structured JSON, Pi session JSONL, and a ZIP bundle with Markdown, HTML, JSON, and the transcript's images.
-
-- `GET /api/c/:id/export?format=markdown|html|json|jsonl|zip` sends the file as an attachment; no format (or
-  `markdown`) is upstream's Markdown response, and the same access check who can see the session applies. An unknown
-  format is a 400.
-- Markdown keeps upstream's transcript and names images when it has no place to embed them; it leaves Pi's thinking
-  out.
-- HTML is a self-contained interactive viewer modeled after Pi coding agent's HTML export (`src/core/export-html/`):
-  a sidebar with search and filters (Default, No-tools, User, All), a resizable sidebar and mobile drawer, header
-  totals (date, models, messages, tool calls, tokens, cost from the conversation's `pi.usage` and entries), T/O/H
-  toggles for thinking, tool output, and hidden messages, copy links to entries, an image preview, deep links
-  (`#entry-<id>`, `?targetId=…`), and a **↓ JSONL** download reconstructed from the embedded session data. Markdown is
-  rendered with `marked` (raw HTML and unsafe links are escaped/filtered) and syntax-colored with `web/highlight.js`;
-  images are data URIs (relative paths inside a ZIP). Thinking blocks are included behind the T toggle.
-- JSON records entries, authors, metadata, and base64 image data. JSONL is Pi's session file format (version 3):
-  header `{type:"session",version:3,id,timestamp,cwd}`, a `session_info` title, `message` entries for user, assistant,
-  toolResult, and bashExecution records, `compaction` entries, and `custom_message` entries for Pi Pocket's reset,
-  note, turn-note, from-pi, and extension-command entries; authors, files, presentation labels, and usage ride along
-  as fields. It opens in Pi's `SessionManager`, and images are base64 (relative `href`s inside a ZIP HTML).
-- The ZIP holds `conversation.md`, `conversation.html`, `conversation.json`, and
-  `images/entry-<id>-<index>.<ext>`, with relative paths in the three files.
-- The session menu's **Export conversation…** and the launcher open a sheet with the five formats. `/export` keeps
-  downloading Markdown directly; `/export html`, `/export json`, `/export jsonl`, and `/export zip` download the others.
-
-Code: `src/server/export.ts`, `src/server/export-session.ts` (new), `src/server/export-html.ts` (new),
-`src/server/export-html/viewer.css` and `viewer.js` (new), `src/server/transcripts.ts` (`exportConversation`,
-`exportMarkdown`, usage totals), `src/server/http/conversation-routes.ts`, `web/highlight.d.ts` (new),
-`web/sheets/export.js` (new), `web/sheets.js`, `web/sheets/menu.js`, `web/launcher.js`, `web/commands.js`. Tests:
-`test/export.test.ts`, `test/export-ui.test.ts`, and `test/sessions.test.ts`.
-Merge: `export.ts`, `export-session.ts` (new), `export-html.ts` (new), `export-html/` (new), `transcripts.ts`,
-`http/conversation-routes.ts`, `web/highlight.d.ts` (new), `web/sheets.js`, `web/sheets/menu.js`, `web/launcher.js`,
-`web/commands.js`, and `web/sheets/export.js` (new).
+The fork removes upstream's Memory panel and `memory` tool. A merge must keep these files deleted:
+`src/server/extensions/memory.ts`, `src/server/memory.ts`, `web/sheets/memory.js`, and `test/memory.test.ts`.
+Keep the memory entries out of the extension loader, tool lists, plan mode, and Codemode Only list. `MemoryDoc`
+(`pocket.memory`) stays in `docs.ts` as stored data that nothing reads or writes.
 
 ## Merging
 
-New files need no resolution. The files that each addition names above carry a fork change: take the fork's side,
-then fit the new upstream behavior around it.
+New files need no resolution. Each addition above names the files it changes. In those files, take the fork's side
+and fit the new upstream behavior around it.
 
-- `package.json` and `package-lock.json`: resolve dependencies, then run `npm install`.
-- Docs: merge by hand and keep both sides' facts. [docs/map.md](docs/map.md) owns file descriptions.
-- Formatting: keep `.oxfmtrc.json`, `.oxlintrc.json`, and the scripts that run them. Oxfmt's line breaks reach
-  many files, so take the fork's side of a formatting conflict and run `npm run format`.
+- Dependencies: resolve `package.json` and `package-lock.json`, then run `npm install`.
+- Docs: merge by hand and keep both sides' facts. [docs/map.md](docs/map.md) owns file descriptions. The fork's own
+  pages are `README.md`, `FORK.md`, and `CONTRIBUTING.md`.
+- Formatting: keep `.oxfmtrc.json`, `.oxlintrc.json`, and the scripts that run them. Oxfmt's line breaks reach many
+  files, so take the fork's side of a formatting conflict and run `npm run format`. Oxfmt and Oxlint replace Prettier
+  and ESLint. `eslint` stays only as a peer for `@stylistic/eslint-plugin`.
 - Delete what upstream brings back: `.github/workflows/`, `.prettierrc.json`, `.prettierignore`, and
-  `eslint.config.js`.
+  `eslint.config.js`. This fork takes no pull requests, cuts no releases, and deploys no docs site.
 - Extension frames: `extensionLauncherItems` in `web/extension-ui.js` adds no default detail line, and
   `web/sheets/session.js` hides a session action's module name when it is the action's own label.
-- The fork's own docs are `README.md`, this page, and `CONTRIBUTING.md`.
+- Stored data: do not rename or drop stored data. `pocket.purge` and `RemovedSession.keepHistory` stay in `docs.ts`,
+  and nothing writes them. Follow the full stored-data rule in [AGENTS.md](AGENTS.md).
 
 ## Syncing
 
@@ -572,21 +577,6 @@ npm run format
 npm run check && npm run lint
 ```
 
-Run the tests [docs/self-editing.md](docs/self-editing.md#checking-a-change) asks for. `npm test` is the
-release check. Restart the server after a change outside `extensions/` ([AGENTS.md](AGENTS.md)). Then
+Run the tests [docs/self-editing.md](docs/self-editing.md#checking-a-change) asks for. `npm test` is the slow release
+check and not a push check. Restart the server after a change outside `extensions/` ([AGENTS.md](AGENTS.md)). Then
 `git push origin main`.
-
-## Fork rules
-
-- **Every fork feature is on by default.** Fork modules are seeded in `FORK_EXTENSIONS` (`config.ts`), never
-  added to `OFF_BY_DEFAULT` (`reload.ts`), and listed in `DEFAULT_ON` (`web/onboarding-screen.js`) when they have a
-  walkthrough switch; core fork features always run, and settings a fork feature adds start on. Never ship a fork
-  feature off by default or behind a module the owner must turn on. `test/clean-slate.test.ts` enforces this.
-- **No GitHub Actions.** No `.github/workflows/`; delete any a sync brings back. This is a working copy. It
-  takes no pull requests and cuts no releases. It deploys no docs site.
-- **Oxfmt and Oxlint replace Prettier and ESLint.** They use `.oxfmtrc.json` and `.oxlintrc.json`. The padding
-  rule runs through `@stylistic/eslint-plugin`, and `eslint` stays only as its peer.
-- **Run the tests a change touches.** `test/run.ts` picks the files for `test:core`, `test:ui`, and `all`, one
-  file at a time, because parallel runs are flaky here.
-- **Do not rename or drop stored data.** `pocket.purge` and `RemovedSession.keepHistory` stay in `docs.ts`, and
-  nothing writes them.

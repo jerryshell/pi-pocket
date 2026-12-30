@@ -169,7 +169,7 @@ function previousOf(
 
 /**
  * Where a scan left off: what the next answer is compared against, and the totals it has counted so far. A room counts
- * a long session's misses in parts -- at the transcript's start, then each append -- and this is what it carries across.
+ * a long session's misses in parts: at the transcript's start, then on each append. This is what it carries across.
  */
 export type ScanState = { previous: PreviousRequest | undefined; waste: CacheWaste };
 

@@ -1,5 +1,5 @@
 /**
- * Kanban board: each session has its own task board with four columns — Inbox (inbox), Todo (todo), Doing (doing), and
+ * Kanban board: each session has its own task board with four columns: Inbox (inbox), Todo (todo), Doing (doing), and
  * Done (done). A page in the app shows the current session's board and edits cards; Pi and its subagents use the kanban
  * tool to add, move, claim, complete, and delete cards. Subagents share the board of the session that started them;
  * other sessions have their own boards.

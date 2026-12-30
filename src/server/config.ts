@@ -246,13 +246,7 @@ function sameHash(a: string, b: string): boolean {
 /** The most invites one person keeps live at once. */
 export const MAX_INVITES = 50;
 
-/**
- * The fork's own extension modules: Command Code, Loop, Kanban board, Oppi tools, and Session peers.
- * Fork rule: every feature this fork adds is on by default, in new profiles and in profiles from before 0.37.0. New
- * profiles seed these modules; old profiles have them on because none is in `OFF_BY_DEFAULT`. Never add a fork module
- * to `OFF_BY_DEFAULT`, and never ship a fork feature off by default. Upstream features stay off in a clean-slate
- * profile.
- */
+/** Fork extension modules that start on by default. The rule is in FORK.md#on-by-default. */
 export const FORK_EXTENSIONS: readonly string[] = [
     "commandcode.ts",
     "kanban.ts",

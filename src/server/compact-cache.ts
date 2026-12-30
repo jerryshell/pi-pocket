@@ -18,8 +18,8 @@
  *
  * It runs only where a hit is possible: inside the model's cache lifetime (`promptCache`, or five minutes for a
  * provider that reported a cache but declares none), on the conversation's current model, with the context unchanged
- * below the recorded end, with an answer as its last message, and with room for the summary left. Everywhere else --
- * and for PiP, whose summary must leave outside text out -- it answers `undefined` and Pi Durable writes its own, as
+ * below the recorded end, with an answer as its last message, and with room for the summary left. Everywhere else,
+ * including PiP, whose summary must leave outside text out, it answers `undefined` and Pi Durable writes its own, as
  * before. A cold entry would write a cache at the write price on a prompt nothing truncated, which is the case this
  * must not create. `PI_POCKET_COMPACT_CACHE=off` turns it off.
  *
