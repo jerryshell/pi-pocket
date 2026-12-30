@@ -123,6 +123,18 @@ export async function oldProfile(dataDir: string): Promise<void> {
 }
 
 /**
+ * The first read of a folder starts the helper process that runs it, and that process takes about 2 seconds to load
+ * its code. Start it while the app's own modules load, so the first session does not wait for it.
+ */
+let warmFolder: Promise<unknown> | undefined;
+
+function warmFolderHelper(): void {
+    warmFolder ??= import("../src/server/folders.ts")
+        .then(({ folders }) => folders.read(work, "projectSettings", work, false))
+        .catch(() => undefined);
+}
+
+/**
  * Open the app on `dataDir` with the scripted model. Opening the same folder again is a restart; `now` moves its clock.
  * A folder with no profile gets an old-style one (`oldProfile`), unless `newProfile` asks for what a new install gets:
  * every upstream feature off, the fork's modules and updates on, and the walkthrough pending.
@@ -134,6 +146,8 @@ export async function openApp(
     limits?: Partial<LimitTuning>,
     { newProfile = false, defaultCwd = work }: { newProfile?: boolean; defaultCwd?: string } = {},
 ): Promise<App> {
+    warmFolderHelper();
+
     if (!newProfile) {
         await oldProfile(dataDir);
     }

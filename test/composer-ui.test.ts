@@ -1,9 +1,18 @@
-import { cleanUp, newSession, openApp, root, scriptedModel, until, work } from "./helpers.ts";
+import {
+    type App,
+    cleanUp,
+    newSession,
+    openApp,
+    root,
+    scriptedModel,
+    until,
+    work,
+} from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { Browsers } from "../src/server/browser.ts";
 import { findBrowser } from "../src/server/browser/discovery.ts";
 import type { BrowserPage } from "../src/server/browser/page.ts";
@@ -14,43 +23,68 @@ const real = {
 } as const;
 const landscape = (height: number) => ({ width: 844, height, scale: 1, mobile: true });
 
-after(cleanUp);
+let app: App;
+let server: Server;
+let browsers: Browsers;
+let page: BrowserPage;
+let base = "";
 
-async function withComposer(check: (page: BrowserPage) => Promise<void>) {
-    const app = await openApp(scriptedModel());
-    const server = createServer(
+before(async () => {
+    if (real.skip) {
+        return;
+    }
+
+    app = await openApp(scriptedModel());
+    server = createServer(
         createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }),
     );
-    const browsers = new Browsers({
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    browsers = new Browsers({
         dataDir: mkdtempSync(join(root, "composer-ui-")),
         load: async () => undefined,
         save: () => {},
     });
+    page = await browsers.open(1);
+    await page.setViewport(landscape(390));
+    await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}`);
+    await until(
+        async () =>
+            (await page.evaluate(
+                `return String(location.pathname !== "/login" && document.readyState !== "loading")`,
+            )) === "true",
+        "the signed-in app",
+    );
+});
 
-    try {
-        const id = await newSession(app);
+after(async () => {
+    await browsers?.closeAll({ final: true });
+    server?.closeAllConnections();
+    server?.close();
+    await app?.close();
+    cleanUp();
+});
 
-        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-        const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-        const page = await browsers.open(1);
+/** Each test gets a new session and a fresh page load, on the one app and browser this file shares. */
+async function withComposer(check: (page: BrowserPage) => Promise<void>) {
+    const id = await newSession(app);
 
-        await page.setViewport(landscape(390));
-        await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}`);
-        await page.navigate(`${base}/s/${id}`);
-        await until(
-            async () =>
-                (await page.evaluate(
-                    `return String(!!document.querySelector(".composer textarea"))`,
-                )) === "true",
-            "the message box",
-        );
-        await check(page);
-    } finally {
-        await browsers.closeAll({ final: true });
-        server.closeAllConnections();
-        server.close();
-        await app.close();
-    }
+    await page.setViewport(landscape(390));
+    // A fresh load resets the page's own state; clearing storage resets the prefs, drafts and history it reads.
+    await page.evaluate(`localStorage.clear(); sessionStorage.clear();`);
+    await page.navigate(`${base}/s/${id}`);
+    await until(
+        async () =>
+            (await page.evaluate(`
+                const moving = [...document.getAnimations()].filter((each) =>
+                    Number.isFinite(each.effect?.getComputedTiming().endTime),
+                );
+                await Promise.allSettled(moving.map((each) => each.finished));
+                return String(!!document.querySelector(".composer textarea"));
+            `)) === "true",
+        "the message box",
+    );
+    await check(page);
 }
 
 test(
