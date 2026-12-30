@@ -11,17 +11,25 @@ dependencies. The vendored provider has
 
 ## On by default
 
-The fork's own extension modules are on in a new profile, so its features work out of the box:
-`ConfigStore` seeds `enabledExtensions` with `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`,
-`peers.ts`, `related-folders.ts`, and `updates.ts` (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`). A clean-slate
-profile made before these seeds gets the missing fork modules once at start, unless the owner turned one off; a profile from before
-0.37.0 keeps its defaults (the fork modules are on there too). Fork features in core (handoff, queue modes,
-compaction, changes and history, cache miss notices, session export, AI titles) always run. Upstream features
-stay off in a new profile until the owner turns them on.
+**Fork rule: every feature this fork adds is on by default.** This fork is maintained for its owner, so a fork
+feature must never start off, never be added to `OFF_BY_DEFAULT`, and never wait for the owner to switch its module
+on first. A toggle that a fork feature itself provides starts on. Upstream features keep their upstream defaults:
+off in a new profile until the owner turns them on.
 
-The first-run walkthrough counts the seeds as default, not as a person's choice (`DEFAULT_ON` in
-`web/onboarding-screen.js`): its skip button says **Skip, keep the defaults**. A merge must keep both lists and
-the migration in `config.ts`.
+- A fork extension module is seeded on in a new profile: `ConfigStore` puts it in `enabledExtensions`
+  (`FORK_EXTENSIONS` and `NEW_PROFILE_EXTENSIONS` in `config.ts`).
+- The same module is never in `OFF_BY_DEFAULT` (`reload.ts`), so a profile from before 0.37.0 has it on by default
+  too. A clean-slate profile made before a module was seeded gets the missing fork modules once at start, unless
+  the owner turned one off.
+- A fork feature in core (handoff, queue modes, compaction, changes and history, cache miss notices, session export,
+  AI titles, session peers) always runs, with no module to switch on.
+
+Today the seeded fork modules are `commandcode.ts`, `kanban.ts`, `loop.ts`, `oppi.ts`, `peers.ts`,
+`related-folders.ts`, and `updates.ts`. The first-run walkthrough counts the seeds as default, not as a person's
+choice (`DEFAULT_ON` in `web/onboarding-screen.js`): its skip button says **Skip, keep the defaults**.
+`test/clean-slate.test.ts` checks that every `FORK_EXTENSIONS` module is on in both a new profile and a profile
+from before 0.37.0 and that none is in `OFF_BY_DEFAULT`. A merge must keep both lists, the migration in
+`config.ts`, and `DEFAULT_ON`.
 
 ## Failed credential limits
 
@@ -398,8 +406,9 @@ Merge: `docs.ts` (`ContextFoldersDoc`), `commands/fork.ts` (`#fork`), `extension
 
 ## Session peers
 
-Top-level sessions in the same project folder know each other, read each other's recent transcript, and send each
-other messages. This is for several sessions working on one project at the same time.
+On by default (fork rule: [On by default](#on-by-default)). Top-level sessions in the same project folder know each
+other, read each other's recent transcript, and send each other messages. This is for several sessions working on
+one project at the same time.
 
 - A session's folder group is its normal project folder, or a worktree's source folder (`worktree.source`), so sessions
   in the same checkout and its worktrees find each other. Linked workers, subagents, PiP, archived sessions, and
@@ -615,6 +624,10 @@ release check. Restart the server after a change outside `extensions/` ([AGENTS.
 
 ## Fork rules
 
+- **Every fork feature is on by default.** Fork modules are seeded in `FORK_EXTENSIONS` (`config.ts`), never
+  added to `OFF_BY_DEFAULT` (`reload.ts`), and listed in `DEFAULT_ON` (`web/onboarding-screen.js`) when they have a
+  walkthrough switch; core fork features always run, and settings a fork feature adds start on. Never ship a fork
+  feature off by default or behind a module the owner must turn on. `test/clean-slate.test.ts` enforces this.
 - **No GitHub Actions.** No `.github/workflows/`; delete any a sync brings back. This is a working copy. It
   takes no pull requests and cuts no releases. It deploys no docs site.
 - **Oxfmt and Oxlint replace Prettier and ESLint.** They use `.oxfmtrc.json` and `.oxlintrc.json`. The padding

@@ -21,10 +21,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { ConfigStore } from "../src/server/config.ts";
+import { ConfigStore, FORK_EXTENSIONS } from "../src/server/config.ts";
 import type { PocketHost } from "../src/server/host.ts";
 import { createHandler } from "../src/server/http.ts";
-import { ExtensionLoader } from "../src/server/reload.ts";
+import { ExtensionLoader, OFF_BY_DEFAULT } from "../src/server/reload.ts";
 
 after(cleanUp);
 
@@ -74,6 +74,36 @@ async function serve(t: TestContext, app: App) {
         return { status: response.status, text: await response.text() };
     };
 }
+
+test("every fork feature module is on by default in a new profile and in a profile from before 0.37.0", async () => {
+    for (const file of FORK_EXTENSIONS) {
+        assert.equal(
+            OFF_BY_DEFAULT.has(file),
+            false,
+            `${file} is a fork module and must not be off by default`,
+        );
+    }
+
+    const fresh = await openNew(join(root, "fork-defaults-new"));
+
+    try {
+        for (const file of FORK_EXTENSIONS) {
+            assert.equal(fresh.loader.enabled(file), true, `${file} in a new profile`);
+        }
+    } finally {
+        await fresh.close();
+    }
+
+    const old = await openApp(scriptedModel(), join(root, "fork-defaults-old"));
+
+    try {
+        for (const file of FORK_EXTENSIONS) {
+            assert.equal(old.loader.enabled(file), true, `${file} in a profile from before 0.37.0`);
+        }
+    } finally {
+        await old.close();
+    }
+});
 
 test("a new profile starts with the fork's modules and updates on, and choices survive a restart", async () => {
     const data = join(root, "new");

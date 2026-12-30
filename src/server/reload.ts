@@ -93,11 +93,15 @@ export const BUILT_IN_MODULES: ReadonlySet<string> = new Set(
 );
 /** Always on: the module the app cannot work without, and the one that only holds the settings of a provider. */
 const REQUIRED = new Set(["prompt.ts", "claude-code.ts"]);
+
 /**
  * The built-in modules that are off in a profile older than 0.37.0 with no saved choice. In a newer profile every module
  * is off until the owner turns it on (`cleanSlate` in `config.ts`). Drop-ins are off in both.
+ *
+ * Fork rule: never add a fork-added module here. Fork modules are seeded in `FORK_EXTENSIONS` (`config.ts`) and stay
+ * on by default in profiles from before 0.37.0 too; `test/clean-slate.test.ts` checks this.
  */
-const OFF_BY_DEFAULT = new Set([
+export const OFF_BY_DEFAULT: ReadonlySet<string> = new Set([
     "freehand.ts",
     "guard.ts",
     "agent-teams.ts",

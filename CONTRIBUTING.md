@@ -19,6 +19,14 @@ pull requests and cuts no releases. Changes happen here, and each sync of upstre
 - [docs/map.md](docs/map.md), [docs/architecture.md](docs/architecture.md), and
   [docs/features.md](docs/features.md) follow a change that moves code, a dependency, or what people see.
 
+## Fork features are on by default
+
+This fork is maintained for its owner, so every feature it adds starts on. A new fork extension module belongs in
+`FORK_EXTENSIONS` (`src/server/config.ts`) and never in `OFF_BY_DEFAULT` (`src/server/reload.ts`), so it is seeded
+on in a new profile and on by default in profiles from before 0.37.0; core features need no switch, and any setting
+a fork feature adds starts on. `test/clean-slate.test.ts` checks this, and [FORK.md](FORK.md#on-by-default) has the
+full rule.
+
 ## Send it
 
 Commit to `main` with a short title and a body that says what changed, why, and what you tested.

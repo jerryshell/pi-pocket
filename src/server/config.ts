@@ -247,11 +247,13 @@ function sameHash(a: string, b: string): boolean {
 export const MAX_INVITES = 50;
 
 /**
- * The fork's own extension modules: Command Code, Loop, Kanban board, Oppi tools, Session peers, and Related folders. A new profile
- * starts with them on so that the fork's features work out of the box; upstream features stay off in a clean-slate
+ * The fork's own extension modules: Command Code, Loop, Kanban board, Oppi tools, Session peers, and Related folders.
+ * Fork rule: every feature this fork adds is on by default, in new profiles and in profiles from before 0.37.0. New
+ * profiles seed these modules; old profiles have them on because none is in `OFF_BY_DEFAULT`. Never add a fork module
+ * to `OFF_BY_DEFAULT`, and never ship a fork feature off by default. Upstream features stay off in a clean-slate
  * profile.
  */
-const FORK_EXTENSIONS = [
+export const FORK_EXTENSIONS: readonly string[] = [
     "commandcode.ts",
     "kanban.ts",
     "loop.ts",
