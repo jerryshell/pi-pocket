@@ -25,6 +25,7 @@ import {
     type PushKeys,
 } from "../src/server/push.ts";
 import { createApi } from "../src/server/http/api.ts";
+import { AuthLimits } from "../src/server/http/auth-limit.ts";
 import { login } from "../src/server/http/sign-in.ts";
 import { pushRoutes } from "../src/server/http/push-routes.ts";
 
@@ -44,6 +45,8 @@ const RFC = {
         "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT" +
         "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
 };
+
+const limits = new AuthLimits(() => Date.now());
 
 const b64 = (value: string) => Buffer.from(value, "base64url");
 
@@ -414,10 +417,10 @@ test("a surviving device cookie requires a known push state before sign-in", asy
     url.searchParams.set("token", token);
     // No surviving cookie needs no store. A real cookie needs a successful lookup, even on a retry.
     new Auth(config).switchBrowser(browserRequest(), guest);
-    await assert.rejects(login(new Auth(config), request, response, url), unavailable);
+    await assert.rejects(login(new Auth(config), limits, request, response, url), unavailable);
     const lookup = t.mock.method(store, "deviceUser", fail);
 
-    await assert.rejects(login(auth, request, response, url), unavailable);
+    await assert.rejects(login(auth, limits, request, response, url), unavailable);
     assert.deepEqual(cookieHeaders, []);
     lookup.mock.restore();
     auth.switchBrowser(request, owner);
@@ -440,12 +443,12 @@ test("a surviving device cookie requires a known push state before sign-in", asy
     const fallback = t.mock.method(config, "save", fail);
 
     for (let attempt = 0; attempt < 2; attempt++) {
-        await assert.rejects(login(auth, remaining, response, url), { status: 503 });
+        await assert.rejects(login(auth, limits, remaining, response, url), { status: 503 });
     }
 
     assert.deepEqual(cookieHeaders, []);
     fallback.mock.restore();
-    await login(auth, remaining, response, url);
+    await login(auth, limits, remaining, response, url);
     assert.deepEqual(cookieHeaders, ["set-cookie"]);
     const restored = new ConfigStore(directory);
     const reopened = new PushStore(directory, (id) => restored.pushCredential(id));
@@ -474,7 +477,7 @@ test("push, approval, and logout routes use the server-issued browser binding", 
             return true;
         },
     };
-    const api = createApi({ app } as never, auth);
+    const api = createApi({ app } as never, auth, limits);
     const endpoint = "https://fcm.googleapis.com/fcm/send/route";
     const sub = { endpoint, keys: { p256dh: RFC.uaPublic, auth: RFC.auth } };
     const authCookie = `pocket_auth=${config.ownerToken}`;

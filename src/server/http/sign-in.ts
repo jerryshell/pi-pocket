@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { PocketApp } from "../app.ts";
 import { type Auth, quickTunnelHost, setAuthCookie } from "../auth.ts";
 import { HttpError } from "../errors.ts";
+import type { AuthLimits } from "./auth-limit.ts";
 import { conversationId, escapeHtml, readBody, send } from "./io.ts";
 
 /** A form posted from another site, as browsers report it. Such a post must not sign this browser in or out. */
@@ -21,9 +22,25 @@ function page(title: string, body: string): string {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="/style.css"></head><body class="plain-page"><main class="plain">${body}</main></body></html>`;
 }
 
+/** A 429 page for an exhausted failure bucket: the browser gets a readable wait, and the header says the same. */
+function tooMany(response: ServerResponse, retryAfter: number): void {
+    response.setHeader("retry-after", String(retryAfter));
+
+    return send(
+        response,
+        429,
+        page(
+            "Too many attempts",
+            `<h1>Too many attempts</h1><p>Wait ${retryAfter} ${retryAfter === 1 ? "second" : "seconds"} and try again.</p><p><a href="/">Back to sign in</a></p>`,
+        ),
+        "text/html; charset=utf-8",
+    );
+}
+
 /** `/login`: sign this browser in with a token from a link, after asking when it would switch accounts. */
 export async function login(
     auth: Auth,
+    limits: AuthLimits,
     request: IncomingMessage,
     response: ServerResponse,
     url: URL,
@@ -44,6 +61,12 @@ export async function login(
     const signingIn = auth.tokenUser(token);
 
     if (signingIn === undefined) {
+        const retryAfter = limits.fail("login", request);
+
+        if (retryAfter > 0) {
+            return tooMany(response, retryAfter);
+        }
+
         return send(
             response,
             401,
@@ -88,6 +111,7 @@ export async function login(
 export async function join(
     app: PocketApp,
     auth: Auth,
+    limits: AuthLimits,
     request: IncomingMessage,
     response: ServerResponse,
     code: string,
@@ -98,6 +122,25 @@ export async function join(
         }
 
         const form = new URLSearchParams((await readBody(request, 10_000)).toString("utf8"));
+
+        if (auth.invite(code) === undefined) {
+            const retryAfter = limits.fail("join", request);
+
+            if (retryAfter > 0) {
+                return tooMany(response, retryAfter);
+            }
+
+            return send(
+                response,
+                410,
+                page(
+                    "Pi Pocket",
+                    '<h1>Invite expired</h1><p>Ask for a new one.</p><p><a href="/">Back to sign in</a></p>',
+                ),
+                "text/html; charset=utf-8",
+            );
+        }
+
         const switched = auth.switchBrowserForInvite(request, code);
         const redeemed = auth.redeem(code, form.get("name") ?? "");
 
@@ -130,6 +173,12 @@ export async function join(
     const grant = auth.invite(code);
 
     if (grant === undefined) {
+        const retryAfter = limits.fail("join", request);
+
+        if (retryAfter > 0) {
+            return tooMany(response, retryAfter);
+        }
+
         return send(
             response,
             410,

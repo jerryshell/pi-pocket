@@ -16,6 +16,7 @@ import { setServerEnv } from "./agent-env.ts";
 import type { AccessInfo, PocketApp } from "./app.ts";
 import { APP_ROOT, dataDir } from "./config.ts";
 import type { createHandler } from "./http.ts";
+import { parseTrustedProxies } from "./http/auth-limit.ts";
 import {
     claimSocket,
     parseSocketPath,
@@ -39,6 +40,14 @@ const launcher = process.env.PI_POCKET_LAUNCHER === "1" && typeof process.send =
 
 function parseArgs(argv: string[]) {
     const envWorktrees = process.env.PI_POCKET_WORKTREES_DIR?.trim();
+    let trustedProxies: string[];
+
+    try {
+        trustedProxies = parseTrustedProxies(process.env.PI_POCKET_TRUSTED_PROXIES);
+    } catch (error) {
+        throw new Error(`PI_POCKET_TRUSTED_PROXIES: ${(error as Error).message}`);
+    }
+
     const options = {
         host: process.env.PI_POCKET_HOST ?? "127.0.0.1",
         port: Number(process.env.PI_POCKET_PORT ?? 8787),
@@ -48,6 +57,7 @@ function parseArgs(argv: string[]) {
         worktreesDir: envWorktrees ? resolve(envWorktrees) : undefined,
         rotateToken: false,
         keepAliveSeconds: Number(process.env.PI_POCKET_KEEPALIVE_SECONDS?.trim() || 5),
+        trustedProxies,
     };
     let tcpFlag: string | undefined;
 
@@ -299,6 +309,7 @@ handle = makeHandler({
         options.socket === undefined
             ? { host: options.host, port: options.port }
             : { socket: options.socket },
+    trustedProxies: options.trustedProxies,
     restart: () => void stop(RESTART_CODE),
 });
 // The live-edit watchers start once the server serves: the web tree, the extension modules, the themes, and the

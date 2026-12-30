@@ -318,13 +318,15 @@ A message to Pi names its person in its request id (`requests.ts`):
 
 ## A request
 
-`http.ts` routes by the first path segment, and turns whatever a route throws into an answer: an `HttpError`'s status and message, or a logged 500.
+`http.ts` routes by the first path segment, and turns whatever a route throws into an answer: an `HttpError`'s status, message, and headers, or a logged 500.
 
 `/api` (`http/api.ts`) checks, in this order:
 
 1. who is signed in (the cookie, or a bearer token);
 2. it notes the quick tunnel a guest came through;
 3. the `X-Pocket` header, on everything but GET.
+
+A failed sign-in token, invite code, or invalid cookie/bearer credential spends a short-lived failure bucket (`http/auth-limit.ts`): `/login` and `/join/:code` are limited per source and globally; `/api` and signed-in pages and files share the API source limit. Only failures spend tokens, so a valid credential always passes; an exhausted bucket answers `429` with `Retry-After` (the sign-in pages render an HTML wait page). Sources are the direct peer's IPv4 address or IPv6 /64, or the rightmost untrusted `X-Forwarded-For` hop when the peer is listed in `PI_POCKET_TRUSTED_PROXIES` (or is a Unix socket); buckets live in memory, bounded to 4096 entries, and clear on restart.
 
 A conversation's routes (`/api/c/:id`) run only after `requireSee`.
 
@@ -338,7 +340,7 @@ Where the other checks live:
 
 - **Commands and collaboration** check steering and driving themselves (`requireSteer`, `requireDriver`). They are called from routes, from tasks, and from each other.
 - **Owner-only settings** are checked in `http/api.ts`: extension modules, provider sign-ins, restart. Changing people's access, the approval rule, the default model for new sessions, and the models subagents may use is checked in `app.ts`.
-- **Invites** are checked in `http/api.ts` too: viewers and people invited to one session cannot create them, and only the owner makes an owner invite. An invite lasts one of `INVITE_MINUTES` (`auth.ts`; an owner invite, always 15) and is kept in `config.json` by its code's hash, so a day's or a week's outlives a restart. Only whoever made one ends it early (`POST /api/invite/cancel`), as the invite sheet does with the one it showed when its settings change, and with one that answers after it closed. One person keeps at most `MAX_INVITES` (`config.ts`) live, their oldest ending first; removing someone ends theirs, and a new owner token ends owner invites not yet used.
+- **Invites** are checked in `http/api.ts` too: viewers and people invited to one session cannot create them, and only the owner makes an owner invite. Their codes are 16 characters from a 31-character alphabet (about 79 bits). An invite lasts one of `INVITE_MINUTES` (`auth.ts`; an owner invite, always 15) and is kept in `config.json` by its code's hash, so a day's or a week's outlives a restart. Only whoever made one ends it early (`POST /api/invite/cancel`), as the invite sheet does with the one it showed when its settings change, and with one that answers after it closed. One person keeps at most `MAX_INVITES` (`config.ts`) live, their oldest ending first; removing someone ends theirs, and a new owner token ends owner invites not yet used.
 - **The workspace's path helpers** (`conversationFile`, `readableFile`) leave seeing the conversation to their caller.
 
 Each browser tab is a `Client` (`room.ts`), fed by an event stream or by long polling (`http/events.ts`). On connecting, a tab gets:

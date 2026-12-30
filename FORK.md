@@ -23,6 +23,31 @@ The first-run walkthrough counts the seeds as default, not as a person's choice 
 `web/onboarding-screen.js`): its skip button says **Skip, keep the defaults**. A merge must keep both lists and
 the migration in `config.ts`.
 
+## Failed credential limits
+
+- Invite codes are 16 characters from the 31-character unambiguous alphabet (about 79 bits), generated with
+  `crypto.randomInt` and still stored as a SHA-256 hash (`src/server/auth.ts`). The sign-in screen recognizes
+  16-character codes (`web/signin.js`), and the invite sheet shows them in two groups of eight
+  (`web/sheets/people.js`). A merge must keep the length, the regex, and the two 8-character slices.
+- Failed sign-in tokens, invite codes, and invalid cookie/bearer credentials spend short-lived in-memory token
+  buckets (`src/server/http/auth-limit.ts`, `AuthLimits`): `/login` 5 failures burst per source and 20 globally,
+  refilling 10/min per source and 60/min globally; `/join/:code` 5 per source and 30 globally, refilling 10/min and
+  120/min; `/api` and signed-in pages and files (`userOf` in `http.ts`) share 30 per source, refilling 60/min. Only
+  failed validations spend tokens, so a valid credential or invite always passes. An exhausted bucket answers `429`
+  with `Retry-After`; `/login` and `/join` render an HTML wait page. Anonymous requests do not spend API buckets.
+- Sources are the direct peer's IPv4 address or IPv6 `/64`; a Unix socket trusts its local proxy's
+  `X-Forwarded-For`; a TCP peer's `X-Forwarded-For` is trusted only when `PI_POCKET_TRUSTED_PROXIES` lists it (IPs
+  or CIDR ranges, parsed in `src/server/main.ts`). Buckets keep at most 4096 entries and clear on restart.
+- `HttpError` carries optional response headers (`src/server/errors.ts`), which `http.ts` sets before answering.
+  `HttpOptions` carries the parsed trusted proxies (`src/server/http/io.ts`), and `createHandler` passes the
+  limiter to `createApi`, `login`, and `join`.
+
+Code: `src/server/http/auth-limit.ts`, `src/server/auth.ts`, `src/server/http.ts`, `src/server/http/sign-in.ts`,
+`src/server/http/api.ts`, `src/server/http/io.ts`, `src/server/errors.ts`, `src/server/main.ts`, `web/signin.js`,
+`web/sheets/people.js`. Tests: `test/auth-limit.test.ts`, plus the sign-in and invite tests in `test/app.test.ts`.
+Merge: keep the new file and all wiring; resolve conflicts in `createInvite`, `requireUser`, `/login`, `/join`, and
+`parseArgs` by retaining the rate limits and the 16-character code.
+
 ## Command Code
 
 A built-in provider that needs no extra package and no hand-written `models.json`.

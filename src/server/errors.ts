@@ -3,9 +3,13 @@
 /** An error with the HTTP status the client gets. Anything else becomes a 500. */
 export class HttpError extends Error {
     readonly status: number;
-    constructor(status: number, message: string) {
+    /** Extra response headers, such as `retry-after` on a 429. */
+    readonly headers: Readonly<Record<string, string>> | undefined;
+
+    constructor(status: number, message: string, headers?: Readonly<Record<string, string>>) {
         super(message);
         this.status = status;
+        this.headers = headers;
     }
 }
 

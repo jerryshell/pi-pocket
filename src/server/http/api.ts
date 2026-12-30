@@ -30,6 +30,7 @@ import { folders } from "../folders.ts";
 import { desktopTheme, wallpaperFile } from "../omarchy.ts";
 import { expandHome } from "../paths.ts";
 import { runningBoard, runningNow } from "../running.ts";
+import { type AuthLimits, rateLimitError } from "./auth-limit.ts";
 import { serveImage } from "./assets.ts";
 import { browserRoutes } from "./browser-routes.ts";
 import { conversationRoutes } from "./conversation-routes.ts";
@@ -338,7 +339,7 @@ function liveWishes(value: unknown): Record<string, LiveWish> {
 }
 
 /** The `/api` routes. Each HTTP handler makes its own, and its event streams live as long as it does. */
-export function createApi(options: HttpOptions, auth: Auth) {
+export function createApi(options: HttpOptions, auth: Auth, limits: AuthLimits) {
     const { app } = options;
     const { events, poll } = createEventStreams(app);
 
@@ -346,6 +347,12 @@ export function createApi(options: HttpOptions, auth: Auth) {
         const user = auth.user(request);
 
         if (user === undefined) {
+            const retryAfter = limits.fail("api", request);
+
+            if (retryAfter > 0) {
+                throw rateLimitError(retryAfter);
+            }
+
             throw new HttpError(401, "Sign in first");
         }
 

@@ -6,8 +6,9 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, normalize, sep } from "node:path";
-import { Auth } from "./auth.ts";
-import { helloUser } from "./config.ts";
+import { Auth, COOKIE, parseCookies } from "./auth.ts";
+import { AuthLimits, rateLimitError } from "./http/auth-limit.ts";
+import { helloUser, type User } from "./config.ts";
 import { describe, HttpError } from "./errors.ts";
 import { createApi } from "./http/api.ts";
 import { artifact, artifactErrorPage } from "./http/artifacts.ts";
@@ -38,21 +39,45 @@ const BRIDGE_VERSION = 1;
  * can check a session the device kept (`usable`) before `/api/me` answers. Absent when signed out or caching is off.
  */
 function pageFacts(
-    request: IncomingMessage,
-    auth: Auth,
+    user: User | undefined,
     app: HttpOptions["app"],
 ): { user: ReturnType<typeof helloUser>; build: string } | undefined {
-    const user = auth.user(request);
-
     return user === undefined || process.env.PI_POCKET_SESSION_CACHE === "off"
         ? undefined
         : { user: helloUser(user), build: app.build };
 }
 
+/** Whether the request carries a credential at all; an anonymous request must not spend a failure bucket. */
+function hasCredential(request: IncomingMessage): boolean {
+    const cookie = parseCookies(request.headers.cookie)[COOKIE];
+
+    return (
+        (cookie !== undefined && cookie !== "") ||
+        String(request.headers.authorization ?? "").startsWith("Bearer ")
+    );
+}
+
 export function createHandler(options: HttpOptions) {
     const { app } = options;
     const auth = new Auth(app.config, app.pushStore);
-    const api = createApi(options, auth);
+    const limits = new AuthLimits(app.now, options.trustedProxies);
+    const api = createApi(options, auth, limits);
+
+    // Signed-in pages and files check the same cookie/bearer token as the API; only an invalid supplied
+    // credential spends the API source bucket.
+    const userOf = (request: IncomingMessage): User | undefined => {
+        const user = auth.user(request);
+
+        if (user === undefined && hasCredential(request)) {
+            const retryAfter = limits.fail("api", request);
+
+            if (retryAfter > 0) {
+                throw rateLimitError(retryAfter);
+            }
+        }
+
+        return user;
+    };
 
     return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
         const url = new URL(request.url ?? "/", "http://pocket.local");
@@ -115,7 +140,7 @@ export function createHandler(options: HttpOptions) {
                     app,
                     response,
                     parts.slice(1),
-                    auth.user(request),
+                    userOf(request),
                     url.searchParams,
                 );
             }
@@ -127,12 +152,12 @@ export function createHandler(options: HttpOptions) {
 
             // An extension module's browser module, for the people it is for (`extension-web.ts`).
             if (parts[0] === "x" && parts[1] !== undefined) {
-                return extensionFile(app, request, response, parts.slice(1), auth.user(request));
+                return extensionFile(app, request, response, parts.slice(1), userOf(request));
             }
 
             // A theme's files, for everyone signed in (`themes.ts`): not the folders under web/themes/ as they are.
             if (parts[0] === "themes") {
-                return themeFile(app, request, response, parts.slice(1), auth.user(request));
+                return themeFile(app, request, response, parts.slice(1), userOf(request));
             }
 
             if (parts[0] === "vendor" && parts[1] !== undefined && VENDOR[parts[1]] !== undefined) {
@@ -196,11 +221,11 @@ export function createHandler(options: HttpOptions) {
             }
 
             if (parts[0] === "login" && (request.method === "GET" || request.method === "POST")) {
-                return await login(auth, request, response, url);
+                return await login(auth, limits, request, response, url);
             }
 
             if (parts[0] === "join" && parts[1] !== undefined) {
-                return await joinPage(app, auth, request, response, parts[1]);
+                return await joinPage(app, auth, limits, request, response, parts[1]);
             }
 
             // Shares from other apps go to the service worker (web/sw.js). One that reaches the server came before the
@@ -215,7 +240,7 @@ export function createHandler(options: HttpOptions) {
                 return serveApp(
                     response,
                     iconAddress(request, app.dataDir),
-                    pageFacts(request, auth, app),
+                    pageFacts(userOf(request), app),
                 );
             }
 
@@ -229,7 +254,7 @@ export function createHandler(options: HttpOptions) {
                 return serveApp(
                     response,
                     iconAddress(request, app.dataDir),
-                    pageFacts(request, auth, app),
+                    pageFacts(userOf(request), app),
                 );
             }
 
@@ -245,6 +270,12 @@ export function createHandler(options: HttpOptions) {
                 response.end();
 
                 return;
+            }
+
+            if (error instanceof HttpError) {
+                for (const [name, value] of Object.entries(error.headers ?? {})) {
+                    response.setHeader(name, value);
+                }
             }
 
             const first = url.pathname.split("/")[1];

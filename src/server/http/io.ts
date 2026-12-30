@@ -19,6 +19,8 @@ export interface HttpOptions {
      * or a Unix socket behind a reverse proxy, which has no address of its own to offer.
      */
     listen: { host: string; port: number } | { socket: string };
+    /** Reverse proxies whose X-Forwarded-For is trusted (PI_POCKET_TRUSTED_PROXIES); absent trusts none. */
+    trustedProxies?: readonly string[];
     /** Restart the process (exit code 75 under the launcher). */
     restart(): void;
 }

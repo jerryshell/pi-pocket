@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ConfigStore, Role, StoredInvite, User } from "./config.ts";
 import { HttpError } from "./errors.ts";
@@ -244,13 +244,12 @@ export class Auth {
         grant: InviteGrant = { role: "guest" },
         minutes: InviteMinutes = 15,
     ): { code: string; expiresAt: number; minutes: InviteMinutes } {
-        // Unambiguous characters, easy to type on a phone.
+        // Unambiguous characters, easy to type on a phone. 16 characters are about 79 bits of entropy.
         const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
-        const bytes = randomBytes(10);
         let code = "";
 
-        for (const byte of bytes) {
-            code += alphabet[byte % alphabet.length];
+        for (let index = 0; index < 16; index++) {
+            code += alphabet[randomInt(alphabet.length)];
         }
 
         const lasts = grant.role === "owner" ? INVITE_MINUTES[0] : minutes;

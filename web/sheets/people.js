@@ -279,8 +279,8 @@ export function InviteSheet({ session = null }) {
                             class="invite-code-value"
                             aria-label=${`Invite code ${invite.code.split("").join(" ")}`}
                         >
-                            <span>${invite.code.slice(0, 5)}</span>
-                            <span>${invite.code.slice(5)}</span>
+                            <span>${invite.code.slice(0, 8)}</span>
+                            <span>${invite.code.slice(8)}</span>
                         </div>
                         <div class="muted small">Enter on the sign-in screen.</div>
                     </div>
